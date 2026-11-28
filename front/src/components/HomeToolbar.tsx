@@ -9,6 +9,6 @@ export function HomeToolbar({ desktop }: { desktop: boolean }) {
   const { t } = useLanguage();
   return <div className="home-toolbar">
     <Link to="/" className="home-toolbar-brand" aria-label={t('TurboTears — главная')}><span>Turbo</span><span>Tears</span></Link>
-    <div className="home-toolbar-actions"><ThemeToggle /><NotificationShortcut showReminder={desktop} /><AccountShortcut />{desktop && <LanguageSwitch />}</div>
+    <div className="home-toolbar-actions"><ThemeToggle /><NotificationShortcut showReminder={desktop} /><AccountShortcut /><LanguageSwitch /></div>
   </div>;
 }

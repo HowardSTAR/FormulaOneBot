@@ -20,8 +20,8 @@ export function LanguageSwitch() {
 
   return <div className="language-switch">
     <div className="language-switch-options" role="group" aria-label={t('Язык')} aria-busy={pending}>
-      <button type="button" lang="ru" aria-label={translatePage("Русский")} aria-pressed={language === 'ru'} disabled={pending || !ready} onClick={() => void choose('ru')}>RU</button>
-      <button type="button" lang="en" aria-label="English" aria-pressed={language === 'en'} disabled={pending || !ready} onClick={() => void choose('en')}>EN</button>
+      <button type="button" lang="ru" aria-label={translatePage("Русский")} aria-pressed={language === 'ru'} aria-disabled={pending || !ready} onClick={() => ready && void choose('ru')}>RU</button>
+      <button type="button" lang="en" aria-label="English" aria-pressed={language === 'en'} aria-disabled={pending || !ready} onClick={() => ready && void choose('en')}>EN</button>
     </div>
     {error && <span className="language-switch-error" role="alert">{t('Не удалось сохранить язык. Попробуйте ещё раз.')}</span>}
   </div>;

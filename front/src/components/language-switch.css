@@ -4,4 +4,24 @@
 .app-shell .language-switch-options button[aria-pressed="true"] { background: var(--design-tint); color: var(--design-ink); font-weight: 700; }
 .app-shell .language-switch-options button:focus-visible { outline: 3px solid var(--design-focus); outline-offset: 2px; }
 .language-switch-error { max-width: 16rem; color: var(--design-ink); font-size: .8125rem; }
-.mobile-language { display: flex; justify-content: flex-end; margin-bottom: 8px; }
+@media (max-width: 899px) {
+  .app-page-main.route-home { position: relative; --home-language-clearance: 104px; }
+  .home-language { position: absolute; inset: 0 0 auto auto; z-index: 2; }
+  .route-home:has(.home-language) .home-screen :is(.home-race h2, .home-banner-copy h2, .home-race-state .home-eyebrow) {
+    inline-size: calc(100% - var(--home-language-clearance));
+  }
+  :is(.home-language, .home-toolbar) .language-switch { position: relative; }
+  :is(.home-language, .home-toolbar) .language-switch-error {
+    position: absolute;
+    inset: calc(100% + 4px) 0 auto auto;
+    width: max-content;
+    padding: 8px;
+    border: 1px solid var(--design-line);
+    border-radius: 8px;
+    background: var(--design-surface);
+  }
+  .home-toolbar-actions { margin-inline-start: auto; }
+}
+@media (max-width: 379px) {
+  .design-shell .home-toolbar-brand { display: none; }
+}

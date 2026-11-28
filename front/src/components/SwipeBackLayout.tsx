@@ -109,9 +109,9 @@ export function SwipeBackLayout() {
       {!mobile && <AppHeader />}
       <FirstVisitGuide />
       <div className="app-content">
-        {mobile && <div className="mobile-language"><LanguageSwitch /></div>}
         {(!mobile || routeKey === 'menu') && <HomeToolbar desktop={!mobile} />}
         <section className={`app-page-main route-${routeKey}`} id="page-content" tabIndex={-1}>
+          {mobile && routeKey === 'home' && <div className="home-language"><LanguageSwitch /></div>}
           <Suspense fallback={<div className="route-loading" role="status">{t('Загрузка раздела…')}</div>}>
             <PageMotion key={location.pathname} pathname={location.pathname} previousPathRef={previousPathRef} />
             <Outlet />
