@@ -15,6 +15,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from app.db import Database
+from app.team_identity import favorite_team_name
 from app import passwords
 from app.security import auth_secret, is_production, url_origin
 from app.emailer import EmailDeliveryError, VerificationMailer
@@ -291,7 +292,7 @@ class AuthService:
         except ValueError as exc:
             raise InvalidInput(str(exc)) from exc
         drivers = list(dict.fromkeys(favorite_drivers or []))
-        teams = list(dict.fromkeys(favorite_teams or []))
+        teams = list(dict.fromkeys(favorite_team_name(name) for name in (favorite_teams or [])))
         if len(drivers) > 30 or any(not re.fullmatch(r"[A-Z0-9]{2,4}", d) for d in drivers):
             raise InvalidInput("Некорректный список избранных пилотов")
         if len(teams) > 20 or any(not t.strip() or t != t.strip() or len(t) > 100 for t in teams):

@@ -6,6 +6,7 @@ import { DriverPortrait } from '../../components/DriverPortrait';
 import { TeamLogo } from '../../components/TeamLogo';
 import type { FavoriteDriver } from './FavoritesPage';
 import { apiRequest } from '../../helpers/api';
+import { favoriteTeamName } from '../index/team-identity';
 export type Favorites = { drivers: string[]; teams: string[] };
 export function HomeFavorites({ favorites, initial, names, drivers, teams, season, teamSeason, busy, onSaved, onDirty }: { favorites: Favorites; initial?: Favorites; names: Record<string, string>; drivers: FavoriteDriver[]; teams: { name: string; constructorId?: string }[]; season: number; teamSeason: number; busy: boolean; onSaved: (value: Favorites) => void; onDirty: (dirty: boolean) => void }) {
   const { t: translatePage } = usePageLanguage();
@@ -18,6 +19,9 @@ export function HomeFavorites({ favorites, initial, names, drivers, teams, seaso
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const dirty = saved !== JSON.stringify(draft);
+  const teamDetails = (name: string) => teams.find(team => favoriteTeamName(team.name) === favoriteTeamName(name));
+  const homeTeam = draft.teams[0];
+  const homeTeamDetails = homeTeam ? teamDetails(homeTeam) : undefined;
   useEffect(() => { onDirty(dirty); }, [dirty, onDirty]);
   const blocker = useBlocker(({ currentLocation, nextLocation }) => dirty && currentLocation.pathname !== nextLocation.pathname);
   useEffect(() => {
@@ -57,7 +61,7 @@ export function HomeFavorites({ favorites, initial, names, drivers, teams, seaso
           <div><span className="favorites-slot-label">{translatePage("Пилот ")}{index + 1}</span><CustomSelect ariaLabel={translatePage("Пилот {{0}}", [(index + 1)])} value={draft.drivers[index] || ''} disabled={busy || saving || !draft.drivers[index]} onChange={value => selectDriver(index, String(value))} options={favorites.drivers.length ? favorites.drivers.map(code => ({ value: code, label: names[code] || code })) : [{ value: '', label: 'Добавьте пилота ниже' }]} />
           {drivers.find(driver => driver.code === draft.drivers[index])?.constructorName && <small>{drivers.find(driver => driver.code === draft.drivers[index])?.constructorName}</small>}</div>
         </div>)}
-        <div className="favorites-home-slot"><span className="favorites-slot-art" aria-hidden="true">{draft.teams[0] && <TeamLogo name={draft.teams[0]} id={teams.find(team => team.name === draft.teams[0])?.constructorId} season={teamSeason} size={64} />}</span><div><span className="favorites-slot-label">{translatePage("Команда")}</span><CustomSelect ariaLabel={translatePage("Команда")} value={draft.teams[0] || ''} disabled={busy || saving || !draft.teams.length} onChange={value => setDraft(current => ({ ...current, teams: [String(value)] }))} options={favorites.teams.length ? favorites.teams.map(team => ({ value: team, label: team })) : [{ value: '', label: 'Добавьте команду ниже' }]} /></div></div>
+        <div className="favorites-home-slot"><span className="favorites-slot-art" aria-hidden="true">{homeTeam && <TeamLogo name={homeTeamDetails?.name || homeTeam} id={homeTeamDetails?.constructorId} season={teamSeason} size={64} />}</span><div><span className="favorites-slot-label">{translatePage("Команда")}</span><CustomSelect ariaLabel={translatePage("Команда")} value={homeTeam || ''} disabled={busy || saving || !draft.teams.length} onChange={value => setDraft(current => ({ ...current, teams: [String(value)] }))} options={favorites.teams.length ? favorites.teams.map(team => ({ value: team, label: teamDetails(team)?.name || team })) : [{ value: '', label: 'Добавьте команду ниже' }]} /></div></div>
       </div>
       <div className="favorites-home-actions"><button type="button" disabled={busy || saving || !dirty} onClick={() => void save()}>{saving ? translatePage("Сохранение…") : translatePage("Сохранить выбор для главной")}</button><Link to="/">{translatePage("На главную →")}</Link></div>
       <p role="status">{saving ? translatePage("Сохраняем выбор…") : dirty ? translatePage("Есть несохранённые изменения для главной.") : translatePage("Выбор для главной сохранён.")}</p>

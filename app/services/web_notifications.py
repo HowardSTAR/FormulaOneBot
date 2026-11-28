@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 
 import aiosqlite
 from app.db import db
+from app.team_identity import favorite_team_name
 
 logger = logging.getLogger(__name__)
 SCHEMA = """
@@ -104,8 +105,8 @@ async def publish(event_key: str, title: str, body: str, url: str, *, user_id=No
             personalized = text
             if rows:
                 drivers = {r[0].upper() for r in await (await conn.execute("SELECT driver_code FROM favorite_drivers WHERE user_id=?", (uid,))).fetchall()}
-                teams = {r[0].lower() for r in await (await conn.execute("SELECT constructor_name FROM favorite_teams WHERE user_id=?", (uid,))).fetchall()}
-                favorites = [r for r in rows if str(r.get("code", "")).upper() in drivers or str(r.get("team", "")).lower() in teams]
+                teams = {favorite_team_name(r[0]).lower() for r in await (await conn.execute("SELECT constructor_name FROM favorite_teams WHERE user_id=?", (uid,))).fetchall()}
+                favorites = [r for r in rows if str(r.get("code", "")).upper() in drivers or favorite_team_name(str(r.get("team", ""))).lower() in teams]
                 if favorites:
                     personalized += "\n\n⭐ Ваше избранное\n" + "\n".join(f"P{r.get('position', '—')} · {r.get('name', '')} · {r.get('team', '')}" for r in favorites)
             cursor = await conn.execute("INSERT OR IGNORE INTO web_notifications(user_id,event_key,title,body,url,created_at) VALUES(?,?,?,?,?,?)", (uid,event_key,title,personalized,url,now))

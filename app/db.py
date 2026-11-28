@@ -7,6 +7,7 @@ import aiosqlite
 from pathlib import Path
 from typing import List, Tuple, Any, Optional
 from app.race_rules import SUPPORTED_TRACK_IDS, validate_race_path
+from app.team_identity import RED_BULL_KEYS, RED_BULL_NAME, favorite_team_name
 
 # Настройка путей и логгера
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -207,16 +208,37 @@ async def get_favorite_drivers(telegram_id: int) -> List[str]:
 # --- Избранное (команды) ---
 async def add_favorite_team(telegram_id: int, constructor_name: str) -> None:
     user_id = await get_or_create_user(telegram_id)
-    await db.conn.execute("INSERT OR IGNORE INTO favorite_teams (user_id, constructor_name) VALUES (?, ?)",
-                          (user_id, constructor_name))
-    await db.conn.commit()
+    async with db.transaction() as conn:
+        await conn.execute("INSERT OR IGNORE INTO favorite_teams (user_id, constructor_name) VALUES (?, ?)",
+                           (user_id, favorite_team_name(constructor_name)))
+
+
+async def delete_favorite_team(conn: aiosqlite.Connection, user_id: int, name: str) -> int:
+    if favorite_team_name(name) == RED_BULL_NAME:
+        placeholders = ", ".join("?" for _ in RED_BULL_KEYS)
+        cursor = await conn.execute(
+            f"DELETE FROM favorite_teams WHERE user_id = ? AND LOWER(TRIM(constructor_name)) IN ({placeholders})",
+            (user_id, *RED_BULL_KEYS),
+        )
+    else:
+        cursor = await conn.execute("DELETE FROM favorite_teams WHERE user_id = ? AND constructor_name = ?",
+                                    (user_id, name))
+    return cursor.rowcount
+
+
+async def toggle_favorite_team(user_id: int, name: str) -> str:
+    async with db.transaction() as conn:
+        if await delete_favorite_team(conn, user_id, name):
+            return 'removed'
+        await conn.execute("INSERT INTO favorite_teams (user_id, constructor_name) VALUES (?, ?)",
+                           (user_id, favorite_team_name(name)))
+        return 'added'
 
 
 async def remove_favorite_team(telegram_id: int, constructor_name: str) -> None:
     user_id = await get_or_create_user(telegram_id)
-    await db.conn.execute("DELETE FROM favorite_teams WHERE user_id = ? AND constructor_name = ?",
-                          (user_id, constructor_name))
-    await db.conn.commit()
+    async with db.transaction() as conn:
+        await delete_favorite_team(conn, user_id, constructor_name)
 
 
 async def get_favorite_teams(telegram_id: int) -> List[str]:
@@ -225,7 +247,7 @@ async def get_favorite_teams(telegram_id: int) -> List[str]:
             "SELECT constructor_name FROM favorite_teams WHERE user_id = ? ORDER BY constructor_name",
             (user_id,)) as cursor:
         rows = await cursor.fetchall()
-        return [r['constructor_name'] for r in rows]
+        return list(dict.fromkeys(favorite_team_name(r['constructor_name']) for r in rows))
 
 
 # --- Уведомления ---
@@ -265,7 +287,9 @@ async def get_users_favorites_for_notifications(notifications_only: bool = True)
             tg_id = row['telegram_id']
             if tg_id not in result:
                 result[tg_id] = {"drivers": [], "teams": []}
-            result[tg_id]["teams"].append(str(row['constructor_name']))
+            team = favorite_team_name(row['constructor_name'])
+            if team not in result[tg_id]["teams"]:
+                result[tg_id]["teams"].append(team)
     return result
 
 
@@ -275,7 +299,7 @@ async def get_favorites_for_user_id(user_db_id: int) -> Tuple[List[str], List[st
         drivers = [r['driver_code'] for r in await cursor.fetchall()]
     async with db.conn.execute("SELECT constructor_name FROM favorite_teams WHERE user_id = ?",
                                (user_db_id,)) as cursor:
-        teams = [r['constructor_name'] for r in await cursor.fetchall()]
+        teams = list(dict.fromkeys(favorite_team_name(r['constructor_name']) for r in await cursor.fetchall()))
     return drivers, teams
 
 

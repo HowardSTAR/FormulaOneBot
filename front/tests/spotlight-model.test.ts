@@ -25,3 +25,11 @@ test('empty favorites show available leaders without marking them as favorites',
 test('team selections resolve by either identity or display name', () => {
   assert.equal(spotlightSlots(drivers, teams, { drivers: [], teams: ['MERCEDES'] })[2].entry, teams[1]);
 });
+
+test('a saved Red Bull Racing entry resolves to Red Bull, distinct from Racing Bulls', () => {
+  const redBull = { name: 'Red Bull', constructorId: 'red_bull' };
+  const racingBulls = { name: 'Racing Bulls', constructorId: 'rb' };
+  const slots = spotlightSlots(drivers, [racingBulls, redBull], { drivers: [], teams: ['Red Bull Racing'] });
+  assert.deepEqual(slots[2], { kind: 'team', entry: redBull, favorite: true, unavailable: false });
+  assert.equal(spotlightSlots(drivers, [racingBulls, redBull], { drivers: [], teams: ['Racing Bulls'] })[2].entry, racingBulls);
+});

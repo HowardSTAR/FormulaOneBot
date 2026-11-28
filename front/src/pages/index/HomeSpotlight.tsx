@@ -33,7 +33,7 @@ function FavoriteSlide({ slot, season, loaded, failed, favoritesPath, onRetry, f
     <HomeIcon name={team ? 'teams' : 'drivers'} />
     <h2>{!loaded ? translatePage("Загружаем…") : failed ? translatePage("Данные недоступны") : unavailable ? translatePage("Нет данных за этот сезон") : team ? translatePage("Ваша команда") : translatePage("Ваш пилот")}</h2>
     <p>{unavailable ? translatePage("Сохранённый выбор остаётся в избранном.") : translatePage("Выберите, за кем следить в чемпионате.")}</p>
-    {failed ? <button type="button" className="home-glass-button" onClick={onRetry}>{translatePage("Обновить данные")}</button> : <Link className="home-glass-button" to={favoritesPath}>{translatePage("Выбрать ")}{team ? translatePage("команду") : translatePage("пилота")}<HomeIcon name="chevronRight" /></Link>}
+    {failed ? <button type="button" className="home-glass-button" onClick={onRetry}>{translatePage("Обновить данные")}</button> : <Link className="home-glass-button" to={favoritesPath}>{translatePage(team ? "Выбрать команду" : "Выбрать пилота")}<HomeIcon name="chevronRight" /></Link>}
   </section>;
   const points = optionalNumber(entry.points), position = optionalNumber(entry.position);
   const details = team ? `/constructor-details?constructorId=${encodeURIComponent(entry.constructorId || entry.name)}&season=${season}`
@@ -101,7 +101,6 @@ export function HomeSpotlight({ season }: { season: number }) {
     observer.observe(team);
     return () => { observer.disconnect(); screen.style.removeProperty('--home-team-height'); };
   }, [wide, auth.signedIn, viewport]);
-  const favoritesPath = auth.signedIn ? '/favorites' : '/account';
   return <section className="home-spotlight" aria-label={translatePage("Гонка, пилоты и команда")} aria-roledescription={wide ? undefined : 'карусель'}>
     <div className="home-spotlight-viewport" ref={viewport} tabIndex={wide ? undefined : 0} aria-label={translatePage("Слайды гонки, пилотов и команды")} onKeyDown={event => {
       if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') { event.preventDefault(); select(active + (event.key === 'ArrowRight' ? 1 : -1)); }
@@ -111,7 +110,7 @@ export function HomeSpotlight({ season }: { season: number }) {
         <Hero nextRace={hero.nextRace} schedule={hero.schedule} userTz={hero.userTz} loaded={hero.loaded} onRetry={() => void hero.load()} />
       </div>
       {visibleSlots.map((slot, index) => <div key={keys[index + 1]} className="home-spotlight-slide" data-slide-index={index + 1} role="group" aria-roledescription={wide ? undefined : 'слайд'} aria-label={wide ? labels[index + 1] : translatePage("{{0}} из {{1}} — {{2}}", [index + 2, count, translatePage(labels[index + 1])])} inert={!wide && active !== index + 1}>
-        {guest && auth.loaded ? <PersonalizeSlide /> : <FavoriteSlide slot={slot} season={season} loaded={Boolean(data)} failed={Boolean(data?.failed)} favoritesPath={favoritesPath} onRetry={retry} favoritesFailed={Boolean(data?.favoritesFailed)} /> }
+        {guest && auth.loaded ? <PersonalizeSlide /> : <FavoriteSlide slot={slot} season={season} loaded={Boolean(data)} failed={Boolean(data?.failed)} favoritesPath={auth.signedIn ? `/favorites?tab=${slot.kind === 'team' ? 'teams' : 'drivers'}` : '/account'} onRetry={retry} favoritesFailed={Boolean(data?.favoritesFailed)} /> }
       </div>)}
       <div className="home-spotlight-buffer" aria-hidden="true" inert />
     </div>

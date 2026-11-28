@@ -2,7 +2,7 @@
 #root .favorites-page h1 { margin: 0 0 8px; color: var(--design-ink); font-family: 'Space Grotesk', 'Inter', sans-serif; font-size: 2.5rem; line-height: 1.15; letter-spacing: -.03em; font-style: normal; text-transform: none; text-wrap: balance; }
 .favorites-header { position: relative; z-index: 1; margin-bottom: 24px; }
 .favorites-header p, .favorites-save-status { color: var(--design-muted); line-height: 1.6; margin: 0; font-size: .9375rem; }
-.favorites-panel { padding: 24px; background: var(--design-surface); border-radius: 16px; }
+.favorites-panel { padding: 24px; background: var(--design-surface); border-radius: 16px; scroll-margin-top: var(--home-toolbar-space, 16px); }
 .favorites-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; padding-bottom: 24px; border-bottom: 1px solid var(--design-line); }
 .favorites-categories { display: flex; gap: 4px; padding: 4px; border: 1px solid var(--design-line); border-radius: 16px; background: var(--design-bg); }
 .favorites-page button { font: inherit; cursor: pointer; touch-action: manipulation; scroll-margin-block: 110px; }
@@ -34,6 +34,7 @@
 .favorites-message, .favorites-error, .favorites-archive { padding: 16px; margin: 16px 0; border: 1px solid var(--design-line); border-radius: 12px; color: var(--design-muted); line-height: 1.6; }
 .favorites-error { color: var(--design-accent); background: var(--design-tint); }
 .favorites-error p, .favorites-archive p { margin: 0 0 8px; }
+#root .favorites-archive p { color: var(--design-muted); }
 #root .favorites-archive h3 { margin: 0 0 8px; font-size: 1rem; color: var(--design-ink); }
 .favorites-archive > div { display: flex; flex-wrap: wrap; gap: 8px; }
 .favorites-archive button, .favorites-error button { min-height: 44px; padding: 10px 14px; border: 1px solid var(--design-control); border-radius: 12px; color: var(--design-ink); background: var(--design-surface); }
@@ -44,6 +45,8 @@
 @media (prefers-reduced-motion: reduce) { .favorite-choice { transition: none; } }
 @media (prefers-contrast: more) { .favorite-choice { border-color: var(--design-control); } }
 .favorites-categories { flex-wrap: wrap; min-width: 0; max-width: 100%; box-sizing: border-box; }
+.favorites-save-status { margin-inline-start: auto; }
+@media (max-width: 599px) { .favorites-categories { flex-basis: auto; } }
 .favorites-categories button { flex: 1 0 auto; }
 .favorites-home { margin-bottom: 24px; padding: 24px; border-radius: 16px; background: var(--design-surface); }
 #root .favorites-home h2 { margin: 0 0 8px; font-family: inherit; font-size: 1.25rem; font-weight: 600; font-style: normal; line-height: 1.4; color: var(--design-ink); text-transform: none; }

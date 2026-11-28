@@ -22,6 +22,7 @@ from app.security import SecurityHeadersMiddleware, validate_production_security
 from app.api.validation_messages import validation_message
 from pydantic import BaseModel, Field, model_validator, field_validator
 from app.race_rules import SUPPORTED_TRACK_IDS, validate_race_path
+from app.team_identity import RED_BULL_ALIASES, RED_BULL_NAME, favorite_team_name
 
 # run_web.py imports this module directly, so load local configuration before
 # app.db and authentication services read environment variables.
@@ -30,7 +31,7 @@ load_dotenv()
 from app.db import (
     db,
     get_favorite_drivers, get_favorite_teams,
-    get_favorites_for_user_id,
+    get_favorites_for_user_id, toggle_favorite_team as toggle_saved_team,
     get_user_settings, update_user_setting, get_or_create_user,
     save_race_vote_for_user_id, save_driver_vote_for_user_id, get_votes_for_user_id, get_race_vote_stats, get_driver_vote_stats,
     get_driver_vote_round_winners,
@@ -1178,7 +1179,7 @@ async def api_constructors(
             "points": getattr(row, "points", 0),
             "name": team_name,
             "constructorId": getattr(row, "constructorId", "") or "",
-            "is_favorite": team_name in favorite_teams
+            "is_favorite": favorite_team_name(team_name) in favorite_teams
         })
 
     return {"season": season, "round": df.attrs.get("round", round_number), "constructors": results}
@@ -1331,6 +1332,8 @@ async def api_favorites(user_id: int = Depends(get_prediction_user_id)):
     # Removed favorites cannot remain on home, including removals made in the bot.
     def selected(kind, available, limit):
         saved = json.loads(row[kind]) if row else []
+        if kind == "teams":
+            saved = [favorite_team_name(name) for name in saved]
         ordered = [value for value in saved if value in available]
         return (ordered + [value for value in available if value not in ordered])[:limit]
     return {"drivers": drivers, "teams": teams,
@@ -1339,36 +1342,22 @@ async def api_favorites(user_id: int = Depends(get_prediction_user_id)):
 
 @web_app.post("/api/favorites/home")
 async def save_home_favorites(item: HomeFavoritesRequest, user_id: int = Depends(get_prediction_user_id)):
+    teams = [favorite_team_name(name) for name in item.teams]
     async with db.transaction() as conn:
         for values, table, column in ((item.drivers, 'favorite_drivers', 'driver_code'),
-                                      (item.teams, 'favorite_teams', 'constructor_name')):
+                                      (teams, 'favorite_teams', 'constructor_name')):
             async with conn.execute(f"SELECT {column} FROM {table} WHERE user_id=?", (user_id,)) as cursor:
                 available = {row[0] for row in await cursor.fetchall()}
+            if table == 'favorite_teams':
+                available = {favorite_team_name(name) for name in available}
             if len(values) != len(set(values)) or not set(values) <= available:
                 raise HTTPException(status_code=422, detail="Выберите разных участников из избранного")
             if len(values) != min(len(available), 2 if table == 'favorite_drivers' else 1):
                 raise HTTPException(status_code=422, detail="Выберите двух пилотов и команду, если они есть в избранном")
         await conn.execute("INSERT INTO home_favorites(user_id,drivers,teams) VALUES(?,?,?) "
                            "ON CONFLICT(user_id) DO UPDATE SET drivers=excluded.drivers,teams=excluded.teams",
-                           (user_id, json.dumps(item.drivers), json.dumps(item.teams)))
-    return {"drivers": item.drivers, "teams": item.teams}
-
-
-async def _toggle_account_favorite(user_id: int, value: str, *, team: bool = False):
-    table, column = ('favorite_teams', 'constructor_name') if team else ('favorite_drivers', 'driver_code')
-    async with db.write_lock:
-        try:
-            cursor = await db.conn.execute(f'DELETE FROM {table} WHERE user_id=? AND {column}=?', (user_id, value))
-            if cursor.rowcount:
-                status = 'removed'
-            else:
-                await db.conn.execute(f'INSERT INTO {table}(user_id,{column}) VALUES (?,?)', (user_id, value))
-                status = 'added'
-            await db.conn.commit()
-        except BaseException:
-            await db.conn.rollback()
-            raise
-    return {'status': status, 'id': value}
+                           (user_id, json.dumps(item.drivers), json.dumps(teams)))
+    return {"drivers": item.drivers, "teams": teams}
 
 
 @web_app.post("/api/favorites/driver")
@@ -1376,7 +1365,12 @@ async def toggle_favorite_driver(
         item: FavoriteItem,
         user_id: int = Depends(get_prediction_user_id)
 ):
-    return await _toggle_account_favorite(user_id, item.id)
+    async with db.transaction() as conn:
+        cursor = await conn.execute('DELETE FROM favorite_drivers WHERE user_id=? AND driver_code=?', (user_id, item.id))
+        status = 'removed' if cursor.rowcount else 'added'
+        if not cursor.rowcount:
+            await conn.execute('INSERT INTO favorite_drivers(user_id, driver_code) VALUES (?, ?)', (user_id, item.id))
+    return {'status': status, 'id': item.id}
 
 
 @web_app.post("/api/favorites/team")
@@ -1384,7 +1378,7 @@ async def toggle_favorite_team(
         item: FavoriteItem,
         user_id: int = Depends(get_prediction_user_id)
 ):
-    return await _toggle_account_favorite(user_id, item.id, team=True)
+    return {'status': await toggle_saved_team(user_id, item.id), 'id': item.id}
 
 
 def _get_latest_started_quali_round(schedule: list, now: datetime) -> Optional[int]:
@@ -1491,7 +1485,7 @@ def _build_race_results(df: pd.DataFrame, fav_drivers: set, fav_teams: set) -> t
                 "status": status,
                 "grid_position": _optional_grid_position(getattr(row, "GridPosition", None)),
                 "is_favorite_driver": code in fav_drivers,
-                "is_favorite_team": team in fav_teams
+                "is_favorite_team": isinstance(team, str) and favorite_team_name(team) in fav_teams
             })
         except Exception:
             continue
@@ -1765,7 +1759,7 @@ async def api_sprint_results(
                 "gap": _gap_text(raw_time, pos),
                 "status": status,
                 "is_favorite_driver": code in fav_drivers,
-                "is_favorite_team": team in fav_teams
+                "is_favorite_team": isinstance(team, str) and favorite_team_name(team) in fav_teams
             })
         except Exception:
             continue
@@ -2461,8 +2455,8 @@ async def api_compare(d1: str, d2: str, season: int = 2026):
 
 
 # Маппинг названий команд: Ergast/API -> возможные FastF1 TeamName
-TEAM_NAME_ALIASES: dict[str, list[str]] = {
-    "Red Bull": ["Red Bull Racing", "Oracle Red Bull Racing", "Red Bull Racing Honda RBPT"],
+TEAM_NAME_ALIASES: dict[str, tuple[str, ...] | list[str]] = {
+    RED_BULL_NAME: RED_BULL_ALIASES,
     "RB F1 Team": ["Racing Bulls", "Visa Cash App RB", "Racing Bulls Honda RBPT", "RB", "Visa Cash App Racing Bulls"],
     "Alpine F1 Team": ["Alpine"],
     "Sauber": ["Stake F1 Team Kick Sauber", "Kick Sauber", "Alfa Romeo Sauber", "Sauber", "Stake F1 Team"],

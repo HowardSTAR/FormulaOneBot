@@ -1,4 +1,5 @@
 from app.utils.localized_text import bot_text
+from app.team_identity import favorite_team_name
 from datetime import datetime
 from aiogram import Router, F
 from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton, CallbackQuery, Message
@@ -7,7 +8,7 @@ from aiogram.filters import Command
 
 from app.db import (
     get_favorite_drivers, add_favorite_driver, remove_favorite_driver,
-    get_favorite_teams, add_favorite_team, remove_favorite_team
+    get_favorite_teams, get_or_create_user, remove_favorite_team, toggle_favorite_team
 )
 from app.f1_data import get_driver_standings_async, get_constructor_standings_async, sort_standings_zero_last
 
@@ -114,7 +115,7 @@ async def _build_teams_keyboard(telegram_id: int) -> tuple[InlineKeyboardMarkup,
     for row in df.itertuples(index=False):
         try:
             name = getattr(row, "constructorName", "Unknown")
-            is_selected = name in fav_set
+            is_selected = favorite_team_name(name) in fav_set
             btn_text = f"{'⭐ ' if is_selected else ''}{name}"
             builder.button(text=btn_text, callback_data=f"toggle_team_{name}", style="success" if is_selected else None)
         except:
@@ -190,11 +191,7 @@ async def cb_toggle_team(call: CallbackQuery):
     team_name = call.data.replace("toggle_team_", "")
     user_id = call.from_user.id
 
-    current_favs = await get_favorite_teams(user_id)
-    if team_name in current_favs:
-        await remove_favorite_team(user_id, team_name)
-    else:
-        await add_favorite_team(user_id, team_name)
+    await toggle_favorite_team(await get_or_create_user(user_id), team_name)
 
     markup, text = await _build_teams_keyboard(user_id)
     try:

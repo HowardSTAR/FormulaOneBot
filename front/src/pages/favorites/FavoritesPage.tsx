@@ -1,5 +1,6 @@
 import { useLanguage as usePageLanguage } from '../../helpers/language';
 import { useState, useEffect, useCallback, useRef } from "react";
+import { useLocation } from 'react-router-dom';
 import { BackButton } from "../../components/BackButton";
 import { apiRequest } from "../../helpers/api";
 import { hapticSelection } from "../../helpers/telegram";
@@ -7,7 +8,7 @@ import { DriverPortrait } from '../../components/DriverPortrait';
 import { NationalityFlagBackdrop } from '../../components/NationalityFlagBackdrop';
 import { TeamLogo } from '../../components/TeamLogo';
 import { FavoriteStar } from './FavoriteStar';
-import { homeTeamIdentity } from '../index/team-identity';
+import { favoriteTeamName, homeTeamIdentity } from '../index/team-identity';
 import '../index/home-team-colors.css';
 import './favorites.css';
 import { HomeFavorites } from './HomeFavorites';
@@ -19,7 +20,13 @@ type FavoritesData = { drivers: string[]; teams: string[]; home?: { drivers: str
 
 function FavoritesPage({ embedded = false }: { embedded?: boolean }) {
   const { t: translatePage } = usePageLanguage();
-  const [tab, setTab] = useState<"drivers" | "teams">("drivers");
+  const { key: locationKey, search } = useLocation();
+  const requestedTab = new URLSearchParams(search).get('tab');
+  const linkedTab = requestedTab === 'teams' || requestedTab === 'drivers' ? requestedTab : null;
+  const [selection, setSelection] = useState<{ key: string; tab: 'drivers' | 'teams' }>();
+  const tab = selection?.key === locationKey ? selection.tab : linkedTab || 'drivers';
+  const panel = useRef<HTMLElement>(null);
+  const focusedLink = useRef<string>(null);
   const [driversList, setDriversList] = useState<Driver[]>([]);
   const [teamNationalities, setTeamNationalities] = useState<Record<string, string>>({});
   const [teamsList, setTeamsList] = useState<Team[]>([]);
@@ -36,9 +43,10 @@ function FavoritesPage({ embedded = false }: { embedded?: boolean }) {
   const pendingRef = useRef(new Set<string>());
   const [pending, setPending] = useState<string[]>([]);
   const selectedCount = tab === "drivers" ? userFavorites.drivers.length : userFavorites.teams.length;
+  const savedTeamNames = new Map(userFavorites.teams.map(name => [favoriteTeamName(name), name]));
   const unavailable = tab === "drivers"
     ? userFavorites.drivers.filter(code => !driversList.some(d => d.code === code))
-    : userFavorites.teams.filter(name => !teamsList.some(t => t.name === name));
+    : userFavorites.teams.filter(name => !teamsList.some(team => favoriteTeamName(team.name) === favoriteTeamName(name)));
 
   const loadAllData = useCallback(async () => {
     setLoading(true);
@@ -83,6 +91,13 @@ function FavoritesPage({ embedded = false }: { embedded?: boolean }) {
   }, [loadAllData]);
 
   useEffect(() => {
+    if (!linkedTab || loading || focusedLink.current === locationKey) return;
+    focusedLink.current = locationKey;
+    panel.current?.focus({ preventScroll: true });
+    panel.current?.scrollIntoView({ block: 'start', behavior: 'instant' });
+  }, [linkedTab, loading, locationKey]);
+
+  useEffect(() => {
     if (tab !== "teams" || !displayYearTeams || !teamsList.length) return;
     let active = true;
     void Promise.allSettled(teamsList.filter(team => team.constructorId).map(async team => {
@@ -124,7 +139,7 @@ function FavoritesPage({ embedded = false }: { embedded?: boolean }) {
   const outdated = tab === "drivers" ? driversOutdated : teamsOutdated;
   const entries = tab === "drivers"
     ? driversList.map(driver => ({ value: driver.code, name: driver.name, code: driver.code, id: driver.constructorId, team: driver.constructorName, number: driver.number }))
-    : teamsList.map(team => ({ value: team.name, name: team.name, code: undefined, id: team.constructorId, team: team.name, number: undefined }));
+    : teamsList.map(team => ({ value: savedTeamNames.get(favoriteTeamName(team.name)) ?? team.name, name: team.name, code: undefined, id: team.constructorId, team: team.name, number: undefined }));
 
   return (
     <div className="favorites-page">
@@ -135,11 +150,11 @@ function FavoritesPage({ embedded = false }: { embedded?: boolean }) {
       </header>
       {!loading && <HomeFavorites key={JSON.stringify([userFavorites, home])} favorites={userFavorites} initial={home} drivers={driversList} teams={teamsList} season={displayYearDrivers} teamSeason={displayYearTeams} names={Object.fromEntries(driversList.map(driver => [driver.code, driver.name]))} busy={pending.length > 0} onSaved={setHome} onDirty={setHomeDirty} />}
       {firstChoice && <p className="favorites-message" role="status">{translatePage("Избранное добавлено. На главной показываем двух пилотов и одну команду. Выбрать их можно в блоке «Кто на главной» выше; вернуться сюда — через «Настройки → Кто на главной».")}</p>}
-      <section className="favorites-panel" aria-label={translatePage("Выбор избранного")} aria-busy={loading}>
+      <section className="favorites-panel" ref={panel} tabIndex={-1} aria-label={translatePage("Выбор избранного")} aria-busy={loading}>
         <div className="favorites-controls">
           <div className="favorites-categories" role="group" aria-label={translatePage("Категория")}>
             {([['drivers', 'Пилоты'], ['teams', 'Команды']] as const).map(([value, label]) =>
-              <button key={value} type="button" aria-pressed={tab === value} onClick={() => { hapticSelection(); setTab(value); }}>{translatePage(label)}<span>{userFavorites[value].length}</span></button>
+              <button key={value} type="button" aria-pressed={tab === value} onClick={() => { hapticSelection(); setSelection({ key: locationKey, tab: value }); }}>{translatePage(label)}<span>{userFavorites[value].length}</span></button>
             )}
           </div>
           <p className="favorites-save-status" role="status">{pending.length ? translatePage("Сохранение…") : translatePage("Изменения сохраняются автоматически")}</p>
