@@ -1,6 +1,9 @@
 # Merge with docker-compose-build.yml. Paths resolve from the repository root.
 # Notification processes are opt-in during this fresh-database deployment.
 services:
+  web:
+    environment:
+      FRONTEND_VARIANT: new
   bot:
     profiles: []
   worker:

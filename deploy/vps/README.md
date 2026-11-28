@@ -1,8 +1,9 @@
 # VPS 45.88.177.198
 
 Application directory: `/opt/f1hub`. Ubuntu 24.04, Docker Compose,
-2 GiB swap. The production image contains both frontend variants. The public
-site retains the existing `legacy` variant; `web-new` serves the new interface on `new.f1hub.ru`.
+2 GiB swap. The production image contains both frontend variants. The VPS Compose
+overlay selects the new frontend for `f1hub.ru` and `www.f1hub.ru` on `web`.
+The separate `web-new` service serves the new frontend on `new.f1hub.ru`.
 
 The deployment uses a new server-only `.env`. The database was restored from
 `backup_20261029T030040376960Z.db.gz` (2026-10-29 03:00 UTC), containing 87 users
