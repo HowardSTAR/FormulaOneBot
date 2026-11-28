@@ -73,6 +73,7 @@ front/src/assets/**/*.png
 front/src/assets/**/*.webp
 !front/src/assets/illustrations/community-preview-car.webp
 front/public/**/*.png
+!front/public/pwa-icon-*.png
 front/public/**/*.webp
 front/public/**/*.svg
 race-game/public/assets/*.png

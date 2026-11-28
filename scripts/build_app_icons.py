@@ -1,12 +1,18 @@
-"""Generate install icons from the same geometric mark as front/public/app-icon.svg."""
+"""Generate PWA installation icons from the supplied helmet artwork."""
 from pathlib import Path
-from PIL import Image, ImageDraw
+from PIL import Image
 
-root = Path(__file__).resolve().parents[1] / "front" / "public"
-image = Image.new("RGB", (512,512), "#101116")
-draw = ImageDraw.Draw(image)
-draw.polygon([(92,145),(436,145),(414,213),(295,213),(241,375),(163,375),(217,213),(70,213)], fill="#e10600")
-draw.polygon([(317,244),(413,244),(393,304),(297,304)], fill="white")
-draw.polygon([(294,320),(367,320),(349,375),(276,375)], fill="white")
-for size in (180,192,512):
-    image.resize((size,size), Image.Resampling.LANCZOS).save(root / f"app-icon-{size}-v2.png")
+root = Path(__file__).resolve().parents[1]
+public = root / "front" / "public"
+with Image.open(root / "art" / "pwa" / "helmet.jpg") as source:
+    image = source.convert("RGB")
+
+for size in (180, 192, 512):
+    image.resize((size, size), Image.Resampling.LANCZOS).save(
+        public / f"pwa-icon-{size}.png", optimize=True
+    )
+
+# Leave clearance for Android launchers to crop the decorative outer edges.
+maskable = Image.new("RGB", (512, 512), image.getpixel((0, 0)))
+maskable.paste(image.resize((448, 448), Image.Resampling.LANCZOS), (32, 32))
+maskable.save(public / "pwa-icon-maskable-512.png", optimize=True)
