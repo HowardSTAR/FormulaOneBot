@@ -1,0 +1,7 @@
+.language-switch { display: grid; justify-items: end; gap: 4px; }
+.language-switch-options { display: inline-flex; background: var(--design-surface); border: 1px solid var(--design-line); border-radius: 14px; }
+.app-shell .language-switch-options button { min-width: 44px; min-height: 44px; padding: 0 8px; border: 0; border-radius: 13px; background: transparent; color: var(--design-muted); font: inherit; font-size: .8125rem; cursor: pointer; }
+.app-shell .language-switch-options button[aria-pressed="true"] { background: var(--design-tint); color: var(--design-ink); font-weight: 700; }
+.app-shell .language-switch-options button:focus-visible { outline: 3px solid var(--design-focus); outline-offset: 2px; }
+.language-switch-error { max-width: 16rem; color: var(--design-ink); font-size: .8125rem; }
+.mobile-language { display: flex; justify-content: flex-end; margin-bottom: 8px; }

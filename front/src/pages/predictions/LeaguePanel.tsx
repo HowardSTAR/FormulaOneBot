@@ -1,3 +1,4 @@
+import { useLanguage as usePageLanguage } from '../../helpers/language';
 import { SelectField } from '../../components/CustomSelect';
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
@@ -8,14 +9,16 @@ import { ShareButton } from '../../components/ShareButton';
 type League = {id: number; name: string; owner: boolean; invite_token: string | null; mode: 'season' | 'cup'; season: number | null; rounds: {round: number; event_name: string}[]};
 export type ScoreEntry = {user_id: number; display_name: string; total_points: number; place_change?: number | null; history: {round: number; points: number}[]};
 export function StageScores({entries, round}: {entries: ScoreEntry[]; round: number}) {
+  const { t: translatePage } = usePageLanguage();
   const sorted = entries.flatMap(e => {
     const r = e.history.find(h => h.round === round);
     return r ? [{...e, points: r.points}] : [];
   }).sort((a,b) => b.points - a.points || a.display_name.localeCompare(b.display_name));
-  return <ol className="league-score-list">{sorted.map((e) => <li key={e.user_id}><strong>#{sorted.findIndex(s => s.points === e.points) + 1}</strong> {e.display_name} <b>{e.points} очк.</b></li>)}{!sorted.length && <li>Результатов этого этапа пока нет.</li>}</ol>;
+  return <ol className="league-score-list">{sorted.map((e) => <li key={e.user_id}><strong>#{sorted.findIndex(s => s.points === e.points) + 1}</strong> {e.display_name} <b>{e.points}{translatePage(" очк.")}</b></li>)}{!sorted.length && <li>{translatePage("Результатов этого этапа пока нет.")}</li>}</ol>;
 }
 
 export function LeaguePanel() {
+  const { t: translatePage } = usePageLanguage();
   const [params, setParams] = useSearchParams();
   const leagueId = Number(params.get('league'));
   const selected = Number.isSafeInteger(leagueId) && leagueId > 0 ? leagueId : null;
@@ -61,34 +64,34 @@ export function LeaguePanel() {
     finally {setBusy(false);}
   };
   return <section className="season-progress">
-    <h3>Приватные лиги</h3>
-    <p>Сравнивайте очки с друзьями. Ответы прогнозов остаются личными. В сезонной лиге учитываются все этапы сезона; в мини-чемпионате — только три выбранных будущих этапа.</p>
+    <h3>{translatePage("Приватные лиги")}</h3>
+    <p>{translatePage("Сравнивайте очки с друзьями. Ответы прогнозов остаются личными. В сезонной лиге учитываются все этапы сезона; в мини-чемпионате — только три выбранных будущих этапа.")}</p>
     {success && <p role="status">{success}</p>}
-    {error && <p role="alert">{error} <button onClick={() => {setError(''); setVersion(v => v + 1);}}>Повторить загрузку</button></p>}
+    {error && <p role="alert">{translatePage(error)} <button onClick={() => {setError(''); setVersion(v => v + 1);}}>{translatePage("Повторить загрузку")}</button></p>}
     <form onSubmit={e => {e.preventDefault(); void action('/api/predictions/leagues', {name, mode});}}>
-      <label>Название лиги <input required minLength={2} maxLength={50} value={name} onChange={e => setName(e.target.value)} /></label>
-      <label>Формат <SelectField value={mode} onChange={e => setMode(e as 'season' | 'cup')}><option value="season">Весь сезон</option><option value="cup">Следующие три этапа · новый старт</option></SelectField></label>
-      <button disabled={busy}>{busy ? 'Сохраняем…' : 'Создать лигу'}</button>
+      <label>{translatePage("Название лиги ")}<input required minLength={2} maxLength={50} value={name} onChange={e => setName(e.target.value)} /></label>
+      <label>{translatePage("Формат ")}<SelectField value={mode} onChange={e => setMode(e as 'season' | 'cup')}><option value="season">{translatePage("Весь сезон")}</option><option value="cup">{translatePage("Следующие три этапа · новый старт")}</option></SelectField></label>
+      <button disabled={busy}>{busy ? translatePage("Сохраняем…") : translatePage("Создать лигу")}</button>
     </form>
-    <details open={Boolean(token)}><summary>Вступить по приглашению</summary><p>Вступление откроет участникам ваше имя и очки, но не ответы.</p>
+    <details open={Boolean(token)}><summary>{translatePage("Вступить по приглашению")}</summary><p>{translatePage("Вступление откроет участникам ваше имя и очки, но не ответы.")}</p>
       <form onSubmit={e => {e.preventDefault(); void action('/api/predictions/leagues/join', {token});}}>
-        <label>Код приглашения <input required minLength={40} maxLength={64} value={token} onChange={e => setToken(e.target.value.trim())} /></label>
-        <button disabled={busy}>Вступить</button>
+        <label>{translatePage("Код приглашения ")}<input required minLength={40} maxLength={64} value={token} onChange={e => setToken(e.target.value.trim())} /></label>
+        <button disabled={busy}>{translatePage("Вступить")}</button>
       </form>
     </details>
     {leagues.map(l => <article key={l.id} id={`prediction-league-${l.id}`}>
-      <button onClick={() => {setScores(null); setRound(0); selectLeague(l.id); setVersion(v => v + 1);}}>{l.name} · {l.mode === 'cup' ? '3 этапа' : 'Сезон'} →</button>
+      <button onClick={() => {setScores(null); setRound(0); selectLeague(l.id); setVersion(v => v + 1);}}>{l.name} · {l.mode === 'cup' ? translatePage("3 этапа") : translatePage("Сезон")} →</button>
       {l.mode === 'cup' && <p>{l.season}: {l.rounds.map(r => r.event_name).join(' · ')}</p>}
-      {l.owner && <ShareButton options={{kind: 'league', league_id: l.id}}>Пригласить друзей</ShareButton>}
-      {l.owner ? <details><summary>Управление приглашением (30 дней)</summary>
-        <input aria-label="Ссылка приглашения" readOnly value={`${window.location.origin}/predictions?tab=leagues#invite=${l.invite_token}`} onFocus={e => e.target.select()} />
-        <button disabled={busy} onClick={() => void action(`/api/predictions/leagues/${l.id}`, {action: 'rotate'})}>Заменить ссылку и отозвать старую</button>
-      </details> : <button disabled={busy} onClick={() => void action(`/api/predictions/leagues/${l.id}`, {action: 'leave'})}>Покинуть лигу</button>}
+      {l.owner && <ShareButton options={{kind: 'league', league_id: l.id}}>{translatePage("Пригласить друзей")}</ShareButton>}
+      {l.owner ? <details><summary>{translatePage("Управление приглашением (30 дней)")}</summary>
+        <input aria-label={translatePage("Ссылка приглашения")} readOnly value={`${window.location.origin}/predictions?tab=leagues#invite=${l.invite_token}`} onFocus={e => e.target.select()} />
+        <button disabled={busy} onClick={() => void action(`/api/predictions/leagues/${l.id}`, {action: 'rotate'})}>{translatePage("Заменить ссылку и отозвать старую")}</button>
+      </details> : <button disabled={busy} onClick={() => void action(`/api/predictions/leagues/${l.id}`, {action: 'leave'})}>{translatePage("Покинуть лигу")}</button>}
       {selected === l.id && (scores && loadedKey === scoreKey ? <>
-        <label>Зачёт <SelectField value={round} onChange={e => setRound(Number(e))}><option value={0}>{scores.mode === 'cup' ? 'Мини-чемпионат · 3 этапа' : `Сезон ${scores.season}`}</option>{scores.rounds.map(r => <option key={r.round} value={r.round}>{r.event_name}</option>)}</SelectField></label>
-        {round ? <StageScores entries={scores.entries} round={round} /> : <ol className="league-score-list">{scores.entries.map((e, index) => <li key={e.user_id}>#{index + 1} {e.display_name} {e.place_change != null && <small>{e.place_change > 0 ? '↑' : e.place_change < 0 ? '↓' : '·'}{Math.abs(e.place_change)}</small>}<b>{e.total_points} очк.</b></li>)}</ol>}
-      </> : <p role="status">Загружаем таблицу…</p>)}
+        <label>{translatePage("Зачёт ")}<SelectField value={round} onChange={e => setRound(Number(e))}><option value={0}>{scores.mode === 'cup' ? translatePage("Мини-чемпионат · 3 этапа") : translatePage("Сезон {{0}}", [(scores.season)])}</option>{scores.rounds.map(r => <option key={r.round} value={r.round}>{r.event_name}</option>)}</SelectField></label>
+        {round ? <StageScores entries={scores.entries} round={round} /> : <ol className="league-score-list">{scores.entries.map((e, index) => <li key={e.user_id}>#{index + 1} {e.display_name} {e.place_change != null && <small>{e.place_change > 0 ? '↑' : e.place_change < 0 ? '↓' : '·'}{Math.abs(e.place_change)}</small>}<b>{e.total_points}{translatePage(" очк.")}</b></li>)}</ol>}
+      </> : <p role="status">{translatePage("Загружаем таблицу…")}</p>)}
     </article>)}
-    {!leagues.length && <p>Пока нет лиг. Создайте свою или примите приглашение друга.</p>}
+    {!leagues.length && <p>{translatePage("Пока нет лиг. Создайте свою или примите приглашение друга.")}</p>}
   </section>;
 }

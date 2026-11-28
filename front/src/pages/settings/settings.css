@@ -195,3 +195,6 @@
 .settings-home { margin-bottom: 24px; }
 .settings-home > p { max-width: 70ch; color: var(--design-muted); line-height: 1.6; }
 .settings-home .settings-push-link { max-width: 36rem; }
+
+.settings-language { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 16px; }
+.settings-language h2 { margin: 0; }

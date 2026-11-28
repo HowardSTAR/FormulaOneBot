@@ -11,6 +11,8 @@ import { DataReceipt } from './DataReceipt';
 import { FirstVisitGuide } from './FirstVisitGuide';
 import { PageMotion } from './PageMotion';
 import { HomeDock } from './HomeDock';
+import { LanguageSwitch } from './LanguageSwitch';
+import { useLanguage } from '../helpers/language';
 import { HomeToolbar } from './HomeToolbar';
 import { useMediaQuery } from '../helpers/useMediaQuery';
 import '../assets/home-glass.css';
@@ -19,6 +21,7 @@ const EDGE_THRESHOLD = 30;
 const SWIPE_THRESHOLD = 60;
 
 export function SwipeBackLayout() {
+  const { t } = useLanguage();
   const navigate = useNavigate();
   const location = useLocation();
   const startX = useRef(0);
@@ -102,13 +105,14 @@ export function SwipeBackLayout() {
       <EngagementEntry />
       <NotificationEntry />
       <RouteContext />
-      <a className="design-skip" href="#page-content">Перейти к содержимому</a>
+      <a className="design-skip" href="#page-content">{t('Перейти к содержимому')}</a>
       {!mobile && <AppHeader />}
       <FirstVisitGuide />
       <div className="app-content">
+        {mobile && <div className="mobile-language"><LanguageSwitch /></div>}
         {(!mobile || routeKey === 'menu') && <HomeToolbar desktop={!mobile} />}
         <section className={`app-page-main route-${routeKey}`} id="page-content" tabIndex={-1}>
-          <Suspense fallback={<div className="route-loading" role="status">Загрузка раздела…</div>}>
+          <Suspense fallback={<div className="route-loading" role="status">{t('Загрузка раздела…')}</div>}>
             <PageMotion key={location.pathname} pathname={location.pathname} previousPathRef={previousPathRef} />
             <Outlet />
           </Suspense>

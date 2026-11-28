@@ -1,3 +1,4 @@
+import { useLanguage as usePageLanguage } from '../../helpers/language';
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import "./styles.css";
@@ -20,8 +21,9 @@ function isPhoneDevice() {
 }
 
 function RaceGamePage() {
+  const { t: translatePage, language } = usePageLanguage();
   useEffect(() => suspendTelegramVerticalSwipes(), []);
-  useEffect(() => { document.title = 'Emerald Loop · F1Hub — проект TurboTears'; }, []);
+  useEffect(() => { document.title = translatePage('Emerald Loop · F1Hub — проект TurboTears'); }, [translatePage]);
   const location = useLocation();
   const navigate = useNavigate();
   const auth = useAuthState();
@@ -31,6 +33,7 @@ function RaceGamePage() {
   const challenge = search.get('challenge') || '';
   const track = search.get('track') || '';
   const gameParams = new URLSearchParams();
+  if (language === 'en') gameParams.set('lang', language);
   if (validShareToken(challenge)) gameParams.set('challenge', challenge);
   if (/^[a-z0-9-]{1,60}$/.test(track)) gameParams.set('track', track);
   if (search.get('weekly') === '1') gameParams.set('weekly', '1');
@@ -110,15 +113,11 @@ function RaceGamePage() {
               <span className="race-game-orientation-phone" />
               <svg className="race-game-orientation-arrow" width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="M20 10a8 8 0 1 0-2 8M20 4v6h-6" /></svg>
             </div>
-            <div className="race-game-orientation-tools"><Link to="/">На главную</Link><ThemeToggle /></div>
+            <div className="race-game-orientation-tools"><Link to="/">{translatePage("На главную")}</Link><ThemeToggle /></div>
             <h1 id="race-game-orientation-title">Emerald Loop</h1>
-            <h2>Поверните устройство</h2>
-            <p>
-              Для лучшего игрового опыта поверните устройство горизонтально
-            </p>
-            <button type="button" data-analytics-action="game_start" onClick={() => setGameStarted(true)}>
-              Играть сейчас
-            </button>
+            <h2>{translatePage("Поверните устройство")}</h2>
+            <p>{translatePage("Для лучшего игрового опыта поверните устройство горизонтально")}</p>
+            <button type="button" data-analytics-action="game_start" onClick={() => setGameStarted(true)}>{translatePage("Играть сейчас")}</button>
           </div>
         </section>
       ) : (
@@ -126,7 +125,7 @@ function RaceGamePage() {
           ref={frame}
           className="race-game-frame"
           src={`/race-game/index.html${gameParams.size ? '?' + gameParams.toString() : ''}`}
-          title="Заезд на трассе"
+          title={translatePage("Заезд на трассе")}
           allow="fullscreen"
         />
       )}

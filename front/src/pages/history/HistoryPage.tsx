@@ -1,3 +1,4 @@
+import { useLanguage as usePageLanguage } from '../../helpers/language';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { DriverPortrait } from '../../components/DriverPortrait';
@@ -38,6 +39,7 @@ function SeriesKey({ index }: { index: number }) {
 }
 
 function HistoryChart({ series }: { series: Series[] }) {
+  const { t: translatePage } = usePageLanguage();
   const seasons = series[0]?.seasons || [];
   const chart = useRef<HTMLDivElement>(null);
   const [availableWidth, setAvailableWidth] = useState(560);
@@ -57,8 +59,8 @@ function HistoryChart({ series }: { series: Series[] }) {
   const maxPosition = Math.max(10, ...series.flatMap(item => item.seasons.map(year => year.standing?.position || 0)));
   const x = (index: number) => seasons.length === 1 ? width / 2 : 48 + index * (width - 80) / (seasons.length - 1);
   const y = (position: number) => 24 + (position - 1) * 216 / Math.max(1, maxPosition - 1);
-  return <div ref={chart} className="history-chart-scroll" role={scrolls ? 'region' : undefined} aria-label={scrolls ? 'График мест по сезонам, прокручивается по горизонтали' : undefined} tabIndex={scrolls ? 0 : undefined}>
-    <svg className="history-chart" viewBox={`0 0 ${width} 284`} style={{ minWidth: `${minimumWidth / 16}rem` }} role="img" aria-label="Места в чемпионате по сезонам. Первое место сверху; точные значения в таблице ниже.">
+  return <div ref={chart} className="history-chart-scroll" role={scrolls ? 'region' : undefined} aria-label={scrolls ? translatePage("График мест по сезонам, прокручивается по горизонтали") : undefined} tabIndex={scrolls ? 0 : undefined}>
+    <svg className="history-chart" viewBox={`0 0 ${width} 284`} style={{ minWidth: `${minimumWidth / 16}rem` }} role="img" aria-label={translatePage("Места в чемпионате по сезонам. Первое место сверху; точные значения в таблице ниже.")}>
       {[...new Set([1, 5, 10, maxPosition])].map(position => <g key={position} className="history-chart-axis">
         <line x1="48" x2={width - 24} y1={y(position)} y2={y(position)} /><text x="0" y={y(position) + 4}>P{position}</text>
       </g>)}
@@ -70,7 +72,7 @@ function HistoryChart({ series }: { series: Series[] }) {
           const previous = item.seasons[seasonIndex - 1]?.standing;
           return <g key={year.season}>
             {previous?.position && <line x1={x(seasonIndex - 1)} y1={y(previous.position)} x2={x(seasonIndex)} y2={y(standing.position)} strokeWidth="2.5" strokeDasharray={year.current ? '6 5' : undefined} vectorEffect="non-scaling-stroke" />}
-            <g><title>{item.name}: {year.season}, P{standing.position}, {numberFormat.format(standing.points)} очк.</title><ChartMarker index={index} x={x(seasonIndex)} y={y(standing.position)} /></g>
+            <g><title>{item.name}: {year.season}, P{standing.position}, {numberFormat.format(standing.points)}{translatePage(" очк.")}</title><ChartMarker index={index} x={x(seasonIndex)} y={y(standing.position)} /></g>
           </g>;
         })}
       </g>)}
@@ -79,28 +81,30 @@ function HistoryChart({ series }: { series: Series[] }) {
 }
 
 export default function HistoryPage() {
+  const { t: translatePage } = usePageLanguage();
   const [params, setParams] = useSearchParams();
   const kind: Kind = params.get('kind') === 'constructors' ? 'constructors' : 'drivers';
   // Keep the lens mounted across query changes so its transform can interpolate.
   // The search form below still resets its draft and cancels old requests by key.
   return <div className="history-page">
     <header className="history-heading">
-      <h1>История чемпионата</h1>
-      <p>Как менялась борьба за титул. Сравните места пилотов и команд по сезонам.</p>
+      <h1>{translatePage("История чемпионата")}</h1>
+      <p>{translatePage("Как менялась борьба за титул. Сравните места пилотов и команд по сезонам.")}</p>
     </header>
     <div className="history-section-top">
-      <div className="history-tabs" role="group" aria-label="Тип зачёта" style={{ '--section-count': 2, '--section-position': kind === 'drivers' ? 0 : 1 } as CSSProperties}>
+      <div className="history-tabs" role="group" aria-label={translatePage("Тип зачёта")} style={{ '--section-count': 2, '--section-position': kind === 'drivers' ? 0 : 1 } as CSSProperties}>
         <span className="history-tabs-decoration" aria-hidden="true"><span className="home-section-lens" /></span>
-        <button type="button" aria-pressed={kind === 'drivers'} onClick={() => { if (kind !== 'drivers') setParams({ kind: 'drivers' }); }}><HomeIcon name="drivers" />Пилоты</button>
-        <button type="button" aria-pressed={kind === 'constructors'} onClick={() => { if (kind !== 'constructors') setParams({ kind: 'constructors' }); }}><HomeIcon name="teams" />Команды</button>
+        <button type="button" aria-pressed={kind === 'drivers'} onClick={() => { if (kind !== 'drivers') setParams({ kind: 'drivers' }); }}><HomeIcon name="drivers" />{translatePage("Пилоты")}</button>
+        <button type="button" aria-pressed={kind === 'constructors'} onClick={() => { if (kind !== 'constructors') setParams({ kind: 'constructors' }); }}><HomeIcon name="teams" />{translatePage("Команды")}</button>
       </div>
-      <Link className="history-standing-link" to={`/${kind}`}>{kind === 'drivers' ? 'Личный зачёт с 1950 года' : 'Кубок конструкторов с 1958 года'}<HomeIcon name="chevronRight" /></Link>
+      <Link className="history-standing-link" to={`/${kind}`}>{kind === 'drivers' ? translatePage("Личный зачёт с 1950 года") : translatePage("Кубок конструкторов с 1958 года")}<HomeIcon name="chevronRight" /></Link>
     </div>
     <HistorySearch key={params.toString()} />
   </div>;
 }
 
 function HistorySearch() {
+  const { t: translatePage } = usePageLanguage();
   const [params, setParams] = useSearchParams();
   const kind: Kind = params.get('kind') === 'constructors' ? 'constructors' : 'drivers';
   const submittedIds = (params.get('ids') || '').split(',').filter(Boolean).slice(0, 3);
@@ -175,62 +179,62 @@ function HistorySearch() {
   const available = roster.filter(item => !ids.includes(item.id));
   return <>
     <details ref={selection} tabIndex={-1} className="history-filters" open={filtersOpen} onToggle={event => setFiltersOpen(event.currentTarget.open)}>
-      <summary><span>Участники и период<small>{ids.length ? `${ids.length} из 3 участников · ${start}–${end}` : 'До 3 участников за 10 сезонов'}</small></span><HomeIcon name="chevronDown" /></summary>
+      <summary><span>{translatePage("Участники и период")}<small>{ids.length ? translatePage("{{0}} из 3 участников · {{1}}–{{2}}", [(ids.length), (start), (end)]) : translatePage("До 3 участников за 10 сезонов")}</small></span><HomeIcon name="chevronDown" /></summary>
       <form onSubmit={event => { event.preventDefault(); if (ids.length && !loading) search(); }}>
         <div className="history-roster-tools">
-          <div className="history-field"><span >Состав сезона</span><YearSelect ariaLabel="Состав сезона" value={rosterYear} onChange={year => { if (year === rosterYear) return; setRoster([]); setRosterLoading(true); setRosterError(false); setRosterState('Загрузка участников…'); setRosterYear(year); }} minYear={minimum} maxYear={current} showCurrentYearBtn={false} /></div>
-          <button ref={addButton} type="button" className="history-add" disabled={ids.length >= 3 || !available.length} onClick={() => setPickerOpen(true)}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>{kind === 'drivers' ? 'Добавить пилотов' : 'Добавить команды'}</button>
-          <p className="history-note history-roster-note">Для участника из прошлого выберите год его выступления.</p>
+          <div className="history-field"><span >{translatePage("Состав сезона")}</span><YearSelect ariaLabel={translatePage("Состав сезона")} value={rosterYear} onChange={year => { if (year === rosterYear) return; setRoster([]); setRosterLoading(true); setRosterError(false); setRosterState('Загрузка участников…'); setRosterYear(year); }} minYear={minimum} maxYear={current} showCurrentYearBtn={false} /></div>
+          <button ref={addButton} type="button" className="history-add" disabled={ids.length >= 3 || !available.length} onClick={() => setPickerOpen(true)}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>{kind === 'drivers' ? translatePage("Добавить пилотов") : translatePage("Добавить команды")}</button>
+          <p className="history-note history-roster-note">{translatePage("Для участника из прошлого выберите год его выступления.")}</p>
         </div>
-        {rosterState && <div role={rosterError ? 'alert' : 'status'} className={`history-status${rosterLoading ? ' history-loading' : ''}`}><p>{rosterState}</p>{rosterError && <button type="button" onClick={() => { setRosterLoading(true); setRosterError(false); setRosterState('Загрузка участников…'); setRosterRetry(value => value + 1); }}>Повторить загрузку участников</button>}</div>}
-        {ids.length > 0 && <ul className="history-participants" aria-label="Выбранные участники">{ids.map((id, index) => {
+        {rosterState && <div role={rosterError ? 'alert' : 'status'} className={`history-status${rosterLoading ? ' history-loading' : ''}`}><p>{translatePage(rosterState)}</p>{rosterError && <button type="button" onClick={() => { setRosterLoading(true); setRosterError(false); setRosterState('Загрузка участников…'); setRosterRetry(value => value + 1); }}>{translatePage("Повторить загрузку участников")}</button>}</div>}
+        {ids.length > 0 && <ul className="history-participants" aria-label={translatePage("Выбранные участники")}>{ids.map((id, index) => {
           const item = participant(id);
           return <li key={id} className="history-participant entrant-highlight" data-team={homeTeamIdentity(kind === 'constructors' ? id : '', kind === 'constructors' ? item.name : item.team || '')}>
             {kind === 'drivers' ? <DriverPortrait key={`${item.season}:${id}`} code={item.code} name={item.name} season={item.season} src={item.imageUrl} /> : <TeamLogo key={`${item.season}:${id}`} name={item.name} id={id} season={item.season} />}
             <div><SeriesKey index={index} /><strong>{item.name}</strong>{item.team && <small>{item.team}</small>}</div>
-            <button type="button" className="history-remove" onClick={() => select(ids.filter(value => value !== id))} aria-label={`Убрать ${item.name}`}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6" /></svg></button>
+            <button type="button" className="history-remove" onClick={() => select(ids.filter(value => value !== id))} aria-label={translatePage("Убрать {{0}}", [(item.name)])}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6" /></svg></button>
           </li>;
         })}</ul>}
         <div className="history-period">
-          <div className="history-field"><span>Первый сезон</span><YearSelect ariaLabel="Первый сезон" value={start} minYear={minimum} maxYear={current} onChange={year => { setStart(year); setEnd(Math.min(current, Math.max(year, Math.min(end, year + 9)))); }} showCurrentYearBtn={false} /></div>
-          <div className="history-field"><span>Последний сезон</span><YearSelect ariaLabel="Последний сезон" value={end} minYear={Math.max(minimum, start)} maxYear={Math.min(current, start + 9)} onChange={setEnd} showCurrentYearBtn={false} /></div>
-          <button type="submit" className="history-search-button" disabled={!ids.length || loading}>{loading ? 'Загружаем сравнение…' : 'Показать сравнение'}</button>
+          <div className="history-field"><span>{translatePage("Первый сезон")}</span><YearSelect ariaLabel={translatePage("Первый сезон")} value={start} minYear={minimum} maxYear={current} onChange={year => { setStart(year); setEnd(Math.min(current, Math.max(year, Math.min(end, year + 9)))); }} showCurrentYearBtn={false} /></div>
+          <div className="history-field"><span>{translatePage("Последний сезон")}</span><YearSelect ariaLabel={translatePage("Последний сезон")} value={end} minYear={Math.max(minimum, start)} maxYear={Math.min(current, start + 9)} onChange={setEnd} showCurrentYearBtn={false} /></div>
+          <button type="submit" className="history-search-button" disabled={!ids.length || loading}>{loading ? translatePage("Загружаем сравнение…") : translatePage("Показать сравнение")}</button>
         </div>
       </form>
     </details>
     {pickerOpen && <CompareParticipantPicker season={rosterYear} teamMode={kind === 'constructors'} maxSelection={3 - ids.length}
       options={available.map(item => ({ code: item.id, portraitCode: item.code, name: item.name, team: item.team, imageUrl: item.imageUrl }))}
       onAdd={chosen => { setSelectedParticipants(previous => [...previous.filter(item => !chosen.includes(item.id)), ...roster.filter(item => chosen.includes(item.id))]); select([...ids, ...chosen]); closePicker(); }} onClose={closePicker} />}
-    {loading && <div role="status" className="history-status history-loading"><div><h2>Загружаем историю {submittedStart}–{submittedEnd}…</h2><p>Первый запрос может занять до двух минут.</p></div></div>}
-    {error && <div role="alert" className="history-status history-error"><div><h2>Не удалось загрузить историю</h2><p>{error}</p></div><button type="button" onClick={() => { setError(''); setLoading(true); setRetry(value => value + 1); }}>Повторить поиск</button></div>}
-    {data && changed && <p role="status" className="history-change-note">Параметры изменены. Ниже предыдущий результат; нажмите «Показать сравнение», чтобы обновить его.</p>}
+    {loading && <div role="status" className="history-status history-loading"><div><h2>{translatePage("Загружаем историю ")}{submittedStart}–{submittedEnd}…</h2><p>{translatePage("Первый запрос может занять до двух минут.")}</p></div></div>}
+    {error && <div role="alert" className="history-status history-error"><div><h2>{translatePage("Не удалось загрузить историю")}</h2><p>{translatePage(error)}</p></div><button type="button" onClick={() => { setError(''); setLoading(true); setRetry(value => value + 1); }}>{translatePage("Повторить поиск")}</button></div>}
+    {data && changed && <p role="status" className="history-change-note">{translatePage("Параметры изменены. Ниже предыдущий результат; нажмите «Показать сравнение», чтобы обновить его.")}</p>}
     {data && <section className="history-results" aria-labelledby="history-results-title">
-      <div className="history-result-heading"><div><h2 id="history-results-title">Место в чемпионате <span>{submittedStart}–{submittedEnd}</span></h2><p className="history-note">P1 сверху. Пропуск — нет записи; пунктир — текущий сезон.</p></div><ShareButton options={{ kind: 'history', history_kind: kind, ids: submittedIds, start_year: submittedStart, end_year: submittedEnd }}>Поделиться сравнением</ShareButton></div>
+      <div className="history-result-heading"><div><h2 id="history-results-title">{translatePage("Место в чемпионате ")}<span>{submittedStart}–{submittedEnd}</span></h2><p className="history-note">{translatePage("P1 сверху. Пропуск — нет записи; пунктир — текущий сезон.")}</p></div><ShareButton options={{ kind: 'history', history_kind: kind, ids: submittedIds, start_year: submittedStart, end_year: submittedEnd }}>{translatePage("Поделиться сравнением")}</ShareButton></div>
       <div className="history-chart-legend">{data.series.map((item, index) => <span key={item.id}><SeriesKey index={index} />{item.name}</span>)}</div>
-      {hasPositions ? <HistoryChart series={data.series} /> : <div role="status" className="history-empty"><HomeIcon name="history" /><h3>Нет мест за выбранный период</h3><p>Измените участников или период. Доступность каждого сезона указана в таблице.</p></div>}
-      <div className="history-table-scroll" role="region" aria-label="Точные результаты по сезонам" tabIndex={0}>
+      {hasPositions ? <HistoryChart series={data.series} /> : <div role="status" className="history-empty"><HomeIcon name="history" /><h3>{translatePage("Нет мест за выбранный период")}</h3><p>{translatePage("Измените участников или период. Доступность каждого сезона указана в таблице.")}</p></div>}
+      <div className="history-table-scroll" role="region" aria-label={translatePage("Точные результаты по сезонам")} tabIndex={0}>
         <table className="history-table" role="table">
-          <caption>Места, очки и победы в Гран-при по сезонам</caption>
-          <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">Сезон</th>{data.series.map((item, index) => <th scope="col" role="columnheader" id={`history-column-${index}`} key={item.id}><span className="history-table-name"><SeriesKey index={index} />{item.name}</span></th>)}</tr></thead>
+          <caption>{translatePage("Места, очки и победы в Гран-при по сезонам")}</caption>
+          <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">{translatePage("Сезон")}</th>{data.series.map((item, index) => <th scope="col" role="columnheader" id={`history-column-${index}`} key={item.id}><span className="history-table-name"><SeriesKey index={index} />{item.name}</span></th>)}</tr></thead>
           <tbody role="rowgroup">{data.years.map(year => <tr role="row" key={year.season} data-current={year.season === current || undefined}>
             <th scope="row" role="rowheader" id={`history-season-${year.season}`}>
-              <Link to={`/${kind}?year=${year.season}`}>{year.season}<small>{year.status !== 'available' ? 'Нет данных' : year.season === current ? 'Сезон идёт' : 'Итог сезона'}</small></Link>
-              <span className="history-mobile-column" aria-hidden="true">Место</span><span className="history-mobile-column" aria-hidden="true">Очки</span>
+              <Link to={`/${kind}?year=${year.season}`}>{year.season}<small>{year.status !== 'available' ? translatePage("Нет данных") : year.season === current ? translatePage("Сезон идёт") : translatePage("Итог сезона")}</small></Link>
+              <span className="history-mobile-column" aria-hidden="true">{translatePage("Место")}</span><span className="history-mobile-column" aria-hidden="true">{translatePage("Очки")}</span>
             </th>
             {data.series.map((item, index) => {
               const standing = item.seasons.find(value => value.season === year.season)?.standing;
               return <td role="cell" key={item.id} headers={`history-season-${year.season} history-column-${index}`}>
                 <span className="history-mobile-entrant" aria-hidden="true"><SeriesKey index={index} /><strong>{item.name}</strong></span>
                 {standing ? <>
-                  <div className="history-table-score"><strong>{standing.position ? `P${standing.position}` : `Без места (${standing.position_text || '—'})`}</strong><span>{numberFormat.format(standing.points)}<span className="history-points-unit"> очк.</span></span></div>
-                  <small className="history-table-meta">Победы: {standing.wins} · после этапа {standing.round}{standing.teams.length ? ` · ${standing.teams.join(', ')}` : ''}</small>
-                </> : <span className="history-missing">{year.status === 'available' ? 'Нет записи в зачёте' : 'Данные недоступны'}</span>}
+                  <div className="history-table-score"><strong>{standing.position ? `P${standing.position}` : translatePage("Без места ({{0}})", [(standing.position_text || '—')])}</strong><span>{numberFormat.format(standing.points)}<span className="history-points-unit">{translatePage(" очк.")}</span></span></div>
+                  <small className="history-table-meta">{translatePage("Победы: ")}{standing.wins}{translatePage(" · после этапа ")}{standing.round}{standing.teams.length ? ` · ${standing.teams.join(', ')}` : ''}</small>
+                </> : <span className="history-missing">{year.status === 'available' ? translatePage("Нет записи в зачёте") : translatePage("Данные недоступны")}</span>}
               </td>;
             })}
           </tr>)}</tbody>
         </table>
       </div>
-      <p className="history-note history-source-note">{data.note}</p><details className="history-sources"><summary>Источники по сезонам<HomeIcon name="chevronDown" /></summary><ul>{data.years.map(year => <li key={year.season}><a href={year.source} target="_blank" rel="noreferrer">Зачёт {year.season}</a><span>{year.status === 'available' ? 'Загружено' : 'Нет подтверждённых данных'}</span></li>)}</ul></details>
+      <p className="history-note history-source-note">{translatePage(data.note)}</p><details className="history-sources"><summary>{translatePage("Источники по сезонам")}<HomeIcon name="chevronDown" /></summary><ul>{data.years.map(year => <li key={year.season}><a href={year.source} target="_blank" rel="noreferrer">{translatePage("Зачёт ")}{year.season}</a><span>{year.status === 'available' ? translatePage("Загружено") : translatePage("Нет подтверждённых данных")}</span></li>)}</ul></details>
     </section>}
   </>;
 }

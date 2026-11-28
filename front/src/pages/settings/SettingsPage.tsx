@@ -1,4 +1,7 @@
+import { useLanguage as usePageLanguage } from '../../helpers/language';
 import { useState, useEffect, useMemo } from "react";
+import { LanguageSwitch } from '../../components/LanguageSwitch';
+import { useLanguage } from '../../helpers/language';
 import { BackButton } from "../../components/BackButton";
 import { apiRequest } from "../../helpers/api";
 import { CustomSelect } from "../../components/CustomSelect";
@@ -22,7 +25,9 @@ const SESSION_OPTIONS = [
 ] satisfies { bit: number; icon: HomeIconName; label: string; detail: string }[];
 
 function SettingsPage({ embedded = false }: { embedded?: boolean }) {
+  const { t: translatePage } = usePageLanguage();
   const auth = useAuthState();
+  const { t, language } = useLanguage();
   const [timezone, setTimezone] = useState("Etc/GMT-3");
   const [notifyBefore, setNotifyBefore] = useState(60);
   const [notifyBeforeMinutes, setNotifyBeforeMinutes] = useState<number[]>([60]);
@@ -41,9 +46,9 @@ function SettingsPage({ embedded = false }: { embedded?: boolean }) {
   const blocker = useBlocker(({currentLocation, nextLocation}) => dirty && currentLocation.pathname !== nextLocation.pathname);
   useEffect(() => {
     if (blocker.state !== 'blocked') return;
-    if (window.confirm('Настройки не сохранены. Уйти и потерять изменения?')) blocker.proceed();
+    if (window.confirm(t('Настройки не сохранены. Уйти и потерять изменения?'))) blocker.proceed();
     else blocker.reset();
-  }, [blocker]);
+  }, [blocker, t]);
   useEffect(() => {
     const warn = (event: BeforeUnloadEvent) => { if (dirty) { event.preventDefault(); event.returnValue = ''; } };
     window.addEventListener('beforeunload', warn);
@@ -52,16 +57,16 @@ function SettingsPage({ embedded = false }: { embedded?: boolean }) {
 
   const timePreview = useMemo(() => {
     try {
-      const timeString = new Date(clockTick).toLocaleTimeString("ru-RU", {
+      const timeString = new Date(clockTick).toLocaleTimeString(language === 'en' ? 'en-GB' : 'ru-RU', {
         timeZone: timezone,
         hour: "2-digit",
         minute: "2-digit",
       });
-      return `Сейчас: ${timeString}`;
+      return timeString;
     } catch {
-      return "Сейчас: --:--";
+      return "--:--";
     }
-  }, [timezone, clockTick]);
+  }, [timezone, clockTick, language]);
 
   useEffect(() => {
     return visibleInterval(() => setClockTick(Date.now()), 30_000);
@@ -115,11 +120,13 @@ function SettingsPage({ embedded = false }: { embedded?: boolean }) {
     }
   };
 
-  const timezoneOptions = useMemo(() => FIXED_TIMEZONE_OPTIONS.some(item => item.value === timezone)
-    ? FIXED_TIMEZONE_OPTIONS
-    : [...FIXED_TIMEZONE_OPTIONS, { value: timezone, label: timezoneName(timezone) }], [timezone]);
+  const timezoneOptions = useMemo(() => {
+    const fixed = FIXED_TIMEZONE_OPTIONS.map(option => ({ value: option.value, label: timezoneName(option.value, undefined, t) }));
+    return fixed.some(item => item.value === timezone)
+      ? fixed : [...fixed, { value: timezone, label: timezoneName(timezone, undefined, t) }];
+  }, [timezone, t]);
   const timezoneLabel = timezoneOptions.find((item) => item.value === timezone)?.label || timezone;
-  const notifyLabel = notifyBeforeMinutes.map(minutes => NOTIFY_OPTIONS.find(item => item.value === minutes)?.label || `${minutes} минут`).join(', ');
+  const notifyLabel = notifyBeforeMinutes.map(minutes => language === 'en' ? `${minutes} min` : NOTIFY_OPTIONS.find(item => item.value === minutes)?.label || `${minutes} минут`).join(', ');
   let localMinutes: number | null = null;
   try {
     const parts = new Intl.DateTimeFormat('en', { timeZone: timezone, hour: 'numeric', minute: 'numeric', hourCycle: 'h23' }).formatToParts(new Date(clockTick));
@@ -132,94 +139,98 @@ function SettingsPage({ embedded = false }: { embedded?: boolean }) {
       {!embedded && <BackButton />}
       <header className="settings-header">
         <div>
-          <h1>Настройки</h1>
-          <p>Главная, время и напоминания о гоночном уик-энде.</p>
+          <h1>{t('Настройки')}</h1>
+          <p>{t('Главная, время и напоминания о гоночном уик-энде.')}</p>
         </div>
       </header>
+      <section className="settings-panel settings-language" aria-labelledby="settings-language-heading">
+        <h2 id="settings-language-heading">{t('Язык')}</h2>
+        <LanguageSwitch />
+      </section>
 
       <section className="settings-panel settings-home" aria-labelledby="settings-home-heading">
-        <h2 id="settings-home-heading">Кто на главной</h2>
-        <p>Выберите двух пилотов и одну команду из избранного. Их очки и места появятся на главной — на компьютере и на телефоне.</p>
-        <Link className="settings-push-link" to="/favorites"><HomeIcon name="favorite" /><span><strong>Выбрать пилотов и команду</strong><small>Из избранного для главной</small></span><HomeIcon name="chevronRight" /></Link>
+        <h2 id="settings-home-heading">{t('Кто на главной')}</h2>
+        <p>{t('Выберите двух пилотов и одну команду из избранного. Их очки и места появятся на главной — на компьютере и на телефоне.')}</p>
+        <Link className="settings-push-link" to="/favorites"><HomeIcon name="favorite" /><span><strong>{t('Выбрать пилотов и команду')}</strong><small>{t('Из избранного для главной')}</small></span><HomeIcon name="chevronRight" /></Link>
       </section>
       {!loaded && error ? <section className="settings-load-error" role="alert">
-        <h2>Настройки не загрузились</h2>
-        <p>{error}</p>
-        <button type="button" className="settings-retry" onClick={() => setAttempt(value => value + 1)}>Повторить загрузку</button>
+        <h2>{t('Настройки не загрузились')}</h2>
+        <p>{t(error)}</p>
+        <button type="button" className="settings-retry" onClick={() => setAttempt(value => value + 1)}>{t('Повторить загрузку')}</button>
       </section> : <form className="settings-layout" onSubmit={event => { event.preventDefault(); hapticImpact('medium'); void saveSettings(); }}>
         <div className="settings-fields" aria-busy={!loaded}>
-          {!loaded && <p className="settings-loading" role="status">Загружаем ваши настройки…</p>}
+          {!loaded && <p className="settings-loading" role="status">{t('Загружаем ваши настройки…')}</p>}
           <section className="settings-panel" aria-labelledby="settings-time-heading">
-            <h2 id="settings-time-heading">Время и напоминания</h2>
+            <h2 id="settings-time-heading">{t('Время и напоминания')}</h2>
             <div className="settings-timezone">
-              <label htmlFor="settings-timezone">Часовой пояс</label>
-              <span className="settings-time-preview"><HomeIcon name="clock" />{loaded ? timePreview : 'Загружаем время…'}</span>
-              <CustomSelect id="settings-timezone" ariaLabel="Часовой пояс" options={timezoneOptions} value={timezone} onChange={(v) => setTimezone(String(v))} disabled={!loaded || saving} />
-              <p>Задаёт тихие часы и время сообщений в старых клиентах Telegram. Расписание на сайте и в Mini App использует время устройства.</p>
+              <label htmlFor="settings-timezone">{t('Часовой пояс')}</label>
+              <span className="settings-time-preview"><HomeIcon name="clock" />{loaded ? `${t('Сейчас')}: ${timePreview}` : t('Загружаем время…')}</span>
+              <CustomSelect id="settings-timezone" ariaLabel={t('Часовой пояс')} options={timezoneOptions} value={timezone} onChange={(v) => setTimezone(String(v))} disabled={!loaded || saving} />
+              <p>{t('Задаёт тихие часы и время сообщений в старых клиентах Telegram. Расписание на сайте и в Mini App использует время устройства.')}</p>
             </div>
             <fieldset className="settings-intervals" disabled={!loaded || saving} aria-describedby="settings-intervals-hint">
-              <legend>Уведомлять заранее</legend>
-              <p id="settings-intervals-hint">Выберите один или несколько интервалов.</p>
+              <legend>{t('Уведомлять заранее')}</legend>
+              <p id="settings-intervals-hint">{t('Выберите один или несколько интервалов.')}</p>
               <div className="settings-interval-grid">
                 {NOTIFY_OPTIONS.map(({value, label}) => (
                   <label key={value} className="settings-interval">
                     <input name="notify_before_minutes" value={value} type="checkbox" checked={notifyBeforeMinutes.includes(value)} onChange={() => { hapticSelection(); setNotifyBeforeMinutes(current => toggleInterval(current, value)); }} />
-                    <span>{label}</span>
+                    <span>{language === 'en' ? `${value} min` : translatePage(label)}</span>
                   </label>
                 ))}
               </div>
-              {loaded && notifyBeforeMinutes.length === 0 && <p role="status">Напоминания о старте выключены. Результаты и другие сообщения остаются без изменений.</p>}
+              {loaded && notifyBeforeMinutes.length === 0 && <p role="status">{t('Напоминания о старте выключены. Результаты и другие сообщения остаются без изменений.')}</p>}
             </fieldset>
             <fieldset className="settings-sessions" disabled={!loaded || saving} aria-describedby="settings-sessions-hint">
-              <legend>О каких сессиях напоминать</legend>
-              <p id="settings-sessions-hint">Выбор действует в боте и на сайте. Результаты сессий приходят независимо от напоминаний.</p>
+              <legend>{t('О каких сессиях напоминать')}</legend>
+              <p id="settings-sessions-hint">{t('Выбор действует в боте и на сайте. Результаты сессий приходят независимо от напоминаний.')}</p>
               <div className="settings-session-grid">
               {SESSION_OPTIONS.map(({ bit, icon, label, detail }) => (
                 <label key={bit} className={`settings-session${bit === 4 ? ' settings-session-race' : ''}`}>
                   <HomeIcon name={icon} />
-                  <span><strong>{label}</strong><small>{detail}</small></span>
+                  <span><strong>{t(label)}</strong><small>{t(detail)}</small></span>
                   <input name="reminder_sessions" value={bit} type="checkbox" checked={Boolean(reminderSessions & bit)} onChange={() => { hapticSelection(); setReminderSessions((current) => current ^ bit); }} />
                 </label>
               ))}
               </div>
-              {loaded && reminderSessions === 0 && <p role="status">Напоминания о начале сессий отключены. Остальные уведомления остаются без изменений.</p>}
+              {loaded && reminderSessions === 0 && <p role="status">{t('Напоминания о начале сессий отключены. Остальные уведомления остаются без изменений.')}</p>}
             </fieldset>
           </section>
 
           <section className="settings-panel" aria-labelledby="settings-messages-heading">
-            <h2 id="settings-messages-heading">Сообщения в Telegram</h2>
+            <h2 id="settings-messages-heading">{t('Сообщения в Telegram')}</h2>
             <label className="settings-toggle-row">
-              <span><strong id="settings-sound-label">Звук сообщений</strong><small id="settings-sound-hint">Сообщения приходят в обоих режимах. С 21:00 до 10:00 по выбранному поясу звук всегда выключен.</small></span>
+              <span><strong id="settings-sound-label">{t('Звук сообщений')}</strong><small id="settings-sound-hint">{t('Сообщения приходят в обоих режимах. С 21:00 до 10:00 по выбранному поясу звук всегда выключен.')}</small></span>
               <input name="notifications_enabled" aria-labelledby="settings-sound-label" aria-describedby="settings-sound-hint" className="settings-switch" type="checkbox" role="switch" disabled={!loaded || saving} checked={notificationsEnabled} onChange={(e) => { hapticSelection(); setNotificationsEnabled(e.target.checked); }} />
             </label>
             <label className="settings-toggle-row">
-              <span><strong id="settings-spoiler-label">Фото результатов под спойлером</strong><small id="settings-spoiler-hint">Классификация будет скрыта, пока вы не откроете картинку в Telegram.</small></span>
+              <span><strong id="settings-spoiler-label">{t('Фото результатов под спойлером')}</strong><small id="settings-spoiler-hint">{t('Классификация будет скрыта, пока вы не откроете картинку в Telegram.')}</small></span>
               <input name="results_spoiler" aria-labelledby="settings-spoiler-label" aria-describedby="settings-spoiler-hint" className="settings-switch" type="checkbox" role="switch" disabled={!loaded || saving} checked={resultsSpoiler} onChange={(e) => { hapticSelection(); setResultsSpoiler(e.target.checked); }} />
             </label>
           </section>
           <div className="settings-save">
             <div className="settings-save-feedback">
-              {error ? <p className="settings-error" role="alert">{error}</p> : <p role="status">{saving ? 'Сохраняем настройки…' : !loaded ? 'Загрузка настроек…' : dirty ? 'Есть несохранённые изменения' : toast ? 'Настройки сохранены' : 'Все изменения сохранены'}</p>}
+              {error ? <p className="settings-error" role="alert">{t(error)}</p> : <p role="status">{saving ? t('Сохраняем настройки…') : !loaded ? t('Загрузка настроек…') : dirty ? t('Есть несохранённые изменения') : toast ? t('Настройки сохранены') : t('Все изменения сохранены')}</p>}
             </div>
             <button type="submit" className="settings-save-button" data-analytics-action="settings_save" disabled={saving || !loaded || !dirty}>
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6" /></svg>
-              {saving ? 'Сохранение…' : 'Сохранить настройки'}
+              {saving ? t('Сохранение…') : t('Сохранить настройки')}
             </button>
           </div>
         </div>
 
         <aside className="settings-summary" aria-labelledby="settings-summary-heading">
-          <h2 id="settings-summary-heading">Ваш гоночный день</h2>
-          <SettingsDayClock time={timePreview.replace('Сейчас: ', '')} minutes={localMinutes} loaded={loaded} sound={notificationsEnabled} quiet={quietNow} draft={dirty} />
-          <p className="settings-summary-state"><span aria-hidden="true" />{!loaded ? 'Загружаем настройки…' : dirty ? 'Предпросмотр изменений' : 'Сохранённые настройки'}</p>
+          <h2 id="settings-summary-heading">{t('Ваш гоночный день')}</h2>
+          <SettingsDayClock time={timePreview} minutes={localMinutes} loaded={loaded} sound={notificationsEnabled} quiet={quietNow} draft={dirty} />
+          <p className="settings-summary-state"><span aria-hidden="true" />{!loaded ? t('Загружаем настройки…') : dirty ? t('Предпросмотр изменений') : t('Сохранённые настройки')}</p>
           <dl>
-            <div><dt>Часовой пояс</dt><dd>{loaded ? timezoneLabel : '—'}</dd></div>
-            <div><dt>Напоминания</dt><dd>{!loaded ? '—' : notifyBeforeMinutes.length && reminderSessions ? `За ${notifyLabel}` : 'Отключены'}</dd></div>
-            <div><dt>Сессии</dt><dd>{loaded ? `${SESSION_OPTIONS.filter(({ bit }) => reminderSessions & bit).length} из 5` : '—'}</dd></div>
-            <div><dt>Фото результатов</dt><dd>{!loaded ? '—' : resultsSpoiler ? 'Под спойлером' : 'Видны сразу'}</dd></div>
+            <div><dt>{t('Часовой пояс')}</dt><dd>{loaded ? timezoneLabel : '—'}</dd></div>
+            <div><dt>{t('Напоминания')}</dt><dd>{!loaded ? '—' : notifyBeforeMinutes.length && reminderSessions ? language === 'en' ? `${notifyLabel} before` : translatePage("За {{0}}", [(notifyLabel)]) : t('Отключены')}</dd></div>
+            <div><dt>{t('Сессии')}</dt><dd>{loaded ? `${SESSION_OPTIONS.filter(({ bit }) => reminderSessions & bit).length} ${language === 'en' ? 'of' : 'из'} 5` : '—'}</dd></div>
+            <div><dt>{t('Фото результатов')}</dt><dd>{!loaded ? '—' : resultsSpoiler ? t('Под спойлером') : t('Видны сразу')}</dd></div>
           </dl>
-          <p className="settings-sync-note">{auth.personalized ? 'Настройки синхронизируются с вашим ботом Telegram.' : <>Для сообщений в боте <Link to="/account">подключите Telegram в аккаунте</Link>.</>}</p>
-          <Link className="settings-push-link" to="/notifications"><HomeIcon name="notifications" /><span><strong>Push на этом устройстве</strong><small>Настраиваются отдельно</small></span><HomeIcon name="chevronRight" /></Link>
+          <p className="settings-sync-note">{auth.personalized ? t('Настройки синхронизируются с вашим ботом Telegram.') : <>{t('Для сообщений в боте')} <Link to="/account">{t('подключите Telegram в аккаунте')}</Link>.</>}</p>
+          <Link className="settings-push-link" to="/notifications"><HomeIcon name="notifications" /><span><strong>{t('Push на этом устройстве')}</strong><small>{t('Настраиваются отдельно')}</small></span><HomeIcon name="chevronRight" /></Link>
         </aside>
       </form>}
     </div>

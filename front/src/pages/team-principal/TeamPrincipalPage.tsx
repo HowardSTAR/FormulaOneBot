@@ -1,3 +1,4 @@
+import { useLanguage as usePageLanguage } from '../../helpers/language';
 import { PageFeedback } from "../../components/PageFeedback";
 import { cleanBiography } from "../../helpers/presentation";
 import { nationalityLabel } from "../../constants/flags";
@@ -26,6 +27,7 @@ type ConstructorPrincipalResponse = {
 };
 
 export default function TeamPrincipalPage() {
+  const { t: translatePage } = usePageLanguage();
   const [searchParams] = useSearchParams();
   const constructorId = searchParams.get("constructorId") || "";
   const season = Number(searchParams.get("season")) || new Date().getFullYear();
@@ -59,8 +61,8 @@ export default function TeamPrincipalPage() {
   if (!constructorId) {
     return (
       <div className="team-principal">
-        <BackButton fallback="/constructors">← <span>Команды</span></BackButton>
-        <p className="team-principal-status" role="alert">Не указана команда</p>
+        <BackButton fallback="/constructors">← <span>{translatePage("Команды")}</span></BackButton>
+        <p className="team-principal-status" role="alert">{translatePage("Не указана команда")}</p>
       </div>
     );
   }
@@ -69,7 +71,7 @@ export default function TeamPrincipalPage() {
     return (
       <div className="team-principal loading" role="status">
         <div className="spinner" aria-hidden="true" />
-        <p className="team-principal-status">Загрузка руководителя команды…</p>
+        <p className="team-principal-status">{translatePage("Загрузка руководителя команды…")}</p>
       </div>
     );
   }
@@ -77,8 +79,8 @@ export default function TeamPrincipalPage() {
   if (error || !data?.principal) {
     return (
       <div className="team-principal">
-        <BackButton fallback={backPath}>← <span>Команда</span></BackButton>
-        <PageFeedback message={error || "Карточка руководителя пока недоступна"} retry={() => setAttempt(v => v + 1)} parent={{to: backPath, label: "Карточка команды"}} />
+        <BackButton fallback={backPath}>← <span>{translatePage("Команда")}</span></BackButton>
+        <PageFeedback message={translatePage(error) || translatePage("Карточка руководителя пока недоступна")} retry={() => setAttempt(v => v + 1)} parent={{to: backPath, label: "Карточка команды"}} />
       </div>
     );
   }
@@ -91,16 +93,16 @@ export default function TeamPrincipalPage() {
         <header className="team-principal-heading">
           <h1>{principal.name}</h1>
           <p>{principal.role}</p>
-          <p>{data.name} · сезон {season}</p>
-          {data.nationality && <p>Страна команды: {nationalityLabel(data.nationality)}</p>}
+          <p>{data.name}{translatePage(" · сезон ")}{season}</p>
+          {data.nationality && <p>{translatePage("Страна команды: ")}{nationalityLabel(data.nationality)}</p>}
         </header>
         <div className="team-principal-portrait">
           <img src={principal.photo_url} alt={principal.name} />
         </div>
         <section className="team-principal-bio">
-          <h2>Краткая биография</h2>
+          <h2>{translatePage("Краткая биография")}</h2>
           <p>{cleanBiography(principal.bio || "Краткая биография пока недоступна.")}</p>
-          {principal.url && <a href={principal.url} target="_blank" rel="noopener noreferrer">Открыть источник →</a>}
+          {principal.url && <a href={principal.url} target="_blank" rel="noopener noreferrer">{translatePage("Открыть источник →")}</a>}
         </section>
       </div>
     </article>

@@ -1,3 +1,4 @@
+import { useLanguage as usePageLanguage } from '../../helpers/language';
 import { SelectField } from '../../components/CustomSelect';
 import { useEffect, useRef, useState } from 'react';
 import { apiRequest } from '../../helpers/api';
@@ -26,6 +27,7 @@ const metrics = [
 ] as const;
 
 export function AdminControl({ mode, target, locked, onNavigate, onBusy }: { mode: 'delivery' | 'recovery'; target?: RecoveryTarget; locked: boolean; onNavigate: (section: string, target?: RecoveryTarget) => void; onBusy: (busy: boolean) => void }){
+  const { t: translatePage } = usePageLanguage();
   const deliveryHeading = useRef<HTMLHeadingElement>(null);
   const [summary,setSummary]=useState<Summary|null>(null);
   const [rows,setRows]=useState<{items:Delivery[];has_more:boolean}|null>(null);
@@ -47,58 +49,58 @@ export function AdminControl({ mode, target, locked, onNavigate, onBusy }: { mod
     (result[groupKey] ||= []).push(row);
     return result;
   }, {}));
-  return <section className="admin-control admin-tools"><header><div>{mode==='recovery'?<span>Полнота результатов</span>:<small>{summary ? `Обновлено: ${date(summary.as_of)}` : 'Состояние доставки'}</small>}</div><button disabled={busy} onClick={()=>setRefresh(v=>v+1)}>{busy?'Обновляем…':'Обновить сводку'}</button></header>
-    {error&&<p role="alert">{error}</p>}{busy&&<p role="status">Обновляю данные…</p>}
+  return <section className="admin-control admin-tools"><header><div>{mode==='recovery'?<span>{translatePage("Полнота результатов")}</span>:<small>{summary ? translatePage("Обновлено: {{0}}", [(date(summary.as_of))]) : translatePage("Состояние доставки")}</small>}</div><button disabled={busy} onClick={()=>setRefresh(v=>v+1)}>{busy?translatePage("Обновляем…"):translatePage("Обновить сводку")}</button></header>
+    {error&&<p role="alert">{translatePage(error)}</p>}{busy&&<p role="status">{translatePage("Обновляю данные…")}</p>}
     {mode === 'recovery' ? <>
       {!busy && !error && summary && <details open={summary.incomplete.length > 0}>
-        <summary>Неполные этапы: {summary.incomplete.length}</summary>
+        <summary>{translatePage("Неполные этапы: ")}{summary.incomplete.length}</summary>
         {summary.incomplete.length ? <ul className="admin-task-list">{summary.incomplete.map(r => <li key={`${r.season}:${r.round}`}>
-          <div><strong>{r.event_name} · {r.season}, этап {r.round}</strong><p>Нет данных: {r.missing.map(k => facts[k] || k).join(', ')}.</p></div>
+          <div><strong>{r.event_name} · {r.season}{translatePage(", этап ")}{r.round}</strong><p>{translatePage("Нет данных: ")}{r.missing.map(k => facts[k] || k).join(', ')}.</p></div>
           <button type="button" disabled={locked || (target?.season === r.season && target.round === r.round)}
-            onClick={() => onNavigate('recovery', r)}>{target?.season === r.season && target.round === r.round ? 'Этап открыт' : 'Открыть проверку'}</button>
-        </li>)}</ul> : <p>Неполных этапов в загруженном списке нет.</p>}
+            onClick={() => onNavigate('recovery', r)}>{target?.season === r.season && target.round === r.round ? translatePage("Этап открыт") : translatePage("Открыть проверку")}</button>
+        </li>)}</ul> : <p>{translatePage("Неполных этапов в загруженном списке нет.")}</p>}
       </details>}
       <PredictionRecovery key={target ? `${target.season}:${target.round}` : 'current'} initialSeason={target?.season} initialRound={target?.round} onBusy={onBusy} />
     </> : <>
-      <h3 ref={deliveryHeading} className="control-queue-heading" tabIndex={-1}>{status === 'attention' ? 'Требует внимания' : 'Журнал доставки'}</h3>
-      <div className="control-filters"><label>Канал<SelectField value={channel} onChange={e=>{setChannel(e);setOffset(0);}}><option value="all">Все каналы</option><option value="telegram">Telegram</option><option value="webpush">Web Push</option></SelectField></label><label>Статус<SelectField value={status} onChange={e=>{setStatus(e);setOffset(0);}}><option value="attention">Требуют внимания</option><option value="all">Все</option>{Object.entries(labels).map(([v,label])=><option key={v} value={v}>{label}</option>)}</SelectField></label></div>
-      <small>Журнал за всё время · фильтры действуют на этот список</small>
-      {!busy&&!error&&rows?.items.length===0&&<p>По выбранным фильтрам заданий нет.</p>}
+      <h3 ref={deliveryHeading} className="control-queue-heading" tabIndex={-1}>{status === 'attention' ? translatePage("Требует внимания") : translatePage("Журнал доставки")}</h3>
+      <div className="control-filters"><label>{translatePage("Канал")}<SelectField value={channel} onChange={e=>{setChannel(e);setOffset(0);}}><option value="all">{translatePage("Все каналы")}</option><option value="telegram">Telegram</option><option value="webpush">Web Push</option></SelectField></label><label>{translatePage("Статус")}<SelectField value={status} onChange={e=>{setStatus(e);setOffset(0);}}><option value="attention">{translatePage("Требуют внимания")}</option><option value="all">{translatePage("Все")}</option>{Object.entries(labels).map(([v,label])=><option key={v} value={v}>{translatePage(label)}</option>)}</SelectField></label></div>
+      <small>{translatePage("Журнал за всё время · фильтры действуют на этот список")}</small>
+      {!busy&&!error&&rows?.items.length===0&&<p>{translatePage("По выбранным фильтрам заданий нет.")}</p>}
       {!busy && !error && groups.map(group => {
         const first = group[0];
         const id = `${first.channel}:${first.event_key}:${first.status}`;
         const channelName = first.channel === 'webpush' ? 'Web Push' : 'Telegram';
         const cards = group.map(row => <article className={`control-job control-${row.status}`} key={row.recipient}>
-          <header><strong>{labels[row.status] || row.status} · {channelName}</strong><span>Статус от {date(row.updated)}</span></header>
-          {nextSteps[row.status] && <p>{row.error && <>Код сбоя: <code className="control-error-code">{row.error}</code>. </>}{nextSteps[row.status]} {row.status === 'retry' && row.next_attempt > 0 && <>Следующая попытка: {date(row.next_attempt)}.</>}</p>}
-          <details><summary>Технические сведения</summary>
+          <header><strong>{labels[row.status] || row.status} · {channelName}</strong><span>{translatePage("Статус от ")}{date(row.updated)}</span></header>
+          {nextSteps[row.status] && <p>{row.error && <>{translatePage("Код сбоя: ")}<code className="control-error-code">{row.error}</code>. </>}{nextSteps[row.status]} {row.status === 'retry' && row.next_attempt > 0 && <>{translatePage("Следующая попытка: ")}{date(row.next_attempt)}.</>}</p>}
+          <details><summary>{translatePage("Технические сведения")}</summary>
             <code>{row.event_key}</code>
-            <p>{row.channel === 'webpush' ? 'ID подписки' : 'ID чата'}: {row.recipient} · попыток: {row.attempts} · ID сообщения: {row.message_id ?? '—'}</p>
-            <p>Срок: {date(row.expires)}</p>
+            <p>{row.channel === 'webpush' ? translatePage("ID подписки") : translatePage("ID чата")}: {row.recipient}{translatePage(" · попыток: ")}{row.attempts}{translatePage(" · ID сообщения: ")}{row.message_id ?? '—'}</p>
+            <p>{translatePage("Срок: ")}{date(row.expires)}</p>
           </details>
         </article>);
         return group.length === 1
           ? <div key={id}>{cards}</div>
-          : <details className="control-job-group" key={id}><summary>{labels[first.status]} · {channelName} · {group.length} получателей на странице</summary><code>{first.event_key}</code>{cards}</details>;
+          : <details className="control-job-group" key={id}><summary>{labels[first.status]} · {channelName} · {group.length}{translatePage(" получателей на странице")}</summary><code>{first.event_key}</code>{cards}</details>;
       })}
-      <footer><button disabled={busy||offset===0} onClick={()=>setOffset(v=>Math.max(0,v-50))}>Назад</button><span>Страница {offset/50+1}</span><button disabled={busy||!!error||!rows?.has_more} onClick={()=>setOffset(v=>v+50)}>Далее</button></footer>
+      <footer><button disabled={busy||offset===0} onClick={()=>setOffset(v=>Math.max(0,v-50))}>{translatePage("Назад")}</button><span>{translatePage("Страница ")}{offset/50+1}</span><button disabled={busy||!!error||!rows?.has_more} onClick={()=>setOffset(v=>v+50)}>{translatePage("Далее")}</button></footer>
       {summary && <details className="control-job">
-        <summary>Сводка по всем каналам</summary>
+        <summary>{translatePage("Сводка по всем каналам")}</summary>
         <div className="control-metrics">{metrics.map(([value, label, period]) => <button type="button" key={value} aria-pressed={status === value} onClick={() => {
           setStatus(value);
           setOffset(0);
           deliveryHeading.current?.focus();
-        }}><strong>{summary.counts[value] || 0}</strong><span>{label}</span><small>{period}</small></button>)}</div>
+        }}><strong>{summary.counts[value] || 0}</strong><span>{translatePage(label)}</span><small>{period}</small></button>)}</div>
       </details>}
       {summary && <details className="control-job" open={!summary.operations.worker_healthy || summary.operations.jobs.some(job => job.error || job.overdue) || !summary.operations.backups.last_verified}>
-        <summary>Состояние сервера и резервных копий</summary>
-        <p>Фоновые задачи: {summary.operations.worker_healthy ? 'работают' : 'нет свежего сигнала'}. Расчётов в очереди: {summary.operations.forecasts.pending}.</p>
-        <p>Свободно на диске: {(summary.operations.disk_free_bytes / 1024 ** 3).toFixed(1)} ГБ. Резервная копия проверена: {summary.operations.backups.last_verified ? date(summary.operations.backups.last_verified) : 'ещё не проверялась'}.</p>
-        <p>Ожидают переноса на ПК: {summary.operations.backups.pending_replication}. Последний перенос: {summary.operations.backups.last_replicated ? date(summary.operations.backups.last_replicated) : 'ещё не подтверждён'}.</p>
-        <p>Push: {summary.push_configured ? 'ключи настроены' : 'ключи не настроены'}. {summary.oldest_pending ? `Самое старое задание: ${date(summary.oldest_pending)}.` : 'Ожидающих заданий нет.'}</p>
-        <details><summary>Выполнение задач</summary>{summary.operations.jobs.map(job => <p key={job.name}><code>{job.name}</code> {job.last_success ? date(job.last_success) : 'ожидает первого запуска'}{job.error ? ' · ошибка выполнения' : ''}{job.overdue ? ' · просрочено' : ''}</p>)}</details>
+        <summary>{translatePage("Состояние сервера и резервных копий")}</summary>
+        <p>{translatePage("Фоновые задачи: ")}{summary.operations.worker_healthy ? translatePage("работают") : translatePage("нет свежего сигнала")}{translatePage(". Расчётов в очереди: ")}{summary.operations.forecasts.pending}.</p>
+        <p>{translatePage("Свободно на диске: ")}{(summary.operations.disk_free_bytes / 1024 ** 3).toFixed(1)}{translatePage(" ГБ. Резервная копия проверена: ")}{summary.operations.backups.last_verified ? date(summary.operations.backups.last_verified) : translatePage("ещё не проверялась")}.</p>
+        <p>{translatePage("Ожидают переноса на ПК: ")}{summary.operations.backups.pending_replication}{translatePage(". Последний перенос: ")}{summary.operations.backups.last_replicated ? date(summary.operations.backups.last_replicated) : translatePage("ещё не подтверждён")}.</p>
+        <p>Push: {summary.push_configured ? translatePage("ключи настроены") : translatePage("ключи не настроены")}. {summary.oldest_pending ? translatePage("Самое старое задание: {{0}}.", [(date(summary.oldest_pending))]) : translatePage("Ожидающих заданий нет.")}</p>
+        <details><summary>{translatePage("Выполнение задач")}</summary>{summary.operations.jobs.map(job => <p key={job.name}><code>{job.name}</code> {job.last_success ? date(job.last_success) : translatePage("ожидает первого запуска")}{job.error ? translatePage(" · ошибка выполнения") : ''}{job.overdue ? translatePage(" · просрочено") : ''}</p>)}</details>
       </details>}
-      {summary && summary.incomplete.length > 0 && <div><button type="button" onClick={() => onNavigate('recovery')}>Проверить неполные этапы ({summary.incomplete.length})</button></div>}
+      {summary && summary.incomplete.length > 0 && <div><button type="button" onClick={() => onNavigate('recovery')}>{translatePage("Проверить неполные этапы (")}{summary.incomplete.length})</button></div>}
     </>}
   </section>;
 }

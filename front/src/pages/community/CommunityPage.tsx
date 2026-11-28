@@ -1,3 +1,4 @@
+import { useLanguage as usePageLanguage } from '../../helpers/language';
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { apiRequest } from '../../helpers/api';
@@ -20,13 +21,15 @@ function CommunityLink({ to, icon, children }: { to: string; icon: HomeIconName;
 }
 
 function Ranking({ entries, winners = false, limit = 10 }: { entries: Weekly['entries']; winners?: boolean; limit?: number }) {
-  if (!entries.length) return <p className="community-empty">{winners ? 'Сохранённых заездов не было — победителя нет.' : 'Пока нет заездов — можно открыть таблицу первым.'}</p>;
+  const { t: translatePage } = usePageLanguage();
+  if (!entries.length) return <p className="community-empty">{winners ? translatePage("Сохранённых заездов не было — победителя нет.") : translatePage("Пока нет заездов — можно открыть таблицу первым.")}</p>;
   return <ol className="community-ranking" role="list">{entries.slice(0, limit).map((entry, i) => <li key={i}>
-    <span className="community-place" aria-label={`Место ${entries.findIndex(candidate => candidate.time_ms === entry.time_ms) + 1}`}>{entries.findIndex(candidate => candidate.time_ms === entry.time_ms) + 1}</span><span>{winners && entry.time_ms === entries[0].time_ms && <span aria-label="Победитель">🏆 </span>}{entry.name}</span><strong>{time(entry.time_ms)}</strong>
+    <span className="community-place" aria-label={translatePage("Место {{0}}", [(entries.findIndex(candidate => candidate.time_ms === entry.time_ms) + 1)])}>{entries.findIndex(candidate => candidate.time_ms === entry.time_ms) + 1}</span><span>{winners && entry.time_ms === entries[0].time_ms && <span aria-label={translatePage("Победитель")}>🏆 </span>}{entry.name}</span><strong>{time(entry.time_ms)}</strong>
   </li>)}</ol>;
 }
 
 export default function CommunityPage() {
+  const { t: translatePage, locale: interfaceLocale } = usePageLanguage();
   const auth = useAuthState();
   const [search] = useSearchParams();
   const now = useVisibleClock(60000);
@@ -74,20 +77,20 @@ export default function CommunityPage() {
     finally { setBusy(''); }
   }
   return <main className="community-page community-hub">
-    <header className="community-header"><h1>Сообщество</h1><p>Побейте время на трассе. Соберите друзей в своей лиге.</p></header>
+    <header className="community-header"><h1>{translatePage("Сообщество")}</h1><p>{translatePage("Побейте время на трассе. Соберите друзей в своей лиге.")}</p></header>
     <section className="community-spotlight" aria-labelledby="community-weekly-heading" aria-busy={!weekly && !weeklyResult.error}>
       <div className="community-challenge-copy">
-        <div className="community-section-heading"><HomeIcon name="race" /><h2 id="community-weekly-heading">Трасса недели</h2></div>
-        {weeklyResult.error ? <div className="community-error" role="alert"><p>{weeklyResult.error}</p><button onClick={retry}>Повторить</button></div>
-          : !weekly ? <p className="community-weekly-loading" role="status">Загружаем соревнование…</p> : <>
+        <div className="community-section-heading"><HomeIcon name="race" /><h2 id="community-weekly-heading">{translatePage("Трасса недели")}</h2></div>
+        {weeklyResult.error ? <div className="community-error" role="alert"><p>{translatePage(weeklyResult.error)}</p><button onClick={retry}>{translatePage("Повторить")}</button></div>
+          : !weekly ? <p className="community-weekly-loading" role="status">{translatePage("Загружаем соревнование…")}</p> : <>
             <h3 className="community-track-name">{weekly.name}</h3>
-            <p className="community-challenge-intro">Три круга. Ваше лучшее время.</p>
-            <p className="community-period"><strong>{now < new Date(weekly.end).getTime() ? 'Идёт соревнование' : 'Соревнование завершено'}</strong><span>До <time dateTime={weekly.end}>{new Date(weekly.end).toLocaleString('ru-RU', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}</time></span></p>
-            <Link className="community-primary" to={`/race-game?track=${encodeURIComponent(weekly.track_id)}&weekly=1`}><HomeIcon name="arcade" />Проехать три круга</Link>
-            {auth.signedIn && paceResult.data && paceResult.data.track_id === weekly.track_id && paceResult.data.week === weekly.start.slice(0, 10) ? <div className="community-pace"><HomeIcon name="quali" /><p>Ваше место <strong>#{paceResult.data.place}</strong> · <strong>{time(paceResult.data.time_ms)}</strong>{paceResult.data.rival && <small>До времени лидера — {(Math.max(0, paceResult.data.time_ms - paceResult.data.rival.time_ms) / 1000).toLocaleString('ru-RU', { maximumFractionDigits: 3 })} с</small>}</p></div>
-              : weekly.entries.length > 0 && <p className="community-target">Время лидера <strong>{time(weekly.entries[0].time_ms)}</strong><span>{weekly.entries[0].name}</span></p>}
-            {auth.signedIn && paceResult.error && <div className="community-error" role="alert"><p>{paceResult.error}</p><button onClick={retry}>Повторить</button></div>}
-            <details className="community-rules"><summary>Как попасть в зачёт</summary><p>Завершите три круга и сохраните результат, включив участие в рейтинге. В зачёт идут заезды этой недели. Постоянные рекорды не обнуляются.</p></details>
+            <p className="community-challenge-intro">{translatePage("Три круга. Ваше лучшее время.")}</p>
+            <p className="community-period"><strong>{now < new Date(weekly.end).getTime() ? translatePage("Идёт соревнование") : translatePage("Соревнование завершено")}</strong><span>{translatePage("До ")}<time dateTime={weekly.end}>{new Date(weekly.end).toLocaleString(interfaceLocale, { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}</time></span></p>
+            <Link className="community-primary" to={`/race-game?track=${encodeURIComponent(weekly.track_id)}&weekly=1`}><HomeIcon name="arcade" />{translatePage("Проехать три круга")}</Link>
+            {auth.signedIn && paceResult.data && paceResult.data.track_id === weekly.track_id && paceResult.data.week === weekly.start.slice(0, 10) ? <div className="community-pace"><HomeIcon name="quali" /><p>{translatePage("Ваше место ")}<strong>#{paceResult.data.place}</strong> · <strong>{time(paceResult.data.time_ms)}</strong>{paceResult.data.rival && <small>{translatePage("До времени лидера — ")}{(Math.max(0, paceResult.data.time_ms - paceResult.data.rival.time_ms) / 1000).toLocaleString(interfaceLocale, { maximumFractionDigits: 3 })}{translatePage(" с")}</small>}</p></div>
+              : weekly.entries.length > 0 && <p className="community-target">{translatePage("Время лидера ")}<strong>{time(weekly.entries[0].time_ms)}</strong><span>{weekly.entries[0].name}</span></p>}
+            {auth.signedIn && paceResult.error && <div className="community-error" role="alert"><p>{paceResult.error}</p><button onClick={retry}>{translatePage("Повторить")}</button></div>}
+            <details className="community-rules"><summary>{translatePage("Как попасть в зачёт")}</summary><p>{translatePage("Завершите три круга и сохраните результат, включив участие в рейтинге. В зачёт идут заезды этой недели. Постоянные рекорды не обнуляются.")}</p></details>
           </>}
       </div>
       {weekly ? <CommunityTrackPreview key={weekly.track_id} trackId={weekly.track_id} />
@@ -95,19 +98,19 @@ export default function CommunityPage() {
     </section>
     <div className="community-grid">
       <section className="community-panel" aria-labelledby="community-results-heading">
-        <div className="community-section-heading"><HomeIcon name="quali" /><h2 id="community-results-heading">Заезды недели</h2></div>
+        <div className="community-section-heading"><HomeIcon name="quali" /><h2 id="community-results-heading">{translatePage("Заезды недели")}</h2></div>
         {weekly && (weekly.entries.length ? <>
-          <div className="community-ranking-labels" aria-hidden="true"><span>Участник</span><span>Лучшее время</span></div>
+          <div className="community-ranking-labels" aria-hidden="true"><span>{translatePage("Участник")}</span><span>{translatePage("Лучшее время")}</span></div>
           <div id="community-current-results"><Ranking entries={weekly.entries} limit={showAll ? 50 : 5} /></div>
-          {weekly.entries.length > 5 && <button className="community-disclosure" aria-expanded={showAll} aria-controls="community-current-results" onClick={() => setShowAll(value => !value)}><span>{showAll ? 'Свернуть таблицу' : `Показать ещё (${weekly.entries.length - 5})`}</span><HomeIcon name={showAll ? 'chevronDown' : 'chevronRight'} /></button>}
-        </> : <div className="community-first-finish"><HomeIcon name="race" /><h3>Первый финиш может быть вашим</h3><p>Пока нет заездов — можно открыть таблицу первым.</p></div>)}
-        {!weekly && <p>{weeklyResult.error ? 'Таблица появится после загрузки соревнования.' : 'Загружаем результаты…'}</p>}
+          {weekly.entries.length > 5 && <button className="community-disclosure" aria-expanded={showAll} aria-controls="community-current-results" onClick={() => setShowAll(value => !value)}><span>{showAll ? translatePage("Свернуть таблицу") : translatePage("Показать ещё ({{0}})", [(weekly.entries.length - 5)])}</span><HomeIcon name={showAll ? 'chevronDown' : 'chevronRight'} /></button>}
+        </> : <div className="community-first-finish"><HomeIcon name="race" /><h3>{translatePage("Первый финиш может быть вашим")}</h3><p>{translatePage("Пока нет заездов — можно открыть таблицу первым.")}</p></div>)}
+        {!weekly && <p>{weeklyResult.error ? translatePage("Таблица появится после загрузки соревнования.") : translatePage("Загружаем результаты…")}</p>}
         <div className="community-archive">
-          <button className="community-disclosure" aria-expanded={showPrevious} aria-controls="previous-week-results" onClick={() => setShowPrevious(value => !value)}><span>{showPrevious ? 'Скрыть итоги прошлой недели' : 'Итоги прошлой недели'}</span><HomeIcon name={showPrevious ? 'chevronDown' : 'chevronRight'} /></button>
+          <button className="community-disclosure" aria-expanded={showPrevious} aria-controls="previous-week-results" onClick={() => setShowPrevious(value => !value)}><span>{showPrevious ? translatePage("Скрыть итоги прошлой недели") : translatePage("Итоги прошлой недели")}</span><HomeIcon name={showPrevious ? 'chevronDown' : 'chevronRight'} /></button>
           {showPrevious && <div id="previous-week-results" className="community-previous">
-            <h3>Итоги недели · Закончилась</h3>
-            {previousResult.error ? <div className="community-error" role="alert"><p>{previousResult.error}</p><button onClick={retry}>Повторить</button></div> : !previous ? <p role="status">Загружаем итоги…</p> : <>
-              <p>{previous.name} · {new Date(previous.start).toLocaleDateString('ru-RU')} — {new Date(previous.end).toLocaleDateString('ru-RU')}</p>
+            <h3>{translatePage("Итоги недели · Закончилась")}</h3>
+            {previousResult.error ? <div className="community-error" role="alert"><p>{previousResult.error}</p><button onClick={retry}>{translatePage("Повторить")}</button></div> : !previous ? <p role="status">{translatePage("Загружаем итоги…")}</p> : <>
+              <p>{previous.name} · {new Date(previous.start).toLocaleDateString(interfaceLocale)} — {new Date(previous.end).toLocaleDateString(interfaceLocale)}</p>
               <Ranking entries={previous.entries} winners />
             </>}
           </div>}
@@ -115,26 +118,26 @@ export default function CommunityPage() {
       </section>
       <section className="community-panel community-leagues" aria-labelledby="community-leagues-heading">
         <div className="community-crew" aria-hidden="true">{(['cobalt', 'scarlet', 'mint'] as const).map(color => <span key={color}><AvatarPortrait avatar={{ helmet: color, suit: color, background: color }} /></span>)}</div>
-        <h2 id="community-leagues-heading">Лига вашей компании</h2>
-        <p>Соревнуйтесь в прогнозах с друзьями. Весь сезон или мини-чемпионат по выбранным этапам — решаете вы.</p>
-        <CommunityLink to={auth.signedIn ? '/predictions?tab=leagues' : '/account?returnTo=leagues'} icon="social">Создать лигу или мини-чемпионат</CommunityLink>
+        <h2 id="community-leagues-heading">{translatePage("Лига вашей компании")}</h2>
+        <p>{translatePage("Соревнуйтесь в прогнозах с друзьями. Весь сезон или мини-чемпионат по выбранным этапам — решаете вы.")}</p>
+        <CommunityLink to={auth.signedIn ? '/predictions?tab=leagues' : '/account?returnTo=leagues'} icon="social">{translatePage("Создать лигу или мини-чемпионат")}</CommunityLink>
         {auth.signedIn && <div className="community-my-leagues">
-          {leaguesResult.error ? <div className="community-error" role="alert"><p>{leaguesResult.error}</p><button onClick={retry}>Повторить</button></div> : !leaguesResult.data ? <p role="status">Загружаем ваши лиги…</p> : leaguesResult.data.length > 0 && <>
-            <h3>Ваши лиги</h3>{leaguesResult.data.slice(0, 3).map(league => <Link key={league.id} className="community-league-link" to={`/predictions?tab=leagues&league=${league.id}${league.season ? `&season=${league.season}` : ''}`}><span><strong>{league.name}</strong><small>{league.mode === 'cup' ? 'Мини-чемпионат' : 'Сезон'}</small></span><HomeIcon name="chevronRight" /></Link>)}
+          {leaguesResult.error ? <div className="community-error" role="alert"><p>{translatePage(leaguesResult.error)}</p><button onClick={retry}>{translatePage("Повторить")}</button></div> : !leaguesResult.data ? <p role="status">{translatePage("Загружаем ваши лиги…")}</p> : leaguesResult.data.length > 0 && <>
+            <h3>{translatePage("Ваши лиги")}</h3>{leaguesResult.data.slice(0, 3).map(league => <Link key={league.id} className="community-league-link" to={`/predictions?tab=leagues&league=${league.id}${league.season ? `&season=${league.season}` : ''}`}><span><strong>{league.name}</strong><small>{league.mode === 'cup' ? translatePage("Мини-чемпионат") : translatePage("Сезон")}</small></span><HomeIcon name="chevronRight" /></Link>)}
           </>}
         </div>}
         <div className="community-destinations">
-          <CommunityLink to="/predictions" icon="predictions"><strong>Мой прогноз</strong><small>Выберите подиум — после гонки получите очки и личный разбор.</small></CommunityLink>
+          <CommunityLink to="/predictions" icon="predictions"><strong>{translatePage("Мой прогноз")}</strong><small>{translatePage("Выберите подиум — после гонки получите очки и личный разбор.")}</small></CommunityLink>
           {auth.signedIn && <>
-            <CommunityLink to="/predictions?tab=history" icon="history">Мой сезон и разбор этапа</CommunityLink>
-            <CommunityLink to="/settings" icon="notifications">Выбрать напоминания</CommunityLink>
+            <CommunityLink to="/predictions?tab=history" icon="history">{translatePage("Мой сезон и разбор этапа")}</CommunityLink>
+            <CommunityLink to="/settings" icon="notifications">{translatePage("Выбрать напоминания")}</CommunityLink>
           </>}
         </div>
       </section>
     {auth.signedIn && <section className="community-panel community-personal" aria-labelledby="community-personal-heading">
-      <div className="community-section-heading"><HomeIcon name="social" /><h2 id="community-personal-heading">Друзья и достижения</h2></div>
-      {mineResult.error ? <div className="community-error" role="alert"><p>{mineResult.error}</p><button onClick={retry}>Повторить</button></div> : !mine ? <p role="status">Загружаем достижения…</p> : <>
-        {!mine.badges.length && <p>Соберите свою компанию — начните с первого приглашения.</p>}
+      <div className="community-section-heading"><HomeIcon name="social" /><h2 id="community-personal-heading">{translatePage("Друзья и достижения")}</h2></div>
+      {mineResult.error ? <div className="community-error" role="alert"><p>{translatePage(mineResult.error)}</p><button onClick={retry}>{translatePage("Повторить")}</button></div> : !mine ? <p role="status">{translatePage("Загружаем достижения…")}</p> : <>
+        {!mine.badges.length && <p>{translatePage("Соберите свою компанию — начните с первого приглашения.")}</p>}
         <ul className="community-achievements">{[
           { badge: 'Собрал первую лигу', title: 'Собрать свою лигу', text: 'В вашей лиге участвует хотя бы один друг.', icon: 'social' as const },
           { badge: 'Друг принял вызов', title: 'Бросить вызов другу', text: 'Друг сохранит заезд по вашей карточке-вызову.', icon: 'race' as const },
@@ -142,18 +145,18 @@ export default function CommunityPage() {
           ...mine.badges.filter(badge => !['Собрал первую лигу', 'Друг принял вызов', 'Привёл трёх участников'].includes(badge)).map(badge => ({ badge, title: badge, text: 'Достижение получено.', icon: 'favorite' as const })),
         ].map(goal => {
           const earned = mine.badges.includes(goal.badge);
-          return <li key={goal.badge} className={earned ? 'is-earned' : undefined}><span className="community-achievement-symbol"><HomeIcon name={goal.icon} /></span><span><strong>{earned ? goal.badge : goal.title}</strong><small>{goal.text}</small></span>{earned && <span className="community-achievement-check" aria-label="Достижение получено"><HomeIcon name="check" /></span>}</li>;
+          return <li key={goal.badge} className={earned ? 'is-earned' : undefined}><span className="community-achievement-symbol"><HomeIcon name={goal.icon} /></span><span><strong>{earned ? goal.badge : translatePage(goal.title)}</strong><small>{translatePage(goal.text)}</small></span>{earned && <span className="community-achievement-check" aria-label={translatePage("Достижение получено")}><HomeIcon name="check" /></span>}</li>;
         })}</ul>
-        {(mine.referrals.arrived > 0 || mine.referrals.activated > 0 || mine.referrals.returned > 0) && <details className="community-invitations"><summary>По вашим приглашениям</summary><dl className="community-referrals"><div><dt>Присоединились</dt><dd>{mine.referrals.arrived}</dd></div><div><dt>Сохранили прогноз или заезд</dt><dd>{mine.referrals.activated}</dd></div><div><dt>Вернулись на другой этап</dt><dd>{mine.referrals.returned}</dd></div></dl></details>}
-        {mine.shares.length ? <details className="community-shares"><summary>Ваши публичные карточки ({mine.shares.length})</summary>
-          {error && <p role="alert">{error}</p>}
-          {mine.shares.map(share => <div className="community-share-row" key={share.token}><span>{share.title}</span>{share.active ? <><Link to={`/share/${share.token}`}>Открыть</Link><button disabled={Boolean(busy)} onClick={() => void revoke(share.token)}>{busy === share.token ? 'Отзываем…' : 'Отозвать ссылку'}</button></> : <small>Истекла или недоступна</small>}</div>)}
-          <small>Отзыв закрывает ссылку, но не удаляет отправленные сообщения и скачанные изображения.</small>
-        </details> : <div className="community-sharing-hint"><HomeIcon name="contact" /><p>Поделитесь заездом или приглашением в лигу — здесь можно будет управлять ссылками.</p></div>}
-        <details className="community-achievement-help"><summary>Что учитывается</summary><p>Только реальные сохранения, не открытия ссылки. Достижения не добавляют очков в прогнозах.</p></details>
+        {(mine.referrals.arrived > 0 || mine.referrals.activated > 0 || mine.referrals.returned > 0) && <details className="community-invitations"><summary>{translatePage("По вашим приглашениям")}</summary><dl className="community-referrals"><div><dt>{translatePage("Присоединились")}</dt><dd>{mine.referrals.arrived}</dd></div><div><dt>{translatePage("Сохранили прогноз или заезд")}</dt><dd>{mine.referrals.activated}</dd></div><div><dt>{translatePage("Вернулись на другой этап")}</dt><dd>{mine.referrals.returned}</dd></div></dl></details>}
+        {mine.shares.length ? <details className="community-shares"><summary>{translatePage("Ваши публичные карточки (")}{mine.shares.length})</summary>
+          {error && <p role="alert">{translatePage(error)}</p>}
+          {mine.shares.map(share => <div className="community-share-row" key={share.token}><span>{translatePage(share.title)}</span>{share.active ? <><Link to={`/share/${share.token}`}>{translatePage("Открыть")}</Link><button disabled={Boolean(busy)} onClick={() => void revoke(share.token)}>{busy === share.token ? translatePage("Отзываем…") : translatePage("Отозвать ссылку")}</button></> : <small>{translatePage("Истекла или недоступна")}</small>}</div>)}
+          <small>{translatePage("Отзыв закрывает ссылку, но не удаляет отправленные сообщения и скачанные изображения.")}</small>
+        </details> : <div className="community-sharing-hint"><HomeIcon name="contact" /><p>{translatePage("Поделитесь заездом или приглашением в лигу — здесь можно будет управлять ссылками.")}</p></div>}
+        <details className="community-achievement-help"><summary>{translatePage("Что учитывается")}</summary><p>{translatePage("Только реальные сохранения, не открытия ссылки. Достижения не добавляют очков в прогнозах.")}</p></details>
       </>}
     </section>}
     </div>
-    {auth.loaded && !auth.signedIn && <p className="community-signin"><HomeIcon name="account" /><span><Link to="/account?returnTo=community">Войдите</Link>, чтобы сохранять результаты и видеть достижения.</span></p>}
+    {auth.loaded && !auth.signedIn && <p className="community-signin"><HomeIcon name="account" /><span><Link to="/account?returnTo=community">{translatePage("Войдите")}</Link>{translatePage(", чтобы сохранять результаты и видеть достижения.")}</span></p>}
   </main>;
 }

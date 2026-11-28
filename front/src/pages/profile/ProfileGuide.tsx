@@ -1,3 +1,4 @@
+import { useLanguage as usePageLanguage } from '../../helpers/language';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { apiRequest } from '../../helpers/api';
@@ -9,6 +10,7 @@ import './profile-guide.css';
 const reduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 export default function ProfileGuide({ userId, seen, needsEmailVerification = false }: { userId: number; seen: boolean; needsEmailVerification?: boolean }) {
+  const { t: translatePage } = usePageLanguage();
   const steps = useMemo(() => needsEmailVerification ? [emailVerificationStep, ...profileGuideSteps] : profileGuideSteps, [needsEmailVerification]);
   const [stage, setStage] = useState<number | null>(null);
   const panel = useRef<HTMLElement>(null);
@@ -80,12 +82,12 @@ export default function ProfileGuide({ userId, seen, needsEmailVerification = fa
   }, [stage, steps]);
   if(stage === null)return null;
   const step=steps[stage];
-  return createPortal(<aside ref={panel} className="first-visit-guide profile-guide" tabIndex={-1} aria-label="Знакомство с профилем" aria-describedby="profile-guide-description">
-    <div className="first-visit-top"><span>ТВОЙ ПРОФИЛЬ · {stage+1} / {steps.length}</span><button type="button" className="first-visit-close" aria-label="Закрыть знакомство с профилем" onClick={()=>finish('skipped')}>×</button></div>
+  return createPortal(<aside ref={panel} className="first-visit-guide profile-guide" tabIndex={-1} aria-label={translatePage("Знакомство с профилем")} aria-describedby="profile-guide-description">
+    <div className="first-visit-top"><span>{translatePage("ТВОЙ ПРОФИЛЬ · ")}{stage+1} / {steps.length}</span><button type="button" className="first-visit-close" aria-label={translatePage("Закрыть знакомство с профилем")} onClick={()=>finish('skipped')}>×</button></div>
     <div className="first-visit-progress" aria-hidden="true">{steps.map((item,index)=><i key={item.title} className={index<=stage?'is-done':''} />)}</div>
-    <div className="first-visit-copy" key={step.title} aria-live="polite" aria-atomic="true"><h2>{step.title}</h2><p id="profile-guide-description">{step.text}</p></div>
-    <div className="first-visit-actions">{stage>0 && <button type="button" className="first-visit-secondary" aria-label="Предыдущая функция профиля" onClick={()=>setStage(stage-1)}>←</button>}
-      <button type="button" className="first-visit-primary" onClick={()=>stage === steps.length-1?finish('completed'):setStage(stage+1)}>{stage === steps.length-1?'Готово, это мой профиль':'Дальше →'}</button></div>
-    <small className="first-visit-note">Можно прокручивать профиль и пробовать его функции.</small>
+    <div className="first-visit-copy" key={step.title} aria-live="polite" aria-atomic="true"><h2>{translatePage(step.title)}</h2><p id="profile-guide-description">{translatePage(step.text)}</p></div>
+    <div className="first-visit-actions">{stage>0 && <button type="button" className="first-visit-secondary" aria-label={translatePage("Предыдущая функция профиля")} onClick={()=>setStage(stage-1)}>←</button>}
+      <button type="button" className="first-visit-primary" onClick={()=>stage === steps.length-1?finish('completed'):setStage(stage+1)}>{stage === steps.length-1?translatePage("Готово, это мой профиль"):translatePage("Дальше →")}</button></div>
+    <small className="first-visit-note">{translatePage("Можно прокручивать профиль и пробовать его функции.")}</small>
   </aside>,document.body);
 }

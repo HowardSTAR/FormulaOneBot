@@ -1,3 +1,4 @@
+import { useLanguage as usePageLanguage } from '../../helpers/language';
 import { CustomSelect } from '../../components/CustomSelect';
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
@@ -31,6 +32,7 @@ function keyBytes(key: string) {
 const supported = () => window.isSecureContext && "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
 
 export default function NotificationsPage() {
+  const { t: translatePage, locale: interfaceLocale } = usePageLanguage();
   const [data, setData] = useState<Inbox | null>(null);
   const [error, setError] = useState("");
   const [pushBusy, setPushBusy] = useState(false);
@@ -135,38 +137,38 @@ export default function NotificationsPage() {
   return <div className="notifications-page">
     <BackButton />
     <header className="notifications-header">
-      <h1>Уведомления</h1>
-      <p>Результаты, прогнозы и события гоночного уик-энда.</p>
+      <h1>{translatePage("Уведомления")}</h1>
+      <p>{translatePage("Результаты, прогнозы и события гоночного уик-энда.")}</p>
     </header>
     <div className="notifications-layout">
       <section className="notifications-inbox" aria-labelledby="notifications-inbox-heading">
         <div className="notifications-inbox-heading">
-          <h2 id="notifications-inbox-heading">История событий</h2>
-          {data && <span className="notifications-unread-count" role="status">{data.unread ? `Непрочитанных: ${data.unread}` : 'Всё прочитано'}</span>}
+          <h2 id="notifications-inbox-heading">{translatePage("История событий")}</h2>
+          {data && <span className="notifications-unread-count" role="status">{data.unread ? translatePage("Непрочитанных: {{0}}", [(data.unread)]) : translatePage("Всё прочитано")}</span>}
         </div>
         <div className="notifications-toolbar">
           <div className="notifications-filter">
-            <label htmlFor="notifications-category">Тип уведомлений</label>
-            <CustomSelect id="notifications-category" ariaLabel="Тип уведомлений" value={category} onChange={value => { setData(null); setError(''); setReadError(''); setMoreError(''); setCategory(String(value)); }} options={[
+            <label htmlFor="notifications-category">{translatePage("Тип уведомлений")}</label>
+            <CustomSelect id="notifications-category" ariaLabel={translatePage("Тип уведомлений")} value={category} onChange={value => { setData(null); setError(''); setReadError(''); setMoreError(''); setCategory(String(value)); }} options={[
               { value: 'all', label: 'Все' }, { value: 'results', label: 'Результаты' },
               { value: 'predictions', label: 'Прогнозы' }, { value: 'voting', label: 'Голосования' },
               { value: 'reminders', label: 'Напоминания' }, { value: 'admin', label: 'Системные' },
             ]} />
           </div>
           {data && <button type="button" className="notifications-read" disabled={!data.unread || readBusy || !data.items.length} onClick={markRead}
-            title={data.items.length ? `Отметить все уведомления до ${new Date(data.items[0].created_at * 1000).toLocaleString('ru-RU')} включительно` : undefined}>
-            {readBusy ? 'Отмечаем…' : 'Отметить прочитанными'}
+            title={data.items.length ? translatePage("Отметить все уведомления до {{0}} включительно", [(new Date(data.items[0].created_at * 1000).toLocaleString(interfaceLocale))]) : undefined}>
+            {readBusy ? translatePage("Отмечаем…") : translatePage("Отметить прочитанными")}
           </button>}
         </div>
-        {error && <div className="notifications-feedback" role="alert"><p>{error}</p><button type="button" className="notifications-button" onClick={() => void refresh()}>Повторить загрузку</button></div>}
+        {error && <div className="notifications-feedback" role="alert"><p>{translatePage(error)}</p><button type="button" className="notifications-button" onClick={() => void refresh()}>{translatePage("Повторить загрузку")}</button></div>}
         {readError && <p className="notifications-feedback" role="alert">{readError}</p>}
-        {!data ? !error && <div className="notifications-loading" role="status"><HomeIcon name="history" /><p>Загружаем уведомления…</p></div> : <>
+        {!data ? !error && <div className="notifications-loading" role="status"><HomeIcon name="history" /><p>{translatePage("Загружаем уведомления…")}</p></div> : <>
           {!data.items.length && <div className="notifications-empty">
             <HomeIcon name="notifications" />
-            <h3>{category === 'all' ? 'Новых событий пока нет' : 'В этой категории пока нет событий'}</h3>
-            <p>{category === 'all' ? 'Здесь появятся уведомления о гонках, прогнозах и голосованиях. Прошедшие события повторно не рассылаются.' : 'Выберите другой тип уведомлений или вернитесь позже.'}</p>
+            <h3>{category === 'all' ? translatePage("Новых событий пока нет") : translatePage("В этой категории пока нет событий")}</h3>
+            <p>{category === 'all' ? translatePage("Здесь появятся уведомления о гонках, прогнозах и голосованиях. Прошедшие события повторно не рассылаются.") : translatePage("Выберите другой тип уведомлений или вернитесь позже.")}</p>
           </div>}
-          {visibleItems.length < data.items.length && <p className="notifications-note notifications-group-note">Повторные сообщения объединены.</p>}
+          {visibleItems.length < data.items.length && <p className="notifications-note notifications-group-note">{translatePage("Повторные сообщения объединены.")}</p>}
           <ul className="notifications-list">
             {visibleItems.map(item => {
               const clock = item.reminder ? reminderClock(item.reminder, now) : null;
@@ -177,45 +179,45 @@ export default function NotificationsPage() {
               return <li key={item.id}><article className={`notification-item${item.read_at ? '' : ' is-unread'}`}>
                 <Link className="notification-destination" to={item.url}>
                   <div className="notification-meta">
-                    <time dateTime={new Date(item.created_at * 1000).toISOString()}>{new Date(item.created_at * 1000).toLocaleString('ru-RU', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit', year: 'numeric' })}</time>
-                    {!item.read_at && <span className="notification-new">Не прочитано</span>}
+                    <time dateTime={new Date(item.created_at * 1000).toISOString()}>{new Date(item.created_at * 1000).toLocaleString(interfaceLocale, { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit', year: 'numeric' })}</time>
+                    {!item.read_at && <span className="notification-new">{translatePage("Не прочитано")}</span>}
                   </div>
-                  {item.priority && <span className={`notification-priority priority-${item.priority}`}>{priorityNames[item.priority]} приоритет</span>}
-                  <h3>{clock ? 'Сессия уик-энда' : item.title}</h3>
-                  {clock && <div className={`notification-clock phase-${clock.phase}`} aria-label="Статус сессии"><HomeIcon name="clock" /><strong>{clock.label}</strong>{clock.estimated && <small>По расписанию</small>}</div>}
+                  {item.priority && <span className={`notification-priority priority-${item.priority}`}>{priorityNames[item.priority]}{translatePage(" приоритет")}</span>}
+                  <h3>{clock ? translatePage("Сессия уик-энда") : translatePage(item.title)}</h3>
+                  {clock && <div className={`notification-clock phase-${clock.phase}`} aria-label={translatePage("Статус сессии")}><HomeIcon name="clock" /><strong>{translatePage(clock.label)}</strong>{clock.estimated && <small>{translatePage("По расписанию")}</small>}</div>}
                   <p className="notification-body">{preview}</p>
-                  <span className="notification-open">{item.historical_snapshot ? 'Актуальный результат' : clock ? 'Расписание сессий' : 'Открыть'}<HomeIcon name="chevronRight" /></span>
+                  <span className="notification-open">{item.historical_snapshot ? translatePage("Актуальный результат") : clock ? translatePage("Расписание сессий") : translatePage("Открыть")}<HomeIcon name="chevronRight" /></span>
                 </Link>
-                {long && <details className="notification-full"><summary>Показать сообщение целиком</summary><p className="notification-body">{body}</p></details>}
-                {item.copies > 1 && <p className="notifications-note">Объединено сообщений: {item.copies}</p>}
-                {presentation.uncertainPoints && <p className="notifications-warning">Очки в этом архивном сообщении не подтверждены. Проверьте актуальную классификацию по ссылке выше.</p>}
-                {(item.historical_snapshot ?? /-results|^\/predictions|^\/voting/.test(item.url)) && <p className="notifications-note">Итог на момент отправки. После уточнения данных или пересчёта значения могли измениться.</p>}
+                {long && <details className="notification-full"><summary>{translatePage("Показать сообщение целиком")}</summary><p className="notification-body">{body}</p></details>}
+                {item.copies > 1 && <p className="notifications-note">{translatePage("Объединено сообщений: ")}{item.copies}</p>}
+                {presentation.uncertainPoints && <p className="notifications-warning">{translatePage("Очки в этом архивном сообщении не подтверждены. Проверьте актуальную классификацию по ссылке выше.")}</p>}
+                {(item.historical_snapshot ?? /-results|^\/predictions|^\/voting/.test(item.url)) && <p className="notifications-note">{translatePage("Итог на момент отправки. После уточнения данных или пересчёта значения могли измениться.")}</p>}
               </article></li>;
             })}
           </ul>
           {moreError && <p className="notifications-feedback" role="alert">{moreError}</p>}
-          {data.next_before && <button type="button" className="notifications-button notifications-more" disabled={moreBusy} onClick={more}>{moreBusy ? 'Загружаем историю…' : 'Показать ещё'}</button>}
+          {data.next_before && <button type="button" className="notifications-button notifications-more" disabled={moreBusy} onClick={more}>{moreBusy ? translatePage("Загружаем историю…") : translatePage("Показать ещё")}</button>}
         </>}
       </section>
       <aside className="notifications-controls" aria-labelledby="notifications-push-heading">
-        <div className="notifications-push-heading"><HomeIcon name="notifications" /><h2 id="notifications-push-heading">Push на устройстве</h2></div>
-        <p className={`notifications-push-status${subscribed ? ' is-enabled' : ''}`} role="status">{pushStatus}</p>
-        <p>Новые события, даже когда сайт закрыт. История уведомлений сохраняется отдельно.</p>
-        <button type="button" className={`notifications-button${subscribed ? '' : ' notifications-primary'}`} disabled={pushBusy || !pushAvailable || (!subscribed && !data?.push.enabled)} onClick={togglePush}>{pushBusy ? 'Сохраняем…' : subscribed ? 'Отключить push' : 'Включить push'}</button>
-        {!pushAvailable ? <p className="notifications-note">В этом режиме браузера push недоступен. История уведомлений продолжает работать.</p>
-          : data && !data.push.enabled && <p className="notifications-note">Push ещё не настроен на сервере.</p>}
+        <div className="notifications-push-heading"><HomeIcon name="notifications" /><h2 id="notifications-push-heading">{translatePage("Push на устройстве")}</h2></div>
+        <p className={`notifications-push-status${subscribed ? ' is-enabled' : ''}`} role="status">{translatePage(pushStatus)}</p>
+        <p>{translatePage("Новые события, даже когда сайт закрыт. История уведомлений сохраняется отдельно.")}</p>
+        <button type="button" className={`notifications-button${subscribed ? '' : ' notifications-primary'}`} disabled={pushBusy || !pushAvailable || (!subscribed && !data?.push.enabled)} onClick={togglePush}>{pushBusy ? translatePage("Сохраняем…") : subscribed ? translatePage("Отключить push") : translatePage("Включить push")}</button>
+        {!pushAvailable ? <p className="notifications-note">{translatePage("В этом режиме браузера push недоступен. История уведомлений продолжает работать.")}</p>
+          : data && !data.push.enabled && <p className="notifications-note">{translatePage("Push ещё не настроен на сервере.")}</p>}
         {pushError && <p className="notifications-feedback" role="alert">{pushError}</p>}
         {permission === 'denied' && <div className="notifications-help">
-          <h3>Разрешите уведомления в браузере</h3>
-          <p>На компьютере нажмите значок настроек слева от адреса f1hub.ru → «Разрешения для этого сайта» → «Уведомления» → «Разрешить». Затем обновите страницу.</p>
+          <h3>{translatePage("Разрешите уведомления в браузере")}</h3>
+          <p>{translatePage("На компьютере нажмите значок настроек слева от адреса f1hub.ru → «Разрешения для этого сайта» → «Уведомления» → «Разрешить». Затем обновите страницу.")}</p>
         </div>}
         {ios && !standalone && <div className="notifications-help">
-          <h3>На iPhone нужно приложение</h3>
-          <p>Откройте f1hub.ru в Safari → «Поделиться» → «На экран Домой» → «Добавить». Затем откройте TurboTears с новой иконки и вернитесь сюда.</p>
+          <h3>{translatePage("На iPhone нужно приложение")}</h3>
+          <p>{translatePage("Откройте f1hub.ru в Safari → «Поделиться» → «На экран Домой» → «Добавить». Затем откройте TurboTears с новой иконки и вернитесь сюда.")}</p>
         </div>}
         {!ios && /Android/i.test(navigator.userAgent) && !standalone && <details className="notifications-install-guide">
-          <summary>Как установить TurboTears</summary>
-          <p>Chrome → меню ⋮ → Установить приложение или Добавить на главный экран.</p>
+          <summary>{translatePage("Как установить TurboTears")}</summary>
+          <p>{translatePage("Chrome → меню ⋮ → Установить приложение или Добавить на главный экран.")}</p>
         </details>}
       </aside>
     </div>

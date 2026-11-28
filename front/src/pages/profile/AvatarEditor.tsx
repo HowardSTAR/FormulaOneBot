@@ -1,3 +1,4 @@
+import { useLanguage as usePageLanguage } from '../../helpers/language';
 import { useEffect, useRef, useState } from 'react';
 import { apiRequest } from '../../helpers/api';
 import { avatarUrl, notifyAvatarChanged, type Avatar, type AvatarOptions } from './avatar';
@@ -18,6 +19,7 @@ export default function AvatarEditor({ value, options, style, styleOptions, tier
   onAvatarSave: (avatar: Avatar) => void; onStyleSave: (style: ProfileStyle) => void; onClose: () => void;
   onSubscriptionCheck: () => Promise<{ tier: number; style: ProfileStyle }>;
 }) {
+  const { t: translatePage, locale: interfaceLocale } = usePageLanguage();
   const dialog = useRef<HTMLDialogElement>(null);
   const [draft, setDraft] = useState(value);
   const [styleDraft, setStyleDraft] = useState(style);
@@ -111,51 +113,51 @@ export default function AvatarEditor({ value, options, style, styleOptions, tier
   }
   return <dialog ref={dialog} className="avatar-editor" aria-labelledby="avatar-editor-title"
     onCancel={event => { event.preventDefault(); if (!locked) close(); }}>
-    <header><div><h2 id="avatar-editor-title">Аватар и оформление</h2></div>
-      <button type="button" aria-label="Закрыть настройки аватара и оформления" disabled={locked} onClick={close}>×</button></header>
+    <header><div><h2 id="avatar-editor-title">{translatePage("Аватар и оформление")}</h2></div>
+      <button type="button" aria-label={translatePage("Закрыть настройки аватара и оформления")} disabled={locked} onClick={close}>×</button></header>
     <div className="avatar-editor-layout"><div className="avatar-editor-preview">
-      {portraitsReady ? <AvatarPortrait avatar={draft} alt="Предпросмотр выбранного гонщика" />
-        : <AvatarImage src={avatarUrl(value)} alt="Предпросмотр выбранного гонщика" />}
-      {!portraitsReady && <p className="avatar-image-status" role="status">{portraitsFailed ? 'Не удалось загрузить варианты образа.' : 'Загружаем варианты образа…'}</p>}
-      {!portraitsReady && portraitsFailed && <button type="button" className="avatar-portrait-retry" onClick={() => { setPortraitsFailed(false); setPortraitAttempt(value => value + 1); }}>Повторить загрузку образов</button>}
-      <span>ТВОЙ ГОНЩИК · ТВОИ ЦВЕТА</span><p>Вымышленные пилоты, вдохновлённые миром гонок.</p>
+      {portraitsReady ? <AvatarPortrait avatar={draft} alt={translatePage("Предпросмотр выбранного гонщика")} />
+        : <AvatarImage src={avatarUrl(value)} alt={translatePage("Предпросмотр выбранного гонщика")} />}
+      {!portraitsReady && <p className="avatar-image-status" role="status">{portraitsFailed ? translatePage("Не удалось загрузить варианты образа.") : translatePage("Загружаем варианты образа…")}</p>}
+      {!portraitsReady && portraitsFailed && <button type="button" className="avatar-portrait-retry" onClick={() => { setPortraitsFailed(false); setPortraitAttempt(value => value + 1); }}>{translatePage("Повторить загрузку образов")}</button>}
+      <span>{translatePage("ТВОЙ ГОНЩИК · ТВОИ ЦВЕТА")}</span><p>{translatePage("Вымышленные пилоты, вдохновлённые миром гонок.")}</p>
     </div><div className="avatar-editor-options">{(['helmet', 'suit', 'background'] as const).map(key =>
       <fieldset key={key} disabled={locked}><legend>{{ helmet: '01 / Шлем', suit: '02 / Комбинезон', background: '03 / Фон' }[key]}</legend>
         <div>{Object.entries(options[key]).map(([id, label]) => <button type="button" key={id}
           aria-pressed={draft[key] === id} onClick={() => { setDraft(current => current[key] === id ? current : { ...current, [key]: id }); setError(''); }}>
           {portraitsReady ? <AvatarPortrait avatar={{ ...draft, [key]: id }} />
             : <span className="avatar-image" aria-hidden="true"><span className="avatar-image-placeholder">TT</span></span>}
-          <span>{label}</span>{draft[key] === id && <b aria-hidden="true">✓</b>}
+          <span>{translatePage(label)}</span>{draft[key] === id && <b aria-hidden="true">✓</b>}
         </button>)}</div>
       </fieldset>)}</div></div>
     <section className="avatar-editor-style" aria-labelledby="profile-style-title">
-      <h3 id="profile-style-title">Твой стиль</h3>
-      <p className="profile-muted">«Свой стиль» и «Полный газ» — уровни подписки TurboTears на Boosty. «Свой стиль» открывает дополнительные рамки аватара, цвета ника и фоны карточки. «Полный газ» — все варианты оформления.</p>
+      <h3 id="profile-style-title">{translatePage("Твой стиль")}</h3>
+      <p className="profile-muted">{translatePage("«Свой стиль» и «Полный газ» — уровни подписки TurboTears на Boosty. «Свой стиль» открывает дополнительные рамки аватара, цвета ника и фоны карточки. «Полный газ» — все варианты оформления.")}</p>
       <div className="avatar-editor-subscription-actions">
-        <a className="avatar-editor-boosty" href={subscription?.blog_url || 'https://boosty.to/turbotears'} target="_blank" rel="noopener noreferrer">Посмотреть подписки на Boosty ↗</a>
-        <button type="button" className="avatar-editor-subscription-check" disabled={locked || subscriptionLoading || subscription?.can_check === false} onClick={() => void checkSubscription()}>{subscriptionBusy ? 'Проверяем подписку…' : 'Проверить подписку'}</button>
+        <a className="avatar-editor-boosty" href={subscription?.blog_url || 'https://boosty.to/turbotears'} target="_blank" rel="noopener noreferrer">{translatePage("Посмотреть подписки на Boosty ↗")}</a>
+        <button type="button" className="avatar-editor-subscription-check" disabled={locked || subscriptionLoading || subscription?.can_check === false} onClick={() => void checkSubscription()}>{subscriptionBusy ? translatePage("Проверяем подписку…") : translatePage("Проверить подписку")}</button>
       </div>
       <div className="profile-customize">{(['frame', 'color', 'background'] as const).map(key => <fieldset key={key} disabled={locked}>
         <legend>{{ frame: 'Рамка аватара', color: 'Цвет ника', background: 'Фон карточки' }[key]}</legend>
         {Object.entries(styleOptions[key]).map(([value, requiredTier]) => <button type="button" key={value}
           disabled={requiredTier > tier} aria-pressed={styleDraft[key] === value}
-          title={requiredTier > tier ? `Доступно с подпиской «${requiredTier === 3 ? 'Полный газ' : 'Свой стиль'}» на Boosty` : labels[value]}
+          title={requiredTier > tier ? translatePage("Доступно с подпиской «{{0}}» на Boosty", [(requiredTier === 3 ? 'Полный газ' : 'Свой стиль')]) : labels[value]}
           onClick={() => { setStyleDraft(current => current[key] === value ? current : { ...current, [key]: value }); setError(''); }}>
           {labels[value]}{requiredTier > tier && ' · 🔒'}
         </button>)}
       </fieldset>)}</div>
       <div className="avatar-editor-subscription-status">
-        <p className="profile-muted" role="status" aria-live="polite">{subscriptionLoading ? 'Загружаем статус подписки…' : subscription ? boostySubscriptionLabel(subscription) : 'Статус подписки недоступен.'}</p>
-        {subscription?.premium_override !== null && subscription?.premium_override !== undefined && <p className="profile-muted">{subscription.premium_override ? 'Премиум включён вручную.' : 'Премиум отключён вручную.'}</p>}
-        {subscription?.check_unavailable_reason && <p className="profile-muted">{subscription.check_unavailable_reason} <Link to="/account">Открыть аккаунт →</Link></p>}
-        {subscription?.checked_at && <p className="profile-muted">Последняя проверка: {new Date(subscription.checked_at * 1000).toLocaleString('ru-RU')}</p>}
+        <p className="profile-muted" role="status" aria-live="polite">{subscriptionLoading ? translatePage("Загружаем статус подписки…") : subscription ? boostySubscriptionLabel(subscription) : translatePage("Статус подписки недоступен.")}</p>
+        {subscription?.premium_override !== null && subscription?.premium_override !== undefined && <p className="profile-muted">{subscription.premium_override ? translatePage("Премиум включён вручную.") : translatePage("Премиум отключён вручную.")}</p>}
+        {subscription?.check_unavailable_reason && <p className="profile-muted">{subscription.check_unavailable_reason} <Link to="/account">{translatePage("Открыть аккаунт →")}</Link></p>}
+        {subscription?.checked_at && <p className="profile-muted">{translatePage("Последняя проверка: ")}{new Date(subscription.checked_at * 1000).toLocaleString(interfaceLocale)}</p>}
         {subscription?.check_failed && <p className="profile-muted" role="alert">{boostyCheckFailureLabel(subscription)}</p>}
         {subscriptionError && <p className="avatar-editor-subscription-error" role="alert">{subscriptionError}</p>}
       </div>
     </section>
-    <footer><p role={error ? 'alert' : undefined} className="avatar-editor-error">{error}</p><div>
-      <button type="button" disabled={locked} onClick={close}>Отмена</button>
-      <button type="button" className="avatar-editor-save" disabled={locked || !dirty} onClick={() => void save()}>{busy ? 'Сохраняем…' : 'Сохранить изменения'}</button>
+    <footer><p role={error ? 'alert' : undefined} className="avatar-editor-error">{translatePage(error)}</p><div>
+      <button type="button" disabled={locked} onClick={close}>{translatePage("Отмена")}</button>
+      <button type="button" className="avatar-editor-save" disabled={locked || !dirty} onClick={() => void save()}>{busy ? translatePage("Сохраняем…") : translatePage("Сохранить изменения")}</button>
     </div></footer>
   </dialog>;
 }

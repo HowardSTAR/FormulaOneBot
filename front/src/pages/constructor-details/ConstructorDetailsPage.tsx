@@ -1,3 +1,4 @@
+import { useLanguage as usePageLanguage } from '../../helpers/language';
 import { EntrantBiography, type BiographyImage } from '../../components/EntrantBiography';
 import { carImageUrl } from '../../helpers/f1Assets';
 import { DriverPortrait } from '../../components/DriverPortrait';
@@ -82,6 +83,7 @@ function TeamCar({ id, name, season }: { id: string; name: string; season: numbe
 }
 
 function ConstructorDetailsPage() {
+  const { t: translatePage } = usePageLanguage();
   const [searchParams] = useSearchParams();
   const constructorId = searchParams.get("constructorId");
   const seasonParam = searchParams.get("season");
@@ -127,12 +129,12 @@ function ConstructorDetailsPage() {
   }, [constructorId, season, attempt]);
 
   const standingsPath = `/constructors?year=${season}`;
-  const navigation = <EntrantNavigation to={standingsPath} label={`Зачёт команд · ${season}`} />;
+  const navigation = <EntrantNavigation to={standingsPath} label={translatePage("Зачёт команд · {{0}}", [(season)])} />;
   if (error || !constructorId) {
-    return <div className="entrant-details">{navigation}<PageFeedback message={error || "Не указана команда"} retry={constructorId ? () => setAttempt(v => v + 1) : undefined} parent={{ to: standingsPath, label: "Кубок конструкторов" }} /></div>;
+    return <div className="entrant-details">{navigation}<PageFeedback message={translatePage(error) || translatePage("Не указана команда")} retry={constructorId ? () => setAttempt(v => v + 1) : undefined} parent={{ to: standingsPath, label: "Кубок конструкторов" }} /></div>;
   }
   if (loading || !data) {
-    return <div className="entrant-details">{navigation}<EntrantLoading label="Загрузка карточки команды" /></div>;
+    return <div className="entrant-details">{navigation}<EntrantLoading label={translatePage("Загрузка карточки команды")} /></div>;
   }
 
   const ss = data.season_stats;
@@ -148,8 +150,8 @@ function ConstructorDetailsPage() {
       <NationalityFlagBackdrop nationality={data.nationality} />
       <div className="entrant-hero-copy">
         <h1>{data.name}</h1>
-        <div className="entrant-identity"><span>Сезон {data.season}</span>{data.nationality && <span>{nationalityLabel(data.nationality)}</span>}</div>
-        {drivers.length > 0 && <nav className="entrant-hero-lineup" aria-label={`Пилоты команды в сезоне ${data.season}`}>
+        <div className="entrant-identity"><span>{translatePage("Сезон ")}{data.season}</span>{data.nationality && <span>{nationalityLabel(data.nationality)}</span>}</div>
+        {drivers.length > 0 && <nav className="entrant-hero-lineup" aria-label={translatePage("Пилоты команды в сезоне {{0}}", [(data.season)])}>
           {drivers.map(driver => <Link key={driver.driverId || driver.code} to={`/driver-details?${new URLSearchParams({ ...(driver.code ? { code: driver.code } : { driverId: driver.driverId }), season: String(season) })}`}>
             <DriverPortrait key={`${driver.driverId}-${season}`} code={driver.code} name={`${driver.givenName} ${driver.familyName}`} season={season} src={driver.headshot_url} />
             <span className="entrant-lineup-number">{driver.permanentNumber || '—'}</span>
@@ -161,62 +163,62 @@ function ConstructorDetailsPage() {
       <div className="entrant-team-emblem" aria-hidden="true"><TeamLogo key={`${data.constructorId}-${season}`} id={data.constructorId} name={data.name} season={season} size={220} /></div>
       <div className="entrant-hero-media" aria-hidden="true"><TeamCar key={`${data.constructorId}-${season}`} id={data.constructorId} name={data.name} season={season} /></div>
     </header>
-    <dl className="entrant-season-summary" aria-label={`Сезон ${data.season}`}>
-      <StatRow label="Место в зачёте" value={ss.position ?? '—'} />
-      <StatRow label={ss.points_source === 'grand_prix' ? 'Очки Гран-при' : 'Очки общего зачёта'} value={ss.points} />
-      <StatRow label="Победы в Гран-при" value={ss.grand_prix_wins} />
+    <dl className="entrant-season-summary" aria-label={translatePage("Сезон {{0}}", [(data.season)])}>
+      <StatRow label={translatePage("Место в зачёте")} value={ss.position ?? '—'} />
+      <StatRow label={ss.points_source === 'grand_prix' ? translatePage("Очки Гран-при") : translatePage("Очки общего зачёта")} value={ss.points} />
+      <StatRow label={translatePage("Победы в Гран-при")} value={ss.grand_prix_wins} />
     </dl>
-    {ss.points_source === 'grand_prix' && <p className="entrant-data-note">Зачёт сезона недоступен. Показаны очки Гран-при.</p>}
+    {ss.points_source === 'grand_prix' && <p className="entrant-data-note">{translatePage("Зачёт сезона недоступен. Показаны очки Гран-при.")}</p>}
     <EntrantSections />
     <EntrantPanels key={`${data.constructorId}-${season}`}>{tab === 'stats' ? <div className="entrant-statistics">
       <section className="entrant-stat-section" aria-labelledby="entrant-season-title">
-        <div className="entrant-stat-heading"><h2 id="entrant-season-title">Сезон {data.season}</h2><span>{ss.grand_prix_races} Гран-при</span></div>
+        <div className="entrant-stat-heading"><h2 id="entrant-season-title">{translatePage("Сезон ")}{data.season}</h2><span>{ss.grand_prix_races}{translatePage(" Гран-при")}</span></div>
         <dl className="entrant-highlights">
-          <EntrantMetric label="Победы" icon="win" value={ss.grand_prix_wins} />
-          <EntrantMetric label="Подиумы" icon="podium" tone="gold" value={ss.grand_prix_podiums} />
-          <EntrantMetric label="Поулы" icon="grid" tone="blue" value={ss.grand_prix_poles} />
+          <EntrantMetric label={translatePage("Победы")} icon="win" value={ss.grand_prix_wins} />
+          <EntrantMetric label={translatePage("Подиумы")} icon="podium" tone="gold" value={ss.grand_prix_podiums} />
+          <EntrantMetric label={translatePage("Поулы")} icon="grid" tone="blue" value={ss.grand_prix_poles} />
         </dl>
         {(ss.highest_race_finish || ss.highest_grid) && <dl className="entrant-records">
-          {ss.highest_race_finish && <EntrantRecord label="Лучший финиш" record={ss.highest_race_finish} />}
-          {ss.highest_grid && <EntrantRecord label="Лучший старт" record={ss.highest_grid} />}
+          {ss.highest_race_finish && <EntrantRecord label={translatePage("Лучший финиш")} record={ss.highest_race_finish} />}
+          {ss.highest_grid && <EntrantRecord label={translatePage("Лучший старт")} record={ss.highest_grid} />}
         </dl>}
         <dl>
-          {ss.grand_prix_points != null && <StatRow label="Очки в Гран-при" value={ss.grand_prix_points} />}
-          {ss.grand_prix_entries !== undefined && <StatRow label="Выступления машин" value={ss.grand_prix_entries} />}
-          {ss.grand_prix_points_finishes !== undefined && <StatRow label="Финиши с очками" value={ss.grand_prix_points_finishes} />}
-          {ss.grand_prix_unclassified !== undefined && <StatRow label="Без классификации" value={ss.grand_prix_unclassified} />}
+          {ss.grand_prix_points != null && <StatRow label={translatePage("Очки в Гран-при")} value={ss.grand_prix_points} />}
+          {ss.grand_prix_entries !== undefined && <StatRow label={translatePage("Выступления машин")} value={ss.grand_prix_entries} />}
+          {ss.grand_prix_points_finishes !== undefined && <StatRow label={translatePage("Финиши с очками")} value={ss.grand_prix_points_finishes} />}
+          {ss.grand_prix_unclassified !== undefined && <StatRow label={translatePage("Без классификации")} value={ss.grand_prix_unclassified} />}
         </dl>
-        {ss.grand_prix_points != null && ss.points_source !== 'grand_prix' && <p className="entrant-data-note">Общий зачёт также учитывает спринты и возможные корректировки.</p>}
-        {ss.standings_round != null && <p className="entrant-data-note">После этапа {ss.standings_round}</p>}
+        {ss.grand_prix_points != null && ss.points_source !== 'grand_prix' && <p className="entrant-data-note">{translatePage("Общий зачёт также учитывает спринты и возможные корректировки.")}</p>}
+        {ss.standings_round != null && <p className="entrant-data-note">{translatePage("После этапа ")}{ss.standings_round}</p>}
       </section>
       <section className="entrant-stat-section" aria-labelledby="entrant-career-title">
-        <div className="entrant-stat-heading"><h2 id="entrant-career-title">Карьера</h2></div>
+        <div className="entrant-stat-heading"><h2 id="entrant-career-title">{translatePage("Карьера")}</h2></div>
         <dl className="entrant-highlights">
-          <EntrantMetric label="Титулы" icon="title" tone="gold" value={careerValue(cs.world_championships)} />
-          <EntrantMetric label="Подиумы" icon="podium" value={careerValue(cs.podiums)} />
-          <EntrantMetric label="Поулы" icon="grid" tone="blue" value={careerValue(cs.pole_positions)} />
+          <EntrantMetric label={translatePage("Титулы")} icon="title" tone="gold" value={careerValue(cs.world_championships)} />
+          <EntrantMetric label={translatePage("Подиумы")} icon="podium" value={careerValue(cs.podiums)} />
+          <EntrantMetric label={translatePage("Поулы")} icon="grid" tone="blue" value={careerValue(cs.pole_positions)} />
         </dl>
-        <dl className="entrant-records"><EntrantRecord label="Лучший финиш" record={cs.highest_race_finish} available={cs.available !== false} /></dl>
+        <dl className="entrant-records"><EntrantRecord label={translatePage("Лучший финиш")} record={cs.highest_race_finish} available={cs.available !== false} /></dl>
         <dl>
-          <StatRow label="Выступления машин в Гран-при" value={careerValue(cs.grand_prix_entered)} />
-          {cs.grand_prix_events != null && <StatRow label="Этапы команды" value={careerValue(cs.grand_prix_events)} />}
-          <StatRow label="Очки в Гран-при" value={careerValue(Math.round(cs.career_points))} />
+          <StatRow label={translatePage("Выступления машин в Гран-при")} value={careerValue(cs.grand_prix_entered)} />
+          {cs.grand_prix_events != null && <StatRow label={translatePage("Этапы команды")} value={careerValue(cs.grand_prix_events)} />}
+          <StatRow label={translatePage("Очки в Гран-при")} value={careerValue(Math.round(cs.career_points))} />
         </dl>
       </section>
-    </div> : <EntrantBiography key={`${data.constructorId}-${season}-${data.biography_image?.url || ''}`} title="История команды" text={data.bio} source={data.biography_source_url || data.url} image={data.biography_image} />}</EntrantPanels>
+    </div> : <EntrantBiography key={`${data.constructorId}-${season}-${data.biography_image?.url || ''}`} title={translatePage("История команды")} text={data.bio} source={data.biography_source_url || data.url} image={data.biography_image} />}</EntrantPanels>
     <section className="entrant-roster" aria-labelledby="entrant-roster-title">
-      <h2 id="entrant-roster-title">Состав команды <span>{data.season}</span></h2>
+      <h2 id="entrant-roster-title">{translatePage("Состав команды ")}<span>{data.season}</span></h2>
       {drivers.length > 0 || principal ? <div className="entrant-roster-grid">
         {drivers.map(driver => <Link className="entrant-roster-entry" key={driver.driverId} to={`/driver-details?${new URLSearchParams({ code: driver.code, driverId: driver.driverId, season: String(season) })}`}>
           <DriverPortrait code={driver.code} name={`${driver.givenName} ${driver.familyName}`} season={season} src={driver.headshot_url} />
-          <div><span className="entrant-roster-name">{driver.givenName}<strong>{driver.familyName}</strong></span><span className="entrant-roster-role">{nationalityLabel(driver.nationality) || 'Пилот'}</span></div>
+          <div><span className="entrant-roster-name">{driver.givenName}<strong>{driver.familyName}</strong></span><span className="entrant-roster-role">{nationalityLabel(driver.nationality) || translatePage("Пилот")}</span></div>
           {driver.permanentNumber && <span className="entrant-roster-number">№ {driver.permanentNumber}</span>}
         </Link>)}
         {principal && <Link className="entrant-roster-entry entrant-roster-entry--principal" to={principalPath}>
           <span className="entrant-principal-photo">{principalImageAvailable ? <img src={principal.photo_url} alt="" width="160" height="180" loading="lazy" onError={() => setPrincipalImageAvailable(false)} /> : <svg aria-hidden="true" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><circle cx="12" cy="8" r="4" /><path d="M4 22v-2a8 8 0 0 1 16 0v2" /></svg>}</span>
           <div><strong className="entrant-roster-name">{principal.name}</strong><span className="entrant-roster-role">{principal.role}</span></div>
         </Link>}
-      </div> : <p className="entrant-data-note">Состав команды за этот сезон пока недоступен.</p>}
+      </div> : <p className="entrant-data-note">{translatePage("Состав команды за этот сезон пока недоступен.")}</p>}
     </section>
   </article>;
 }

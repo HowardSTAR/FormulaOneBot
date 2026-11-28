@@ -1,3 +1,4 @@
+import { useLanguage as usePageLanguage } from '../../helpers/language';
 import { ChampionshipBackdrop } from '../../components/ChampionshipBackdrop';
 import { useChampionshipTitle } from '../../helpers/useChampionshipTitle';
 import { useState, useEffect, useCallback, useRef } from 'react';
@@ -49,6 +50,7 @@ function gapToLeader(driver: Driver, leader: Driver | null) {
 }
 
 function DriversPage() {
+  const { t: translatePage } = usePageLanguage();
   const [searchParams, setSearchParams] = useSearchParams();
   const requestedYear = Number(searchParams.get('year'));
   const year = Number.isInteger(requestedYear) && requestedYear >= 1950 && requestedYear <= currentRealYear
@@ -126,15 +128,13 @@ function DriversPage() {
     <div className="drivers-page">
       <header className={`drivers-heading${leader || isLoading ? ' drivers-heading--with-leader' : ''}`}>
         <div className="drivers-heading-copy">
-          <h1>Пилоты</h1>
-          <p>Личный зачёт Формулы-1. От первой гонки до титула.</p>
+          <h1>{translatePage("Пилоты")}</h1>
+          <p>{translatePage("Личный зачёт Формулы-1. От первой гонки до титула.")}</p>
           <div className="drivers-tools">
             <YearSelect value={year} onChange={updateYear} minYear={1950} maxYear={currentRealYear}
-              showCurrentYearBtn={year !== currentRealYear} ariaLabel="Сезон личного зачёта" />
+              showCurrentYearBtn={year !== currentRealYear} ariaLabel={translatePage("Сезон личного зачёта")} />
             <Link className="drivers-history" to="/history?kind=drivers">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="M3 11a9 9 0 1 1 2.7 7.4M3 4v7h7m2-4v5l3 2" strokeLinecap="round" strokeLinejoin="round" /></svg>
-              История сезонов
-            </Link>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="M3 11a9 9 0 1 1 2.7 7.4M3 4v7h7m2-4v5l3 2" strokeLinecap="round" strokeLinejoin="round" /></svg>{translatePage("История сезонов")}</Link>
           </div>
         </div>
         {isLoading && <div className="drivers-contenders" aria-hidden="true">
@@ -162,8 +162,8 @@ function DriversPage() {
               {driver.code === championCode && <ChampionshipBackdrop />}
               <div className="drivers-leader-copy">
                 <h2>{driver.name}</h2>
-                <p>{caption}</p>
-                <strong>{formatPoints(driver.points)} <span>очк.</span></strong>
+                <p>{translatePage(caption)}</p>
+                <strong>{formatPoints(driver.points)} <span>{translatePage("очк.")}</span></strong>
                 {gapLabel && <small>{gapLabel}</small>}
               </div>
               <DriverPortrait key={`leader:${year}:${driver.code}`} code={driver.code} name={driver.name} season={year} src={driver.imageUrl} />
@@ -174,20 +174,19 @@ function DriversPage() {
 
       <section className="drivers-classification" aria-labelledby="drivers-standings-title" aria-busy={isLoading}>
         <div className="drivers-list-heading">
-          <h2 id="drivers-standings-title">Личный зачёт <span>{year}</span></h2>
-          <Link className="drivers-team-link" to={`/constructors?year=${year}`}>Зачёт команд
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="m9 5 7 7-7 7" strokeLinecap="round" strokeLinejoin="round" /></svg>
+          <h2 id="drivers-standings-title">{translatePage("Личный зачёт ")}<span>{year}</span></h2>
+          <Link className="drivers-team-link" to={`/constructors?year=${year}`}>{translatePage("Зачёт команд")}<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="m9 5 7 7-7 7" strokeLinecap="round" strokeLinejoin="round" /></svg>
           </Link>
         </div>
-        {isLoading && <div className="drivers-state drivers-state--loading" role="status"><div className="spinner" aria-hidden="true" /><p>Загрузка пилотов…</p></div>}
-        {!isLoading && error && <PageFeedback message={error} retry={() => void loadDrivers(year)} />}
+        {isLoading && <div className="drivers-state drivers-state--loading" role="status"><div className="spinner" aria-hidden="true" /><p>{translatePage("Загрузка пилотов…")}</p></div>}
+        {!isLoading && error && <PageFeedback message={translatePage(error)} retry={() => void loadDrivers(year)} />}
         {!isLoading && !error && drivers.length === 0 && <div className="drivers-state" role="status">
-          <h3>{year === currentRealYear ? 'Сезон ещё не начался' : 'Нет данных за этот сезон'}</h3>
-          <p>{year === currentRealYear ? 'После первой гонки здесь появятся пилоты и очки.' : `Информация за ${year} год отсутствует. Выберите другой сезон.`}</p>
+          <h3>{year === currentRealYear ? translatePage("Сезон ещё не начался") : translatePage("Нет данных за этот сезон")}</h3>
+          <p>{year === currentRealYear ? translatePage("После первой гонки здесь появятся пилоты и очки.") : translatePage("Информация за {{0}} год отсутствует. Выберите другой сезон.", [(year)])}</p>
         </div>}
         {hasData && <>
-          <div className="drivers-columns" aria-hidden="true"><span>Место</span><span>Пилот / команда</span><span className="drivers-columns-comparison"><span>Соотношение очков</span><span>Отставание</span></span><span>Последняя гонка</span><span>Очки</span></div>
-          <ol className="drivers-list" aria-label={`Личный зачёт пилотов ${year}`}>
+          <div className="drivers-columns" aria-hidden="true"><span>{translatePage("Место")}</span><span>{translatePage("Пилот / команда")}</span><span className="drivers-columns-comparison"><span>{translatePage("Соотношение очков")}</span><span>{translatePage("Отставание")}</span></span><span>{translatePage("Последняя гонка")}</span><span>{translatePage("Очки")}</span></div>
+          <ol className="drivers-list" aria-label={translatePage("Личный зачёт пилотов {{0}}", [(year)])}>
             {drivers.map(driver => {
               const earned = lastRacePoints[(driver.code || '').toUpperCase()];
               const gap = gapToLeader(driver, leader);
@@ -196,13 +195,13 @@ function DriversPage() {
               return <li key={driver.driverId || driver.code || driver.name}>
                 <Link className={`drivers-entry entrant-highlight${driver.code === championCode ? ' drivers-champion' : ''}`} to={driverLink(driver, year)}
                   data-team={homeTeamIdentity(driver.constructorId || '', driver.constructorName || '')}>
-                  {driver.code === championCode && <><ChampionshipBackdrop /><span className="drivers-sr">Чемпион мира {year}. </span></>}
-                  <span className="drivers-position"><span className="drivers-sr">Место </span>{driver.position}</span>
+                  {driver.code === championCode && <><ChampionshipBackdrop /><span className="drivers-sr">{translatePage("Чемпион мира ")}{year}. </span></>}
+                  <span className="drivers-position"><span className="drivers-sr">{translatePage("Место ")}</span>{driver.position}</span>
                   <div className="drivers-identity">
                     <DriverPortrait compact code={driver.code} name={driver.name} season={year} />
                     <div className="drivers-name-team">
-                      <span className="drivers-name">{driver.name}{driver.is_favorite && <svg className="drivers-favorite" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" role="img" aria-label="Избранный пилот"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9Z" /></svg>}</span>
-                      <span className="drivers-team">{driver.constructorName || 'Команда не указана'}</span>
+                      <span className="drivers-name">{driver.name}{driver.is_favorite && <svg className="drivers-favorite" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" role="img" aria-label={translatePage("Избранный пилот")}><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9Z" /></svg>}</span>
+                      <span className="drivers-team">{driver.constructorName || translatePage("Команда не указана")}</span>
                       <span className="drivers-number-code">{driver.number && <span>#{driver.number}</span>}{driver.code && <span>{driver.code}</span>}</span>
                     </div>
                   </div>
@@ -210,17 +209,17 @@ function DriversPage() {
                     <span className="drivers-points-track" aria-hidden="true">
                       {share !== null && <span className="drivers-points-fill" style={{ width: `${share}%` }} />}
                     </span>
-                    <span className="drivers-gap">{driver === leader ? 'Лидер' : <>
-                      <span className="drivers-sr">Отставание от лидера: </span>{gap === null ? '—' : gap === 0 ? '0' : `−${numberFormat.format(gap)}`}<span className="drivers-sr"> очков</span>
+                    <span className="drivers-gap">{driver === leader ? translatePage("Лидер") : <>
+                      <span className="drivers-sr">{translatePage("Отставание от лидера: ")}</span>{gap === null ? '—' : gap === 0 ? '0' : `−${numberFormat.format(gap)}`}<span className="drivers-sr">{translatePage(" очков")}</span>
                     </>}</span>
                   </span>
-                  <span className="drivers-race-points"><span className="drivers-sr">Последняя гонка: </span>{earned == null ? '—' : `+${numberFormat.format(earned)}`}<span className="drivers-race-label" aria-hidden="true">{earned == null ? 'Нет данных' : 'за гонку'}</span></span>
-                  <span className="drivers-season-points"><strong>{formatPoints(driver.points)}</strong><span className="drivers-sr"> очков за сезон</span></span>
+                  <span className="drivers-race-points"><span className="drivers-sr">{translatePage("Последняя гонка: ")}</span>{earned == null ? '—' : `+${numberFormat.format(earned)}`}<span className="drivers-race-label" aria-hidden="true">{earned == null ? translatePage("Нет данных") : translatePage("за гонку")}</span></span>
+                  <span className="drivers-season-points"><strong>{formatPoints(driver.points)}</strong><span className="drivers-sr">{translatePage(" очков за сезон")}</span></span>
                 </Link>
               </li>;
             })}
           </ol>
-          <p className="drivers-footnote">Очки разных эпох начислялись по разным правилам. В истории сезонов можно сравнить итоговые места.</p>
+          <p className="drivers-footnote">{translatePage("Очки разных эпох начислялись по разным правилам. В истории сезонов можно сравнить итоговые места.")}</p>
         </>}
       </section>
     </div>

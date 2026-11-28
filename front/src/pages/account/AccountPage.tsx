@@ -1,3 +1,4 @@
+import { useLanguage as usePageLanguage } from '../../helpers/language';
 import { SelectField } from '../../components/CustomSelect';
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
@@ -84,6 +85,7 @@ async function authFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 
 export default function AccountPage({ embedded = false }: { embedded?: boolean }) {
+  const { t: translatePage, locale: interfaceLocale } = usePageLanguage();
   const navigate = useNavigate();
   const [returnParams] = useSearchParams();
   const [user, setUser] = useState<User | null>(null);
@@ -339,28 +341,28 @@ export default function AccountPage({ embedded = false }: { embedded?: boolean }
 
   return (
     <main className="account-page" aria-busy={accountLoading}>
-      {!embedded && <BackButton>← <span>Главное меню</span></BackButton>}
+      {!embedded && <BackButton>← <span>{translatePage("Главное меню")}</span></BackButton>}
       <header className="account-hero">
-        <h1>Аккаунт</h1>
-        <p>{user ? "Вход, Telegram и безопасность вашего TurboTears." : "Войдите, чтобы сохранять прогнозы и свой прогресс. Telegram можно подключить позже."}</p>
+        <h1>{translatePage("Аккаунт")}</h1>
+        <p>{user ? translatePage("Вход, Telegram и безопасность вашего TurboTears.") : translatePage("Войдите, чтобы сохранять прогнозы и свой прогресс. Telegram можно подключить позже.")}</p>
       </header>
-      {message && <div className="account-notice success" role="status">{message}</div>}
-      {error && !registrationOpen && <div className="account-notice error" role="alert">{error}</div>}
-      {safeReturnPath(returnParams.get('returnPath')) && <p className="ui-warning">{returnParams.get('requireTelegram') === '1' ? 'Для этого раздела войдите и подключите Telegram. Затем мы вернём вас обратно.' : 'Войдите в аккаунт — затем мы вернём вас в выбранный раздел.'}</p>}
+      {message && <div className="account-notice success" role="status">{translatePage(message)}</div>}
+      {error && !registrationOpen && <div className="account-notice error" role="alert">{translatePage(error)}</div>}
+      {safeReturnPath(returnParams.get('returnPath')) && <p className="ui-warning">{returnParams.get('requireTelegram') === '1' ? translatePage("Для этого раздела войдите и подключите Telegram. Затем мы вернём вас обратно.") : translatePage("Войдите в аккаунт — затем мы вернём вас в выбранный раздел.")}</p>}
 
-      {accountLoading ? <div className="account-state" role="status">Загружаем аккаунт…</div> : accountError ? (
-        <section className="account-state"><h2>Аккаунт недоступен</h2><p role="alert">{accountError}</p><button className="account-secondary" onClick={() => setAccountAttempt(value => value + 1)}>Повторить загрузку</button></section>
+      {accountLoading ? <div className="account-state" role="status">{translatePage("Загружаем аккаунт…")}</div> : accountError ? (
+        <section className="account-state"><h2>{translatePage("Аккаунт недоступен")}</h2><p role="alert">{accountError}</p><button className="account-secondary" onClick={() => setAccountAttempt(value => value + 1)}>{translatePage("Повторить загрузку")}</button></section>
       ) : !user ? (
-        <section className="account-card account-auth-card" aria-label={mode === 'forgot' ? 'Восстановление пароля' : 'Вход и регистрация'}>
-          <div className="account-tabs" role="group" aria-label="Вход или регистрация">
-            <button disabled={busy} aria-pressed={mode === "login"} className={mode === "login" ? "active" : ""} onClick={() => { setMode("login"); setError(''); setMessage(''); setPasswordError(''); }}>Вход</button>
-            <button disabled={busy} aria-pressed={mode === "register"} className={mode === "register" ? "active" : ""} onClick={() => { setMode("register"); setError(''); setMessage(''); setPasswordError(''); }}>Регистрация</button>
+        <section className="account-card account-auth-card" aria-label={mode === 'forgot' ? translatePage("Восстановление пароля") : translatePage("Вход и регистрация")}>
+          <div className="account-tabs" role="group" aria-label={translatePage("Вход или регистрация")}>
+            <button disabled={busy} aria-pressed={mode === "login"} className={mode === "login" ? "active" : ""} onClick={() => { setMode("login"); setError(''); setMessage(''); setPasswordError(''); }}>{translatePage("Вход")}</button>
+            <button disabled={busy} aria-pressed={mode === "register"} className={mode === "register" ? "active" : ""} onClick={() => { setMode("register"); setError(''); setMessage(''); setPasswordError(''); }}>{translatePage("Регистрация")}</button>
           </div>
-          {mode === 'forgot' && <div className="account-form-intro"><h2>Восстановить пароль</h2><p>Отправим ссылку для сброса на ваш email.</p></div>}
+          {mode === 'forgot' && <div className="account-form-intro"><h2>{translatePage("Восстановить пароль")}</h2><p>{translatePage("Отправим ссылку для сброса на ваш email.")}</p></div>}
           <form onSubmit={submitAuth}>
             <label>Email<input name="email" type="email" autoComplete="email" autoCapitalize="none" spellCheck={false} disabled={busy} required value={email} onChange={e => setEmail(e.target.value)} /></label>
             {mode !== "forgot" && (
-              <PasswordField racer key={mode} name="password" label="Пароль" autoComplete={mode === 'register' ? 'new-password' : 'current-password'} disabled={busy} minLength={mode === "register" ? 15 : undefined} maxLength={128} required value={password}
+              <PasswordField racer key={mode} name="password" label={translatePage("Пароль")} autoComplete={mode === 'register' ? 'new-password' : 'current-password'} disabled={busy} minLength={mode === "register" ? 15 : undefined} maxLength={128} required value={password}
                 aria-invalid={mode === 'register' && Boolean(passwordError)}
                 aria-describedby={mode === 'register' ? `registration-password-hint${passwordError ? ' registration-password-error' : ''}` : undefined}
                 onBlur={() => { if (mode === 'register') setPasswordError(registrationPasswordError(password)); }}
@@ -372,18 +374,14 @@ export default function AccountPage({ embedded = false }: { embedded?: boolean }
             )}
             {mode === 'register' && <>
               {passwordError && <p id="registration-password-error" className="account-password-error" role="alert">{passwordError}</p>}
-              <p id="registration-password-hint" className="account-hint">Пароль: от 15 до 128 символов. Используйте уникальную длинную фразу; можно с пробелами и кириллицей.</p><p className="account-hint">Далее — ник, аватар, любимые пилоты и команды. Каждый шаг откроется в отдельном окне.</p></>}
+              <p id="registration-password-hint" className="account-hint">{translatePage("Пароль: от 15 до 128 символов. Используйте уникальную длинную фразу; можно с пробелами и кириллицей.")}</p><p className="account-hint">{translatePage("Далее — ник, аватар, любимые пилоты и команды. Каждый шаг откроется в отдельном окне.")}</p></>}
             {mode === "login" && (
-              <button type="button" className="account-text-button" onClick={() => { setMode("forgot"); setError(""); setMessage(""); }}>
-                Забыли пароль?
-              </button>
+              <button type="button" className="account-text-button" onClick={() => { setMode("forgot"); setError(""); setMessage(""); }}>{translatePage("Забыли пароль?")}</button>
             )}
-            {mode === 'login' && loginCooldown.seconds > 0 && <p className="account-hint" role="status">Вход временно заблокирован. Повторите через {loginCooldown.label}. Можно восстановить пароль по email.</p>}
-            <button className="account-primary" disabled={busy || (mode === 'login' && loginCooldown.seconds > 0)}>{busy ? "Подождите…" : mode === "login" ? loginCooldown.seconds > 0 ? `Войти через ${loginCooldown.label}` : "Войти" : mode === "register" ? "Продолжить регистрацию" : "Отправить ссылку"}</button>
+            {mode === 'login' && loginCooldown.seconds > 0 && <p className="account-hint" role="status">{translatePage("Вход временно заблокирован. Повторите через ")}{translatePage(loginCooldown.label)}{translatePage(". Можно восстановить пароль по email.")}</p>}
+            <button className="account-primary" disabled={busy || (mode === 'login' && loginCooldown.seconds > 0)}>{busy ? translatePage("Подождите…") : mode === "login" ? loginCooldown.seconds > 0 ? translatePage("Войти через {{0}}", [(loginCooldown.label)]) : translatePage("Войти") : mode === "register" ? translatePage("Продолжить регистрацию") : translatePage("Отправить ссылку")}</button>
             {mode === "forgot" && (
-              <button type="button" className="account-text-button account-text-button-center" onClick={() => setMode("login")}>
-                Вернуться ко входу
-              </button>
+              <button type="button" className="account-text-button account-text-button-center" onClick={() => setMode("login")}>{translatePage("Вернуться ко входу")}</button>
             )}
           </form>
         </section>
@@ -391,44 +389,44 @@ export default function AccountPage({ embedded = false }: { embedded?: boolean }
         <div className="account-grid">
           <div className="account-overview">
           <section className="account-card account-profile-card">
-            <h2>Данные для входа</h2>
-            <p className="account-identity">{user.email || (user.telegram_id ? "Аккаунт Telegram" : "Аккаунт сайта")}</p>
-            {boosty?.premium_active && <span className="account-boosty-badge"><SupporterBadge tierName={boosty.level_name || undefined} />{boosty.premium_override === true ? 'Премиум включён вручную' : `Поддерживает TurboTears · ${boosty.level_name || 'Boosty'}`}</span>}
-            <dl><div><dt>Email</dt><dd>{!user.email ? "Не подключён" : user.email_verified ? "Подтверждён" : "Не подтверждён"}</dd></div><div><dt>Telegram</dt><dd>{user.telegram_id ? `ID ${user.telegram_id}` : "Не подключён"}</dd></div></dl>
-            {user.email && !user.email_verified && <p><Link to="/profile">Ввести код из письма в профиле →</Link></p>}
-            <button className="account-secondary" disabled={busy} onClick={logout}>Выйти из аккаунта</button>
+            <h2>{translatePage("Данные для входа")}</h2>
+            <p className="account-identity">{user.email || (user.telegram_id ? translatePage("Аккаунт Telegram") : translatePage("Аккаунт сайта"))}</p>
+            {boosty?.premium_active && <span className="account-boosty-badge"><SupporterBadge tierName={boosty.level_name || undefined} />{boosty.premium_override === true ? translatePage("Премиум включён вручную") : translatePage("Поддерживает TurboTears · {{0}}", [(boosty.level_name || 'Boosty')])}</span>}
+            <dl><div><dt>Email</dt><dd>{!user.email ? translatePage("Не подключён") : user.email_verified ? translatePage("Подтверждён") : translatePage("Не подтверждён")}</dd></div><div><dt>Telegram</dt><dd>{user.telegram_id ? `ID ${user.telegram_id}` : translatePage("Не подключён")}</dd></div></dl>
+            {user.email && !user.email_verified && <p><Link to="/profile">{translatePage("Ввести код из письма в профиле →")}</Link></p>}
+            <button className="account-secondary" disabled={busy} onClick={logout}>{translatePage("Выйти из аккаунта")}</button>
           </section>
           {user.telegram_id ? (
             <section className="account-card account-personal-card">
-              <h2>Ваш TurboTears</h2>
-              <p>Сохраняйте любимых пилотов и команды, настраивайте часовой пояс и уведомления о событиях.</p>
-              <nav className="account-quick-links" aria-label="Персональные разделы">
-                <Link to="/favorites"><HomeIcon name="favorite" /><span><strong>Избранное</strong><small>Пилоты и команды</small></span><HomeIcon name="chevronRight" /></Link>
-                <Link to="/settings"><HomeIcon name="settings" /><span><strong>Настройки</strong><small>Время и уведомления</small></span><HomeIcon name="chevronRight" /></Link>
+              <h2>{translatePage("Ваш TurboTears")}</h2>
+              <p>{translatePage("Сохраняйте любимых пилотов и команды, настраивайте часовой пояс и уведомления о событиях.")}</p>
+              <nav className="account-quick-links" aria-label={translatePage("Персональные разделы")}>
+                <Link to="/favorites"><HomeIcon name="favorite" /><span><strong>{translatePage("Избранное")}</strong><small>{translatePage("Пилоты и команды")}</small></span><HomeIcon name="chevronRight" /></Link>
+                <Link to="/settings"><HomeIcon name="settings" /><span><strong>{translatePage("Настройки")}</strong><small>{translatePage("Время и уведомления")}</small></span><HomeIcon name="chevronRight" /></Link>
               </nav>
             </section>
           ) : (
             <section className="account-card account-link-card">
-              <h2>Подключить Telegram</h2>
-              <p>Свяжите профиль с ботом для избранного и уведомлений.</p>
+              <h2>{translatePage("Подключить Telegram")}</h2>
+              <p>{translatePage("Свяжите профиль с ботом для избранного и уведомлений.")}</p>
               {!linkSession ? (
-                <button className="account-primary" onClick={createLink} disabled={busy}>Создать ссылку и QR</button>
+                <button className="account-primary" onClick={createLink} disabled={busy}>{translatePage("Создать ссылку и QR")}</button>
               ) : (
                 <div className="account-link-session">
-                  <img src={linkSession.qr_url} width="132" height="132" alt="QR-код для привязки Telegram" />
-                  <div><a className="account-primary" href={linkSession.deep_link} target="_blank" rel="noreferrer">Открыть Telegram</a><small>Ссылка действует 5 минут</small></div>
+                  <img src={linkSession.qr_url} width="132" height="132" alt={translatePage("QR-код для привязки Telegram")} />
+                  <div><a className="account-primary" href={linkSession.deep_link} target="_blank" rel="noreferrer">{translatePage("Открыть Telegram")}</a><small>{translatePage("Ссылка действует 5 минут")}</small></div>
                 </div>
               )}
-              <div className="account-divider"><span>или код из бота</span></div>
+              <div className="account-divider"><span>{translatePage("или код из бота")}</span></div>
               <form className="account-code-form" onSubmit={linkByCode}>
-                <label>Код из бота<input name="telegram-code" autoComplete="one-time-code" spellCheck={false} inputMode="numeric" pattern="[0-9]{6}" maxLength={6} placeholder="000000" value={manualCode} onChange={e => setManualCode(e.target.value.replace(/\D/g, ""))} /></label>
-                <label>Основной профиль<SelectField disabled={busy} value={strategy} onChange={e => setStrategy(e as typeof strategy)} aria-label="Основной профиль">
-                  <option value="keep_web">Сохранить профиль сайта</option>
-                  <option value="keep_telegram">Сохранить профиль Telegram</option>
+                <label>{translatePage("Код из бота")}<input name="telegram-code" autoComplete="one-time-code" spellCheck={false} inputMode="numeric" pattern="[0-9]{6}" maxLength={6} placeholder="000000" value={manualCode} onChange={e => setManualCode(e.target.value.replace(/\D/g, ""))} /></label>
+                <label>{translatePage("Основной профиль")}<SelectField disabled={busy} value={strategy} onChange={e => setStrategy(e as typeof strategy)} aria-label={translatePage("Основной профиль")}>
+                  <option value="keep_web">{translatePage("Сохранить профиль сайта")}</option>
+                  <option value="keep_telegram">{translatePage("Сохранить профиль Telegram")}</option>
                 </SelectField></label>
-                <button className="account-secondary" disabled={manualCode.length !== 6 || busy}>Привязать</button>
+                <button className="account-secondary" disabled={manualCode.length !== 6 || busy}>{translatePage("Привязать")}</button>
               </form>
-              <p className="account-hint">Отправьте команду <code>/link</code> боту и введите полученный код здесь.</p>
+              <p className="account-hint">{translatePage("Отправьте команду ")}<code>/link</code>{translatePage(" боту и введите полученный код здесь.")}</p>
             </section>
           )}
           </div>
@@ -436,66 +434,55 @@ export default function AccountPage({ embedded = false }: { embedded?: boolean }
           {(boosty?.eligible || boostyError) && (
             <section className="account-card account-boosty-card">
               <div className="account-supporter-art" aria-hidden="true"><SupporterBadge large /></div>
-              <h2>Подписка Boosty</h2>
-              <p>Для проверки используйте одинаковый подтверждённый email на сайте и в Boosty.</p>
-              <p role="status">{!boosty ? "Статус недоступен" : !boosty.configured
-                ? "Подключение проверки готовится"
+              <h2>{translatePage("Подписка Boosty")}</h2>
+              <p>{translatePage("Для проверки используйте одинаковый подтверждённый email на сайте и в Boosty.")}</p>
+              <p role="status">{!boosty ? translatePage("Статус недоступен") : !boosty.configured
+                ? translatePage("Подключение проверки готовится")
                 : boostySubscriptionLabel(boosty)}</p>
-              {boosty?.checked_at && <p className="account-hint">Последняя проверка: {new Date(boosty.checked_at * 1000).toLocaleString("ru-RU")}</p>}
-              {boosty?.check_unavailable_reason && <p className="account-hint">{boosty.check_unavailable_reason}</p>}
+              {boosty?.checked_at && <p className="account-hint">{translatePage("Последняя проверка: ")}{new Date(boosty.checked_at * 1000).toLocaleString(interfaceLocale)}</p>}
+              {boosty?.check_unavailable_reason && <p className="account-hint">{translatePage(boosty.check_unavailable_reason)}</p>}
               {boosty?.check_failed && <p role="alert">{boostyCheckFailureLabel(boosty)}</p>}
               <div className="account-boosty-actions">
-                <a className="account-secondary" href={boosty?.blog_url || "https://boosty.to/turbotears"} target="_blank" rel="noopener noreferrer">Открыть Boosty</a>
-                <button className="account-primary" disabled={!boosty?.configured || boosty?.can_check === false || boostyBusy} onClick={() => void checkBoosty()}><span aria-hidden="true"><SupporterBadge /></span>{boostyBusy ? "Проверяем…" : "Проверить подписку"}</button>
+                <a className="account-secondary" href={boosty?.blog_url || "https://boosty.to/turbotears"} target="_blank" rel="noopener noreferrer">{translatePage("Открыть Boosty")}</a>
+                <button className="account-primary" disabled={!boosty?.configured || boosty?.can_check === false || boostyBusy} onClick={() => void checkBoosty()}><span aria-hidden="true"><SupporterBadge /></span>{boostyBusy ? translatePage("Проверяем…") : translatePage("Проверить подписку")}</button>
               </div>
-              {boostyError && <div className="account-notice error"><p role="alert">{boostyError}</p><button className="account-secondary" onClick={() => { setBoostyError(''); setBoostyAttempt(value => value + 1); }}>Повторить загрузку статуса</button></div>}
+              {boostyError && <div className="account-notice error"><p role="alert">{translatePage(boostyError)}</p><button className="account-secondary" onClick={() => { setBoostyError(''); setBoostyAttempt(value => value + 1); }}>{translatePage("Повторить загрузку статуса")}</button></div>}
             </section>
           )}
           {user.email && (
             <section className="account-card account-security-card">
               <div className="account-security-copy">
-                <h2>Сменить пароль</h2>
-                <p>После сохранения другие активные сеансы будут завершены.</p>
+                <h2>{translatePage("Сменить пароль")}</h2>
+                <p>{translatePage("После сохранения другие активные сеансы будут завершены.")}</p>
               </div>
               <form onSubmit={changePassword}>
-                <PasswordField name="current-password" label="Текущий пароль" autoComplete="current-password" disabled={busy} required value={currentPassword} onChange={e => setCurrentPassword(e.target.value)} />
-                <PasswordField name="new-password" racer label="Новый пароль" autoComplete="new-password" disabled={busy} minLength={15} maxLength={128} required value={newPassword} onChange={e => setNewPassword(e.target.value)} />
-                <PasswordField name="password-confirmation" label="Повторите новый пароль" autoComplete="new-password" disabled={busy} minLength={15} maxLength={128} required value={passwordConfirmation} onChange={e => setPasswordConfirmation(e.target.value)} />
-                <p className="account-hint">От 15 до 128 символов. Выберите уникальную длинную фразу.</p>
-                <button className="account-primary" disabled={busy || newPassword !== passwordConfirmation}>Изменить пароль</button>
+                <PasswordField name="current-password" label={translatePage("Текущий пароль")} autoComplete="current-password" disabled={busy} required value={currentPassword} onChange={e => setCurrentPassword(e.target.value)} />
+                <PasswordField name="new-password" racer label={translatePage("Новый пароль")} autoComplete="new-password" disabled={busy} minLength={15} maxLength={128} required value={newPassword} onChange={e => setNewPassword(e.target.value)} />
+                <PasswordField name="password-confirmation" label={translatePage("Повторите новый пароль")} autoComplete="new-password" disabled={busy} minLength={15} maxLength={128} required value={passwordConfirmation} onChange={e => setPasswordConfirmation(e.target.value)} />
+                <p className="account-hint">{translatePage("От 15 до 128 символов. Выберите уникальную длинную фразу.")}</p>
+                <button className="account-primary" disabled={busy || newPassword !== passwordConfirmation}>{translatePage("Изменить пароль")}</button>
               </form>
             </section>
           )}
           </div>
           <section className="account-card account-danger-card">
             <div className="account-security-copy">
-              <h2>Удалить аккаунт</h2>
-              <p>
-                Будут удалены профиль, Telegram-привязка, email, сессии, избранное,
-                настройки, голоса, прогнозы и персональные игровые данные.
-              </p>
-              <Link className="ui-action-link" to="/account/delete">Подробнее о процедуре</Link>
+              <h2>{translatePage("Удалить аккаунт")}</h2>
+              <p>{translatePage("Будут удалены профиль, Telegram-привязка, email, сессии, избранное, настройки, голоса, прогнозы и персональные игровые данные.")}</p>
+              <Link className="ui-action-link" to="/account/delete">{translatePage("Подробнее о процедуре")}</Link>
             </div>
             {!deletePanelOpen ? (
-              <button ref={deleteTrigger} className="account-danger-button" type="button" aria-expanded={deletePanelOpen} onClick={() => setDeletePanelOpen(true)}>
-                Перейти к удалению
-              </button>
+              <button ref={deleteTrigger} className="account-danger-button" type="button" aria-expanded={deletePanelOpen} onClick={() => setDeletePanelOpen(true)}>{translatePage("Перейти к удалению")}</button>
             ) : (
               <form ref={deleteForm} onSubmit={deleteAccount}>
                 {user.email && (
-                  <PasswordField label="Текущий пароль" autoComplete="current-password" disabled={busy} required value={deletePassword} onChange={e => setDeletePassword(e.target.value)} />
+                  <PasswordField label={translatePage("Текущий пароль")} autoComplete="current-password" disabled={busy} required value={deletePassword} onChange={e => setDeletePassword(e.target.value)} />
                 )}
-                <label>
-                  Для подтверждения введите DELETE
-                  <input name="delete-confirmation" autoComplete="off" spellCheck={false} required value={deleteConfirmation} onChange={e => setDeleteConfirmation(e.target.value.toUpperCase())} />
+                <label>{translatePage("Для подтверждения введите DELETE")}<input name="delete-confirmation" autoComplete="off" spellCheck={false} required value={deleteConfirmation} onChange={e => setDeleteConfirmation(e.target.value.toUpperCase())} />
                 </label>
                 <div className="account-danger-actions">
-                  <button className="account-secondary" type="button" onClick={() => { setDeletePanelOpen(false); setDeletePassword(""); setDeleteConfirmation(""); }}>
-                    Отмена
-                  </button>
-                  <button className="account-danger-button" disabled={busy || deleteConfirmation !== "DELETE"}>
-                    Удалить безвозвратно
-                  </button>
+                  <button className="account-secondary" type="button" onClick={() => { setDeletePanelOpen(false); setDeletePassword(""); setDeleteConfirmation(""); }}>{translatePage("Отмена")}</button>
+                  <button className="account-danger-button" disabled={busy || deleteConfirmation !== "DELETE"}>{translatePage("Удалить безвозвратно")}</button>
                 </div>
               </form>
             )}

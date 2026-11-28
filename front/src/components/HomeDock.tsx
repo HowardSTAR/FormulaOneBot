@@ -1,7 +1,9 @@
+import { useLanguage as usePageLanguage } from '../helpers/language';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { AUTH_CHANGED_EVENT, useAuthState } from '../helpers/auth';
 import { useHeroData } from '../context/useHeroData';
+import { useLanguage } from '../helpers/language';
 import { useMediaQuery } from '../helpers/useMediaQuery';
 import { GlassSwitch } from '../pages/index/GlassSwitch';
 import { HomeIcon } from '../pages/index/HomeIcon';
@@ -20,6 +22,8 @@ const destinations = [
 ] as const;
 
 export function HomeDock() {
+  const { t: translatePage } = usePageLanguage();
+  const { t } = useLanguage();
   const { pathname, search } = useLocation();
   const mobile = useMediaQuery('(max-width: 899px)');
   const allowed = !/^\/(admin|race-game|reaction-game|reflex-grid-game)(\/|$)/.test(pathname);
@@ -49,28 +53,28 @@ export function HomeDock() {
     {showAccessories && <InstallHint onDismiss={() => {
       dock.current?.querySelector<HTMLAnchorElement>('.home-dock-nav a[aria-current="page"]')?.focus();
     }} />}
-    {hasAccessory && <aside className={`home-dock-card ${showRating ? 'home-dock-card--rating' : 'home-dock-card--update'}`} aria-label={showRating ? 'Оценить последний этап' : 'Актуальное напоминание'}>
+    {hasAccessory && <aside className={`home-dock-card ${showRating ? 'home-dock-card--rating' : 'home-dock-card--update'}`} aria-label={showRating ? translatePage("Оценить последний этап") : translatePage("Актуальное напоминание")}>
       {showRating && rating.data ? <>
-        <span className="home-dock-feedback" id="dock-rating-label">{rating.data.race.event_name}. {rating.data.value ? `Ваша оценка: ${rating.data.value} из 5` : 'Как вам последний этап?'}</span>
+        <span className="home-dock-feedback" id="dock-rating-label">{rating.data.race.event_name}. {rating.data.value ? translatePage("Ваша оценка: {{0}} из 5", [(rating.data.value)]) : translatePage("Как вам последний этап?")}</span>
         <div className="home-dock-rating-row">
-          <button type="button" className="home-dock-track" onClick={() => reminder ? setPanel('update') : setHidden(true)} aria-label={reminder ? 'Показать актуальное напоминание' : 'Скрыть оценку гонки'} title={rating.data.race.event_name}>
+          <button type="button" className="home-dock-track" onClick={() => reminder ? setPanel('update') : setHidden(true)} aria-label={reminder ? translatePage("Показать актуальное напоминание") : translatePage("Скрыть оценку гонки")} title={rating.data.race.event_name}>
             <AnimatedTrackMap fitRoute animate={false} eventName={rating.data.race.event_name} season={rating.data.season} className="home-dock-track-map" svgClassName="home-dock-track-svg" loadingClassName="home-dock-track-loading" />
           </button>
-          <div className="home-dock-stars" role="group" aria-label="Оценка последнего этапа" aria-describedby="dock-rating-label" aria-busy={rating.busy} data-celebrate={rating.celebrate || undefined}>
-            {[1, 2, 3, 4, 5].map(value => auth.signedIn ? <button key={value} type="button" className={value <= rating.data!.value ? 'is-filled' : undefined} aria-label={`Оценить гонку на ${value} из 5`} aria-pressed={value === rating.data!.value} disabled={rating.busy || !rating.data!.canRate} onClick={() => void rating.rate(value)} data-analytics-action="vote_submit"><HomeIcon name="favorite" /></button>
-              : <Link key={value} to="/account" aria-label={`Войти и оценить гонку на ${value} из 5`}><HomeIcon name="favorite" /></Link>)}
+          <div className="home-dock-stars" role="group" aria-label={translatePage("Оценка последнего этапа")} aria-describedby="dock-rating-label" aria-busy={rating.busy} data-celebrate={rating.celebrate || undefined}>
+            {[1, 2, 3, 4, 5].map(value => auth.signedIn ? <button key={value} type="button" className={value <= rating.data!.value ? 'is-filled' : undefined} aria-label={translatePage("Оценить гонку на {{0}} из 5", [(value)])} aria-pressed={value === rating.data!.value} disabled={rating.busy || !rating.data!.canRate} onClick={() => void rating.rate(value)} data-analytics-action="vote_submit"><HomeIcon name="favorite" /></button>
+              : <Link key={value} to="/account" aria-label={translatePage("Войти и оценить гонку на {{0}} из 5", [(value)])}><HomeIcon name="favorite" /></Link>)}
             {rating.celebrate && <span className="home-dock-sparkles" aria-hidden="true">{[0, 1, 2].map(i => <i key={i}><HomeIcon name="favorite" /></i>)}</span>}
           </div>
-          <Link className="home-dock-rating-open" to={votePath} aria-label={`Открыть оценки: ${rating.data.race.event_name}`}><HomeIcon name="chevronRight" /></Link>
+          <Link className="home-dock-rating-open" to={votePath} aria-label={translatePage("Открыть оценки: {{0}}", [(rating.data.race.event_name)])}><HomeIcon name="chevronRight" /></Link>
         </div>
-        <span className="home-dock-feedback" role="status" aria-live="polite">{rating.busy ? 'Сохраняем оценку…' : rating.celebrate ? 'Оценка сохранена' : ''}</span>
-        {rating.error && <p className="home-dock-error" role="alert">{rating.error} {rating.data.canRate ? 'Выберите звезду, чтобы повторить.' : <button type="button" onClick={rating.retry}>Обновить оценку</button>}</p>}
+        <span className="home-dock-feedback" role="status" aria-live="polite">{rating.busy ? translatePage("Сохраняем оценку…") : rating.celebrate ? translatePage("Оценка сохранена") : ''}</span>
+        {rating.error && <p className="home-dock-error" role="alert">{rating.error} {rating.data.canRate ? translatePage("Выберите звезду, чтобы повторить.") : <button type="button" onClick={rating.retry}>{translatePage("Обновить оценку")}</button>}</p>}
       </> : reminder && <div className="home-dock-card-heading">
-        <Link className="home-dock-copy" to={reminder.to} onClick={close}><strong>{reminder.title}</strong><small>{reminder.detail}</small></Link>
-        {ratingPrompt && <button type="button" className="home-dock-next" onClick={() => setPanel('rating')} aria-label="Оценить последний этап"><HomeIcon name="favorite" /></button>}
-        <button type="button" className="home-dock-close" onClick={() => { setHidden(true); close(); }} aria-label="Скрыть подсказку"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6" /></svg></button>
+        <Link className="home-dock-copy" to={reminder.to} onClick={close}><strong>{translatePage(reminder.title)}</strong><small>{translatePage(reminder.detail)}</small></Link>
+        {ratingPrompt && <button type="button" className="home-dock-next" onClick={() => setPanel('rating')} aria-label={translatePage("Оценить последний этап")}><HomeIcon name="favorite" /></button>}
+        <button type="button" className="home-dock-close" onClick={() => { setHidden(true); close(); }} aria-label={translatePage("Скрыть подсказку")}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6" /></svg></button>
       </div>}
     </aside>}
-    <GlassSwitch className="home-dock-nav" label="Основная навигация" selected={selected} items={destinations.map(item => item.id === 'menu' ? { ...item, state: { menuFrom: pathname + search } } : item)} />
+    <GlassSwitch className="home-dock-nav" label={t('Основная навигация')} selected={selected} items={destinations.map(item => ({ ...item, label: t(item.label), state: item.id === 'menu' ? { menuFrom: pathname + search } : undefined }))} />
   </div>;
 }

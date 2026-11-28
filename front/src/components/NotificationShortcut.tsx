@@ -1,3 +1,4 @@
+import { useLanguage as usePageLanguage } from '../helpers/language';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { apiRequest } from '../helpers/api';
@@ -10,6 +11,7 @@ import { VisitReminder } from './VisitReminder';
 import './notification-shortcut.css';
 
 export function NotificationShortcut({ showReminder }: { showReminder: boolean }) {
+  const { t: translatePage } = usePageLanguage();
   const auth = useAuthState();
   const { pathname, key } = useLocation();
   const { reminder, close } = useVisitReminder({ enabled: showReminder, includeHome: pathname === '/' || pathname === '/menu' });
@@ -59,7 +61,7 @@ export function NotificationShortcut({ showReminder }: { showReminder: boolean }
     </>;
   }
 
-  return auth.signedIn ? <Link className="notification-shortcut" to="/notifications" aria-label={label} title={label}
+  return auth.signedIn ? <Link className="notification-shortcut" to="/notifications" aria-label={translatePage(label)} title={translatePage(label)}
     aria-current={current} ref={node => {
       if (!node || !restoreInboxFocus.current) return;
       restoreInboxFocus.current = false;

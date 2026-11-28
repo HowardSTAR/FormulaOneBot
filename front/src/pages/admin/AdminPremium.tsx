@@ -1,3 +1,4 @@
+import { useLanguage as usePageLanguage } from '../../helpers/language';
 import { useEffect, useState } from 'react';
 import { apiRequest } from '../../helpers/api';
 
@@ -5,6 +6,7 @@ type Mode = 'enabled' | 'disabled' | 'boosty';
 type PremiumStatus = { active: boolean; premium_active: boolean; premium_override: boolean | null };
 
 export function AdminPremium() {
+  const { t: translatePage } = usePageLanguage();
   const [status, setStatus] = useState<PremiumStatus | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -33,16 +35,16 @@ export function AdminPremium() {
   const mode = !status || status.premium_override === null ? 'boosty' : status.premium_override ? 'enabled' : 'disabled';
 
   return <section className="admin-users-card admin-premium" aria-labelledby="own-premium-title" aria-busy={busy}>
-    <h3 id="own-premium-title">Мой премиум</h3>
-    <p>Ручной выбор действует только для вашего аккаунта и сохраняется независимо от проверок Boosty.</p>
-    <p role="status">{!status ? 'Загружаем статус…' : `Премиум ${status.premium_active ? 'включён' : 'отключён'} · ${mode === 'boosty' ? 'по подписке Boosty' : 'вручную'}`}</p>
+    <h3 id="own-premium-title">{translatePage("Мой премиум")}</h3>
+    <p>{translatePage("Ручной выбор действует только для вашего аккаунта и сохраняется независимо от проверок Boosty.")}</p>
+    <p role="status">{!status ? translatePage("Загружаем статус…") : translatePage("Премиум {{0}} · {{1}}", [(status.premium_active ? 'включён' : 'отключён'), (mode === 'boosty' ? 'по подписке Boosty' : 'вручную')])}</p>
     <div className="admin-premium-actions">
-      <button type="button" disabled={busy || !status || mode === 'enabled'} onClick={() => void change('enabled')}>Включить премиум</button>
-      <button type="button" disabled={busy || !status || mode === 'disabled'} onClick={() => void change('disabled')}>Отключить премиум</button>
-      <button type="button" disabled={busy || !status || mode === 'boosty'} onClick={() => void change('boosty')}>По подписке Boosty</button>
+      <button type="button" disabled={busy || !status || mode === 'enabled'} onClick={() => void change('enabled')}>{translatePage("Включить премиум")}</button>
+      <button type="button" disabled={busy || !status || mode === 'disabled'} onClick={() => void change('disabled')}>{translatePage("Отключить премиум")}</button>
+      <button type="button" disabled={busy || !status || mode === 'boosty'} onClick={() => void change('boosty')}>{translatePage("По подписке Boosty")}</button>
     </div>
-    {busy && <p role="status">Сохраняем…</p>}
-    {message && <p role="status">{message}</p>}
-    {error && <p role="alert">{error}</p>}
+    {busy && <p role="status">{translatePage("Сохраняем…")}</p>}
+    {message && <p role="status">{translatePage(message)}</p>}
+    {error && <p role="alert">{translatePage(error)}</p>}
   </section>;
 }

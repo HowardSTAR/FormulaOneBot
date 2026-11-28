@@ -1,3 +1,4 @@
+import { useLanguage as usePageLanguage } from '../../helpers/language';
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { GlossaryText } from "../../components/GlossaryText";
@@ -36,7 +37,7 @@ const CATEGORY_LABELS: Record<GlossaryCategory, string> = {
 
 const RU_ALPHABET = "АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЭЮЯ".split("");
 const EN_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("");
-const collator = new Intl.Collator("ru", { sensitivity: "base" });
+
 
 function normalizeSearch(value: string): string {
   return value
@@ -75,6 +76,7 @@ function BulbIcon() {
 }
 
 export default function WikiPage() {
+  const { t: translatePage, language, locale } = usePageLanguage();
   const [searchParams] = useSearchParams();
   const requestedTerm = searchParams.get("term");
   useEffect(() => {
@@ -104,6 +106,7 @@ export default function WikiPage() {
   const normalizedQuery = normalizeSearch(query);
 
   const filteredItems = useMemo(() => {
+    const collator = new Intl.Collator(locale, { sensitivity: "base" });
     const currentFilter = FILTERS.find((item) => item.id === category);
     return [...GLOSSARY_ITEMS]
       .filter((item) => {
@@ -112,12 +115,12 @@ export default function WikiPage() {
         if (!matchesCategory) return false;
         if (!normalizedQuery) return true;
         const haystack = normalizeSearch(
-          `${item.termRu} ${item.termEn} ${item.definition} ${item.example ?? ""}`,
+          `${item.termRu} ${item.termEn} ${translatePage(item.definition)} ${translatePage(item.example ?? "")}`,
         );
         return haystack.includes(normalizedQuery);
       })
-      .sort((left, right) => collator.compare(left.termRu, right.termRu));
-  }, [category, normalizedQuery]);
+      .sort((left, right) => collator.compare(language === "en" ? left.termEn : left.termRu, language === "en" ? right.termEn : right.termRu));
+  }, [category, normalizedQuery, language, locale, translatePage]);
 
   const resetFilters = () => {
     setQuery("");
@@ -139,7 +142,7 @@ export default function WikiPage() {
     kind: AlphabetKind,
   ) => (
     <div className="wiki-alphabet-row">
-      <span>{title}</span>
+      <span>{translatePage(title)}</span>
       <div>
         {letters.map((letter) => {
           const available = filteredItems.some((item) => matchesLetter(item, letter, kind));
@@ -149,7 +152,7 @@ export default function WikiPage() {
               type="button"
               disabled={!available}
               onClick={() => scrollToLetter(letter, kind)}
-              aria-label={`Перейти к терминам на ${letter}`}
+              aria-label={translatePage("Перейти к терминам на {{0}}", [(letter)])}
             >
               {letter}
             </button>
@@ -164,32 +167,32 @@ export default function WikiPage() {
       <BackButton fallback="/" />
 
       <header className="wiki-hero">
-        <h1>Wiki для новичков</h1>
-        <p><GlossaryText>Термины Формулы-1 без сложных формулировок — от андерката до активной аэродинамики.</GlossaryText></p>
+        <h1>{translatePage("Wiki для новичков")}</h1>
+        <p><GlossaryText>{translatePage("Термины Формулы-1 без сложных формулировок — от андерката до активной аэродинамики.")}</GlossaryText></p>
       </header>
 
-      <section className="wiki-controls" aria-label="Поиск и фильтры">
+      <section className="wiki-controls" aria-label={translatePage("Поиск и фильтры")}>
         <div className="wiki-search">
-          <label htmlFor="wiki-search">Поиск по глоссарию</label>
+          <label htmlFor="wiki-search">{translatePage("Поиск по глоссарию")}</label>
           <div className="wiki-search-field">
             <SearchIcon />
             <input id="wiki-search" ref={searchRef}
               type="search"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              placeholder="Например, андеркат…"
+              placeholder={translatePage("Например, андеркат…")}
               autoComplete="off"
             />
             {query && (
               <button type="button" onClick={() => {
                 setQuery("");
                 searchRef.current?.focus();
-              }} aria-label="Очистить поиск">×</button>
+              }} aria-label={translatePage("Очистить поиск")}>×</button>
             )}
           </div>
         </div>
 
-        <div className="wiki-filters" role="group" aria-label="Категории терминов">
+        <div className="wiki-filters" role="group" aria-label={translatePage("Категории терминов")}>
           {FILTERS.map((filter) => (
             <button
               key={filter.id}
@@ -198,39 +201,39 @@ export default function WikiPage() {
               aria-pressed={category === filter.id}
               onClick={() => setCategory(filter.id)}
             >
-              {filter.label}
+              {translatePage(filter.label)}
             </button>
           ))}
         </div>
 
-        <details className="wiki-alphabet" aria-label="Алфавитный указатель"><summary>Алфавитный указатель</summary>
+        <details className="wiki-alphabet" aria-label={translatePage("Алфавитный указатель")}><summary>{translatePage("Алфавитный указатель")}</summary>
           {renderAlphabet("А—Я", RU_ALPHABET, "ru")}
           {renderAlphabet("A—Z", EN_ALPHABET, "en")}
         </details>
       </section>
 
       <div className="wiki-results-head" aria-live="polite">
-        <p>Термины <strong>{filteredItems.length}</strong></p>
+        <p>{translatePage("Термины ")}<strong>{filteredItems.length}</strong></p>
         {filteredItems.length > 0 && (query || category !== "all") && (
-          <button type="button" onClick={resetFilters}>Сбросить фильтры</button>
+          <button type="button" onClick={resetFilters}>{translatePage("Сбросить фильтры")}</button>
         )}
       </div>
 
       {filteredItems.length > 0 ? (
-        <section className="wiki-grid" aria-label="Термины Формулы-1">
+        <section className="wiki-grid" aria-label={translatePage("Термины Формулы-1")}>
           {filteredItems.map(item => (
             <article id={`glossary-${item.id}`} className="wiki-card" key={item.id}>
-              <span className="wiki-category">{CATEGORY_LABELS[item.category]}</span>
+              <span className="wiki-category">{translatePage(CATEGORY_LABELS[item.category])}</span>
               <h2><button type="button" aria-haspopup="dialog" onClick={event => {
                 triggerRef.current = event.currentTarget;
                 setSelected(item);
-              }}>{item.termRu}</button></h2>
-              <span className="wiki-term-en">{item.termEn}</span>
-              <p>{item.definition}</p>
+              }}>{language === "en" ? item.termEn : item.termRu}</button></h2>
+              {language === "ru" && <span className="wiki-term-en">{item.termEn}</span>}
+              <p>{translatePage(item.definition)}</p>
               {item.example && (
                 <div className="wiki-example">
                   <span><BulbIcon /></span>
-                  <div><strong>Простой пример</strong><p>{item.example}</p></div>
+                  <div><strong>{translatePage("Простой пример")}</strong><p>{translatePage(item.example)}</p></div>
                 </div>
               )}
             </article>
@@ -238,9 +241,9 @@ export default function WikiPage() {
         </section>
       ) : (
         <section className="wiki-empty">
-          <h2>Термины не найдены</h2>
-          <p>Проверьте написание или верните все категории.</p>
-          <button type="button" onClick={resetFilters}>Сбросить фильтры</button>
+          <h2>{translatePage("Термины не найдены")}</h2>
+          <p>{translatePage("Проверьте написание или верните все категории.")}</p>
+          <button type="button" onClick={resetFilters}>{translatePage("Сбросить фильтры")}</button>
         </section>
       )}
       {selected && (
@@ -256,15 +259,15 @@ export default function WikiPage() {
         >
           <article className="wiki-card wiki-detail-card">
             <button type="button" className="wiki-detail-close" autoFocus
-              aria-label="Закрыть карточку" onClick={() => setSelected(null)}>×</button>
-            <span className="wiki-category">{CATEGORY_LABELS[selected.category]}</span>
-            <h2 id="wiki-detail-title">{selected.termRu}</h2>
-            <span className="wiki-term-en">{selected.termEn}</span>
-            <p>{selected.definition}</p>
+              aria-label={translatePage("Закрыть карточку")} onClick={() => setSelected(null)}>×</button>
+            <span className="wiki-category">{translatePage(CATEGORY_LABELS[selected.category])}</span>
+            <h2 id="wiki-detail-title">{language === "en" ? selected.termEn : selected.termRu}</h2>
+            {language === "ru" && <span className="wiki-term-en">{selected.termEn}</span>}
+            <p>{translatePage(selected.definition)}</p>
             {selected.example && (
               <div className="wiki-example">
                 <span><BulbIcon /></span>
-                <div><strong>Простой пример</strong><p>{selected.example}</p></div>
+                <div><strong>{translatePage("Простой пример")}</strong><p>{translatePage(selected.example)}</p></div>
               </div>
             )}
           </article>

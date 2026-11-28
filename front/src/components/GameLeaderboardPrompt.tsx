@@ -1,3 +1,4 @@
+import { useLanguage as usePageLanguage } from '../helpers/language';
 import { useEffect, useId, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { ThemeToggle } from './ThemeToggle';
@@ -15,6 +16,7 @@ type Props = {
 };
 
 export function GameLeaderboardPrompt(props: Props) {
+  const { t: translatePage } = usePageLanguage();
   const dialog = useRef<HTMLDialogElement>(null);
   const id = useId();
   useEffect(() => {
@@ -39,23 +41,23 @@ export function GameLeaderboardPrompt(props: Props) {
     event.preventDefault();
     if (!props.saving) props.onDismiss();
   }}>
-    <div className="game-ranking-tools"><ThemeToggle /><button className="game-ranking-close" type="button" aria-label="Закрыть и перейти к игре" disabled={props.saving} onClick={props.onDismiss}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg></button></div>
-    <h2 id={`${id}-title`}>Таблица лидеров</h2>
-    <p id={`${id}-description`}>Участвовать в рейтинге? Имя и выбор общие для всех трёх игр.</p>
+    <div className="game-ranking-tools"><ThemeToggle /><button className="game-ranking-close" type="button" aria-label={translatePage("Закрыть и перейти к игре")} disabled={props.saving} onClick={props.onDismiss}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg></button></div>
+    <h2 id={`${id}-title`}>{translatePage("Таблица лидеров")}</h2>
+    <p id={`${id}-description`}>{translatePage("Участвовать в рейтинге? Имя и выбор общие для всех трёх игр.")}</p>
     <form onSubmit={event => { event.preventDefault(); props.onContinue(); }} aria-busy={props.saving}>
       <fieldset disabled={props.saving}>
-        <legend>Участие в рейтинге</legend>
+        <legend>{translatePage("Участие в рейтинге")}</legend>
         <div className="game-ranking-choices">
           {[{ value: true, label: 'Участвовать' }, { value: false, label: 'Без рейтинга' }].map(choice => <label key={choice.label}>
             <input type="radio" name="participate" checked={props.participate === choice.value} onChange={() => props.onParticipateChange(choice.value)} />
-            <span>{choice.label}</span>
+            <span>{translatePage(choice.label)}</span>
           </label>)}
         </div>
       </fieldset>
-      <label className="game-ranking-name" htmlFor={`${id}-name`}>Имя в таблице</label>
-      <input id={`${id}-name`} name="display_name" autoComplete="nickname" placeholder="Например, Alex…" maxLength={32} value={props.name} onChange={event => props.onNameChange(event.target.value)} disabled={props.saving} aria-describedby={props.error ? `${id}-error` : undefined} />
+      <label className="game-ranking-name" htmlFor={`${id}-name`}>{translatePage("Имя в таблице")}</label>
+      <input id={`${id}-name`} name="display_name" autoComplete="nickname" placeholder={translatePage("Например, Alex…")} maxLength={32} value={props.name} onChange={event => props.onNameChange(event.target.value)} disabled={props.saving} aria-describedby={props.error ? `${id}-error` : undefined} />
       {props.error && <p id={`${id}-error`} className="game-ranking-error" role="alert">{props.error}</p>}
-      <button className="game-ranking-submit" type="submit" disabled={props.saving}>{props.saving ? 'Сохраняем…' : 'Продолжить'}</button>
+      <button className="game-ranking-submit" type="submit" disabled={props.saving}>{props.saving ? translatePage("Сохраняем…") : translatePage("Продолжить")}</button>
     </form>
   </dialog>, document.body);
 }

@@ -1,3 +1,4 @@
+import { useLanguage as usePageLanguage } from '../helpers/language';
 import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
@@ -6,6 +7,7 @@ import { splitGlossaryText } from "../helpers/glossaryMatcher";
 import "./GlossaryText.css";
 
 function Term({ text, item }: { text: string; item: GlossaryItem }) {
+  const { t: translatePage, language } = usePageLanguage();
   const [position, setPosition] = useState<{ left: number; top: number } | null>(null);
   const trigger = useRef<HTMLAnchorElement>(null);
   const panel = useRef<HTMLDivElement>(null);
@@ -64,22 +66,23 @@ function Term({ text, item }: { text: string; item: GlossaryItem }) {
       onClick={event => {
         if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
         event.preventDefault(); open();
-      }}>{text}</a>
-    {position && createPortal(<div ref={panel} id={id} role="dialog" aria-label={item.termRu}
+      }}>{translatePage(text)}</a>
+    {position && createPortal(<div ref={panel} id={id} role="dialog" aria-label={language === "en" ? item.termEn : item.termRu}
       className="glossary-hint" style={position}
       onPointerEnter={cancel} onPointerLeave={leave} onFocus={cancel}
       onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) leave(); }}>
-      <button type="button" className="glossary-hint-close" aria-label="Закрыть подсказку"
+      <button type="button" className="glossary-hint-close" aria-label={translatePage("Закрыть подсказку")}
         onClick={() => { trigger.current?.focus({ preventScroll: true }); close(); }}>×</button>
-      <strong>{item.termRu}</strong><small>{item.termEn}</small>
-      <p>{item.definition}</p>
-      <Link className="ui-action-link" to={href} onClick={close}>Подробнее в Wiki →</Link>
+      <strong>{language === "en" ? item.termEn : item.termRu}</strong><small>{language === "en" ? translatePage(item.category) : item.termEn}</small>
+      <p>{translatePage(item.definition)}</p>
+      <Link className="ui-action-link" to={href} onClick={close}>{translatePage("Подробнее в Wiki →")}</Link>
     </div>, document.body)}
   </>;
 }
 
 /** Use in informational text, never inside links, buttons or form labels. */
 export function GlossaryText({ children }: { children: string }) {
-  return <>{splitGlossaryText(children).map((part, index) => part.item
-    ? <Term key={index} text={part.text} item={part.item} /> : part.text)}</>;
+  const { t: translatePage } = usePageLanguage();
+  return <>{splitGlossaryText(translatePage(children)).map((part, index) => part.item
+    ? <Term key={index} text={translatePage(part.text)} item={part.item} /> : part.text)}</>;
 }

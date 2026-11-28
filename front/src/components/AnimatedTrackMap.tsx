@@ -1,3 +1,4 @@
+import { useLanguage as usePageLanguage } from '../helpers/language';
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { resolveCircuitAsset } from "../assets/circuitAsset";
 import './animated-track-map.css';
@@ -25,6 +26,7 @@ export function AnimatedTrackMap({
   fitRoute = false,
   animate = true,
 }: AnimatedTrackMapProps) {
+  const { t: translatePage } = usePageLanguage();
   const assetName = resolveCircuitAsset(eventName, location, season);
   const [trackState, setTrackState] = useState<{
     eventName: string;
@@ -183,8 +185,8 @@ export function AnimatedTrackMap({
 
   return (
     <div className={`${className} animated-track-map`} aria-hidden="true">
-      {!trackSvg && !trackError && <span className={loadingClassName}>Загрузка схемы трассы…</span>}
-      {trackError && <span className={loadingClassName}>Схема трассы недоступна</span>}
+      {!trackSvg && !trackError && <span className={loadingClassName}>{translatePage("Загрузка схемы трассы…")}</span>}
+      {trackError && <span className={loadingClassName}>{translatePage("Схема трассы недоступна")}</span>}
       <div ref={trackContainerRef} className={`${svgClassName} animated-track-svg`} />
     </div>
   );

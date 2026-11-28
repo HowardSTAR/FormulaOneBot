@@ -28,9 +28,9 @@ test('downloaded sessions cover their full calendar window in UTC', () => {
   assert.equal(calendarText('Гонка', 'bad', ''), null);
 });
 globalThis.React = React;
-const {CustomSelect, SelectField} = await moduleFrom('../src/components/CustomSelect.tsx', source => source.replace(/^import .*;$/gm, '') + '\nconst {Children, isValidElement, useId, useLayoutEffect, useRef, useState} = globalThis.React; const hapticSelection = () => {};');
+const {CustomSelect, SelectField} = await moduleFrom('../src/components/CustomSelect.tsx', source => source.replace(/^import .*;$/gm, '') + '\nconst {Children, isValidElement, useId, useLayoutEffect, useRef, useState} = globalThis.React; const hapticSelection = () => {}; const usePageLanguage = () => ({ t: value => value });');
 globalThis.SelectField = SelectField;
-const {YearSelect} = await moduleFrom('../src/components/YearSelect.tsx', source => source.replace(/^import .*;$/gm, 'const SelectField = globalThis.SelectField;'));
+const {YearSelect} = await moduleFrom('../src/components/YearSelect.tsx', source => source.replace(/^import .*;$/gm, '') + '\nconst SelectField = globalThis.SelectField; const usePageLanguage = () => ({ t: value => value });');
 
 test('missing numeric fields never become zero, NaN or undefined; real zero survives', () => {
   for (const value of [null, undefined, '', ' ', false, 'NaN', Infinity]) assert.equal(presentation.optionalNumber(value), null);
@@ -193,7 +193,7 @@ test('calendar results entry preserves the selected stage and season', () => {
 test('calendar has one overview, native disclosures and guarded retryable requests', () => {
   const source=readFileSync(new URL('../src/pages/season/SeasonPage.tsx',import.meta.url),'utf8');
   assert.equal((source.match(/<h1\b/g)||[]).length,1);
-  assert.match(source,/ariaLabel="Сезон календаря"/);
+  assert.match(source,/ariaLabel=\{translatePage\("Сезон календаря"\)\}/);
   assert.equal((source.match(/id="calendar-overview"/g)||[]).length,1);
   assert.match(source,/<details className="calendar-disclosure calendar-podium" onToggle=/);
   assert.match(source,/if \(event.currentTarget.open\) void loadPodium/);

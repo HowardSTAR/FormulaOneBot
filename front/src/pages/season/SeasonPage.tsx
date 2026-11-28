@@ -1,3 +1,4 @@
+import { useLanguage as usePageLanguage } from '../../helpers/language';
 import { localDateTime, optionalNumber, timezoneName } from '../../helpers/presentation';
 import { useState, useEffect, useCallback, useMemo, useRef, useLayoutEffect } from "react";
 import { Link, useSearchParams } from "react-router-dom";
@@ -42,6 +43,7 @@ type PodiumState = {
 const RACE_RESULTS_MIN_AGE_MS = 2 * 60 * 60 * 1000;
 
 function SeasonPage() {
+  const { t: translatePage, locale: interfaceLocale } = usePageLanguage();
   const [searchParams, setSearchParams] = useSearchParams();
   const {year, round: selectedRound, filter} = readCalendarQuery(searchParams, currentRealYear);
   const calendarRequest = useRef(0);
@@ -259,20 +261,20 @@ function SeasonPage() {
 
   return (
     <div className="season-page">
-      <BackButton>← <span>Главное меню</span></BackButton>
+      <BackButton>← <span>{translatePage("Главное меню")}</span></BackButton>
       <header className="calendar-heading">
         <div>
-          <h1>Календарь</h1>
-          <p>Гоночные уик-энды Формулы-1 · {year}</p>
+          <h1>{translatePage("Календарь")}</h1>
+          <p>{translatePage("Гоночные уик-энды Формулы-1 · ")}{year}</p>
         </div>
         <div className="calendar-year">
           <YearSelect value={year} onChange={handleYearChange} minYear={1950}
-            maxYear={currentRealYear} ariaLabel="Сезон календаря" showCurrentYearBtn={year !== currentRealYear} />
+            maxYear={currentRealYear} ariaLabel={translatePage("Сезон календаря")} showCurrentYearBtn={year !== currentRealYear} />
         </div>
       </header>
 
       <div className="calendar-controls">
-        <GlassSwitch className="calendar-filters" label="Фильтр календаря" selected={filter} replace
+        <GlassSwitch className="calendar-filters" label={translatePage("Фильтр календаря")} selected={filter} replace
           items={([
             ['upcoming', 'Предстоящие', 'clock', upcomingRacesCount],
             ['past', 'Прошедшие', 'history', completedRacesCount],
@@ -281,22 +283,22 @@ function SeasonPage() {
             id: value, icon, label: !isLoading && !error ? `${label}: ${count}` : label,
             to: `/season?${filterParams(value)}`,
           }))} />
-        {!isLoading && !error && activeRaces.length > 0 && <p className="calendar-season-total">{completedRacesCount} из {activeRaces.length} этапов завершено</p>}
+        {!isLoading && !error && activeRaces.length > 0 && <p className="calendar-season-total">{completedRacesCount}{translatePage(" из ")}{activeRaces.length}{translatePage(" этапов завершено")}</p>}
       </div>
 
-      {isLoading && <section className="calendar-loading" role="status" aria-label={`Загрузка календаря ${year}`}>
-        <p>Загружаем календарь {year}…</p>
+      {isLoading && <section className="calendar-loading" role="status" aria-label={translatePage("Загрузка календаря {{0}}", [(year)])}>
+        <p>{translatePage("Загружаем календарь ")}{year}…</p>
         <div aria-hidden="true"><span /><span /><span /></div>
       </section>}
       {error && !isLoading && <PageFeedback message={error} retry={() => void loadCalendar(year)} />}
       {!isLoading && !error && emptyMessage && <section className="calendar-empty" role="status">
-        <h2>Расписание пока недоступно</h2><p>{emptyMessage} для сезона {year}.</p>
-        <button type="button" className="calendar-secondary" onClick={() => void loadCalendar(year)}>Повторить загрузку</button>
+        <h2>{translatePage("Расписание пока недоступно")}</h2><p>{translatePage(emptyMessage)}{translatePage(" для сезона ")}{year}.</p>
+        <button type="button" className="calendar-secondary" onClick={() => void loadCalendar(year)}>{translatePage("Повторить загрузку")}</button>
       </section>}
       {!isLoading && !error && activeRaces.length > 0 && !visibleRaces.length && <section className="calendar-empty" role="status">
-        <h2>{filter === 'past' ? 'Все гонки ещё впереди' : 'Сезон завершён'}</h2>
-        <p>В сезоне {year} {filter === 'past' ? 'пока нет прошедших этапов' : 'не осталось предстоящих этапов'}.</p>
-        <button type="button" className="calendar-secondary" onClick={() => setFilter('all')}>Показать весь сезон</button>
+        <h2>{filter === 'past' ? translatePage("Все гонки ещё впереди") : translatePage("Сезон завершён")}</h2>
+        <p>{translatePage("В сезоне ")}{year} {filter === 'past' ? translatePage("пока нет прошедших этапов") : translatePage("не осталось предстоящих этапов")}.</p>
+        <button type="button" className="calendar-secondary" onClick={() => setFilter('all')}>{translatePage("Показать весь сезон")}</button>
       </section>}
 
       {!isLoading && !error && !emptyMessage && selectedRace && <div className="calendar-layout">
@@ -308,7 +310,7 @@ function SeasonPage() {
                 <div className="calendar-race-copy">
                   <h2 id="calendar-selected-name" ref={selectedHeading} tabIndex={-1}>{selectedRace.event_name}</h2>
                   <p className="calendar-venue">{[selectedRace.location, selectedRace.country].filter(Boolean).filter((part, index, parts) => parts.indexOf(part) === index).join(', ')}</p>
-                  <p className="calendar-round-status">Этап {selectedRace.round}<span className={`calendar-status calendar-status--${selectedStatus}`}>{calendarStatusLabel[selectedStatus ?? 'unknown']}</span></p>
+                  <p className="calendar-round-status">{translatePage("Этап ")}{selectedRace.round}<span className={`calendar-status calendar-status--${selectedStatus}`}>{calendarStatusLabel[selectedStatus ?? 'unknown']}</span></p>
                 </div>
                 <div className="calendar-track" aria-hidden="true">
                   <AnimatedTrackMap eventName={selectedRace.event_name} location={selectedRace.location} season={year}
@@ -316,45 +318,45 @@ function SeasonPage() {
                 </div>
               </div>
               <div className="calendar-race-start">
-                <div><span>Гонка</span><strong>{selectedDateLabel}<span>{parseRaceTime(selectedRace.race_start_utc) !== null ? new Intl.DateTimeFormat('ru-RU', { timeZone: userTz, hour: '2-digit', minute: '2-digit' }).format(new Date(selectedRace.race_start_utc!)) : 'Время уточняется'}</span></strong><small>{timezoneName(userTz)}</small></div>
-                <Link className="calendar-primary" to={calendarWeekendLink(selectedRace, year)}>Открыть уик-энд<CalendarChevron /></Link>
+                <div><span>{translatePage("Гонка")}</span><strong>{selectedDateLabel}<span>{parseRaceTime(selectedRace.race_start_utc) !== null ? new Intl.DateTimeFormat(interfaceLocale, { timeZone: userTz, hour: '2-digit', minute: '2-digit' }).format(new Date(selectedRace.race_start_utc!)) : translatePage("Время уточняется")}</span></strong><small>{timezoneName(userTz)}</small></div>
+                <Link className="calendar-primary" to={calendarWeekendLink(selectedRace, year)}>{translatePage("Открыть уик-энд")}<CalendarChevron /></Link>
               </div>
             </div>
-            {selectedRace.is_cancelled ? <p className="calendar-cancelled-note">Этап отменён. Указанные даты сохранены для справки.</p> : <details className="calendar-disclosure">
-              <summary><span>Расписание сессий<small>{timezoneName(userTz)}</small></span><CalendarChevron /></summary>
+            {selectedRace.is_cancelled ? <p className="calendar-cancelled-note">{translatePage("Этап отменён. Указанные даты сохранены для справки.")}</p> : <details className="calendar-disclosure">
+              <summary><span>{translatePage("Расписание сессий")}<small>{timezoneName(userTz)}</small></span><CalendarChevron /></summary>
               <dl className="calendar-sessions">
                 {selectedSessions.map(session => <div key={session.key} className={session.key === 'race' ? 'calendar-session-race' : ''}>
                   <dt><GlossaryText>{session.label}</GlossaryText></dt>
-                  <dd>{parseRaceTime(session.iso) === null ? 'Время уточняется' : <time dateTime={session.iso!}>{formatSessionTime(session.iso)}</time>}</dd>
+                  <dd>{parseRaceTime(session.iso) === null ? translatePage("Время уточняется") : <time dateTime={session.iso!}>{formatSessionTime(session.iso)}</time>}</dd>
                 </div>)}
               </dl>
             </details>}
             {selectedResultsHref && <div className="calendar-results">
-              <Link className="calendar-secondary" to={selectedResultsHref}>Результаты<CalendarChevron /></Link>
+              <Link className="calendar-secondary" to={selectedResultsHref}>{translatePage("Результаты")}<CalendarChevron /></Link>
             </div>}
             {isCompletedStatus(selectedStatus) && <details className="calendar-disclosure calendar-podium" onToggle={event => {
               if (event.currentTarget.open) void loadPodium(selectedRace.round);
             }}>
-              <summary><span>Подиум гонки</span><CalendarChevron /></summary>
-              {selectedPodium?.loading && <p role="status">Загружаем подиум…</p>}
-              {!selectedPodium?.loading && selectedPodium?.error && <div className="calendar-podium-error" role="status"><p>{selectedPodium.error}</p><button type="button" className="calendar-secondary" onClick={() => void loadPodium(selectedRace.round)}>Повторить</button></div>}
+              <summary><span>{translatePage("Подиум гонки")}</span><CalendarChevron /></summary>
+              {selectedPodium?.loading && <p role="status">{translatePage("Загружаем подиум…")}</p>}
+              {!selectedPodium?.loading && selectedPodium?.error && <div className="calendar-podium-error" role="status"><p>{selectedPodium.error}</p><button type="button" className="calendar-secondary" onClick={() => void loadPodium(selectedRace.round)}>{translatePage("Повторить")}</button></div>}
               {!selectedPodium?.loading && Boolean(selectedPodium?.results.length) && <ol className="calendar-podium-list">
                 {selectedPodium!.results.map(result => <li key={result.position}>
-                  <span className="calendar-podium-place">{result.position}</span><span><strong>{result.name}</strong><small>{result.team || 'Команда не указана'}</small></span><span>{optionalNumber(result.points) ?? '—'} оч.</span>
+                  <span className="calendar-podium-place">{result.position}</span><span><strong>{result.name}</strong><small>{result.team || translatePage("Команда не указана")}</small></span><span>{optionalNumber(result.points) ?? '—'}{translatePage(" оч.")}</span>
                 </li>)}
               </ol>}
             </details>}
           </article>
           {selectedInsights && <details className="calendar-disclosure calendar-circuit-facts" key={`facts-${year}-${selectedRace.round}`}>
-            <summary><span>О трассе<small>{selectedRace.location}</small></span><CalendarChevron /></summary>
-            <dl className="calendar-circuit-stats">{selectedInsights.stats.map(item => <div key={item.label}><dt>{item.label}</dt><dd>{item.value}</dd></div>)}</dl>
-            <div className="calendar-facts">{selectedInsights.facts.map(fact => <div key={fact.title}><h3>{fact.title}</h3><p>{fact.text}</p></div>)}</div>
+            <summary><span>{translatePage("О трассе")}<small>{selectedRace.location}</small></span><CalendarChevron /></summary>
+            <dl className="calendar-circuit-stats">{selectedInsights.stats.map(item => <div key={item.label}><dt>{translatePage(item.label)}</dt><dd>{translatePage(item.value)}</dd></div>)}</dl>
+            <div className="calendar-facts">{selectedInsights.facts.map(fact => <div key={fact.title}><h3>{translatePage(fact.title)}</h3><p>{translatePage(fact.text)}</p></div>)}</div>
           </details>}
         </section>
 
         <section className="calendar-race-list" aria-labelledby="calendar-list-title">
-          <div className="calendar-list-heading"><h2 id="calendar-list-title">{filterLabel}</h2><span>{visibleRaces.length}</span></div>
-          <p className="calendar-list-help">Выберите этап, чтобы посмотреть расписание.</p>
+          <div className="calendar-list-heading"><h2 id="calendar-list-title">{translatePage(filterLabel)}</h2><span>{visibleRaces.length}</span></div>
+          <p className="calendar-list-help">{translatePage("Выберите этап, чтобы посмотреть расписание.")}</p>
           <ol className="calendar-stages">
             {visibleRaces.map(race => {
               const status = calendarState.statusByRound.get(race.round) || 'future';
@@ -362,10 +364,10 @@ function SeasonPage() {
               const selected = selectedRace.round === race.round;
               return <li key={race.round}>
                 <button type="button" className={`calendar-stage race-flag-scene${selected ? ' is-selected' : ''}`}
-                  aria-label={`Выбрать этап ${race.round}: ${race.event_name}`} aria-pressed={selected} aria-controls="calendar-overview" onClick={() => selectRace(race)}>
+                  aria-label={translatePage("Выбрать этап {{0}}: {{1}}", [(race.round), (race.event_name)])} aria-pressed={selected} aria-controls="calendar-overview" onClick={() => selectRace(race)}>
                   <RaceFlagBackdrop country={race.country} eventName={race.event_name} />
                   <span className="calendar-stage-date"><strong>{date.day}</strong><span>{date.month}</span></span>
-                  <span className="calendar-stage-info"><span className="calendar-stage-meta">Этап {race.round}{race.sprint_start_utc && <span>Спринт</span>}</span><strong>{race.event_name.replace(/Grand Prix/gi, 'GP')}</strong><span className="calendar-stage-location">{race.location}</span><span className={`calendar-status calendar-status--${status}`}>{calendarStatusLabel[status]}</span></span>
+                  <span className="calendar-stage-info"><span className="calendar-stage-meta">{translatePage("Этап ")}{race.round}{race.sprint_start_utc && <span>{translatePage("Спринт")}</span>}</span><strong>{race.event_name.replace(/Grand Prix/gi, 'GP')}</strong><span className="calendar-stage-location">{race.location}</span><span className={`calendar-status calendar-status--${status}`}>{calendarStatusLabel[status]}</span></span>
                   <CalendarChevron />
                 </button>
               </li>;

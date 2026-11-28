@@ -1,3 +1,4 @@
+import { useLanguage as usePageLanguage } from '../helpers/language';
 import { useEffect, useRef, useState } from "react";
 import { INSTALL_HINT_KEY, mobilePlatform, shouldShowInstallHint } from "../helpers/installHint";
 import "./InstallHint.css";
@@ -12,6 +13,7 @@ function readState(): HintState {
 function saveState(state: HintState) { try { localStorage.setItem(INSTALL_HINT_KEY, JSON.stringify(state)); } catch { /* Private browsing. */ } }
 
 export function InstallHint({ onDismiss }: { onDismiss: () => void }) {
+  const { t: translatePage } = usePageLanguage();
   const hint = useRef<HTMLElement>(null);
   const [platform, setPlatform] = useState<"ios" | "android" | null>(null);
   const [installEvent, setInstallEvent] = useState<InstallEvent | null>(null);
@@ -65,16 +67,16 @@ export function InstallHint({ onDismiss }: { onDismiss: () => void }) {
     } catch { setExpanded(true); }
     finally { setInstallEvent(null); setBusy(false); }
   };
-  return <aside ref={hint} className="install-hint" aria-label="Установка TurboTears">
-    <button className="install-hint-close" aria-label="Напомнить через месяц" onClick={() => dismiss(false)}>×</button>
-    <strong>TurboTears на главном экране</strong>
-    <p>Открывайте сайт одним нажатием — прямо с иконки на телефоне.</p>
+  return <aside ref={hint} className="install-hint" aria-label={translatePage("Установка TurboTears")}>
+    <button className="install-hint-close" aria-label={translatePage("Напомнить через месяц")} onClick={() => dismiss(false)}>×</button>
+    <strong>{translatePage("TurboTears на главном экране")}</strong>
+    <p>{translatePage("Открывайте сайт одним нажатием — прямо с иконки на телефоне.")}</p>
     {expanded && <p className="install-hint-steps">{platform === "ios"
-      ? "Откройте сайт в Safari. В меню «Поделиться» выберите «На экран Домой», затем «Добавить». Если пункт скрыт, нажмите «Ещё»."
-      : "Откройте сайт в Chrome. В меню ⋮ выберите «Добавить на главный экран» или «Установить приложение» и подтвердите."}</p>}
+      ? translatePage("Откройте сайт в Safari. В меню «Поделиться» выберите «На экран Домой», затем «Добавить». Если пункт скрыт, нажмите «Ещё».")
+      : translatePage("Откройте сайт в Chrome. В меню ⋮ выберите «Добавить на главный экран» или «Установить приложение» и подтвердите.")}</p>}
     <div className="install-hint-actions">
-      <button disabled={busy} onClick={install}>{busy ? "Открываем…" : installEvent ? "Установить" : "Как добавить"}</button>
-      <button onClick={() => dismiss(true)}>Больше не показывать</button>
+      <button disabled={busy} onClick={install}>{busy ? translatePage("Открываем…") : installEvent ? translatePage("Установить") : translatePage("Как добавить")}</button>
+      <button onClick={() => dismiss(true)}>{translatePage("Больше не показывать")}</button>
     </div>
   </aside>;
 }

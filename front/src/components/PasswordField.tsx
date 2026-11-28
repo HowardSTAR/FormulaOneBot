@@ -1,3 +1,4 @@
+import { useLanguage as usePageLanguage } from '../helpers/language';
 import { useId, useRef, useState, type InputHTMLAttributes } from 'react';
 import PasswordRacer from './password-racer/PasswordRacer';
 import { estimatePasswordStrength } from '../helpers/passwordRacerState';
@@ -6,6 +7,7 @@ import './password-field.css';
 type Props = Omit<InputHTMLAttributes<HTMLInputElement>, 'type'> & { label: string; racer?: boolean };
 
 export function PasswordField({ label, id, disabled, racer = false, onChange, onFocus, ...props }: Props) {
+  const { t: translatePage } = usePageLanguage();
   const generatedId = useId();
   const inputId = id || generatedId;
   const input = useRef<HTMLInputElement>(null);
@@ -15,7 +17,7 @@ export function PasswordField({ label, id, disabled, racer = false, onChange, on
   const strength = props.value === undefined ? inputStrength : estimatePasswordStrength(String(props.value));
   return <div className="password-field">
     {racer && <PasswordRacer active={racerActive} passwordStrengthLevel={strength} isPasswordVisible={visible} />}
-    <label htmlFor={inputId}>{label}</label>
+    <label htmlFor={inputId}>{translatePage(label)}</label>
     <div className="password-input-row">
       <input {...props} ref={input} id={inputId} disabled={disabled} type={visible ? 'text' : 'password'}
         onFocus={event => {
@@ -30,7 +32,7 @@ export function PasswordField({ label, id, disabled, racer = false, onChange, on
       <button type="button" disabled={disabled} aria-controls={inputId} aria-pressed={visible}
         aria-label={`${visible ? 'Скрыть пароль' : 'Показать пароль'}: ${label}`}
         onClick={() => { setVisible(value => !value); input.current?.focus({ preventScroll: true }); }}>
-        {visible ? 'Скрыть' : 'Показать'}
+        {visible ? translatePage("Скрыть") : translatePage("Показать")}
       </button>
     </div>
   </div>;

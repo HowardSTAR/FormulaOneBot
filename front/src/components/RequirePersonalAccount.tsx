@@ -1,3 +1,4 @@
+import { useLanguage as usePageLanguage } from '../helpers/language';
 import { useEffect, useState } from "react";
 import type { ReactElement } from "react";
 import { Navigate, useLocation } from "react-router-dom";
@@ -13,6 +14,7 @@ export function RequirePersonalAccount({
   children,
   requireTelegram = true,
 }: RequirePersonalAccountProps) {
+  const { t: translatePage } = usePageLanguage();
   const telegramMiniApp = hasTelegramAuth();
   const location = useLocation();
   const [attempt, setAttempt] = useState(0);
@@ -30,6 +32,6 @@ export function RequirePersonalAccount({
   }, [requireTelegram, telegramMiniApp, requestKey]);
 
   if (status === "error") return <PageFeedback retry={() => setAttempt(v => v + 1)} />;
-  if (status === "loading") return <p role="status">Проверяем аккаунт…</p>;
+  if (status === "loading") return <p role="status">{translatePage("Проверяем аккаунт…")}</p>;
   return status === "allowed" ? children : <Navigate to={`/account?returnPath=${encodeURIComponent(location.pathname + location.search)}&requireTelegram=${requireTelegram ? '1' : '0'}`} replace />;
 }

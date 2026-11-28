@@ -1,3 +1,4 @@
+import { useLanguage as usePageLanguage } from '../../helpers/language';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { apiRequest } from '../../helpers/api';
 import { notifyAuthChanged } from '../../helpers/auth';
@@ -8,6 +9,7 @@ type VerificationStatus = { retry_after: number };
 export default function EmailVerification({ email, emailSent = true, registered = false }: {
   email: string; emailSent?: boolean; registered?: boolean;
 }) {
+  const { t: translatePage } = usePageLanguage();
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -64,18 +66,17 @@ export default function EmailVerification({ email, emailSent = true, registered 
   };
   return <section className="profile-panel profile-email-verification" aria-labelledby="profile-email-title">
 
-    <h2 id="profile-email-title">{registered ? 'Профиль готов — подтвердите email' : 'Подтвердите email'}</h2>
-    <p>Введите шестизначный код из письма на <strong>{email}</strong>. Код действует 10 минут. Можно сделать это сейчас или вернуться позже.</p>
+    <h2 id="profile-email-title">{registered ? translatePage("Профиль готов — подтвердите email") : translatePage("Подтвердите email")}</h2>
+    <p>{translatePage("Введите шестизначный код из письма на ")}<strong>{email}</strong>{translatePage(". Код действует 10 минут. Можно сделать это сейчас или вернуться позже.")}</p>
     <form onSubmit={verify}>
-      <label>Код из письма<input autoComplete="one-time-code" inputMode="numeric" pattern="[0-9]{6}" maxLength={6}
+      <label>{translatePage("Код из письма")}<input autoComplete="one-time-code" inputMode="numeric" pattern="[0-9]{6}" maxLength={6}
         required disabled={busy} value={code} onChange={e => setCode(e.target.value.replace(/\D/g, ''))} placeholder="000000" /></label>
-      <button type="submit" disabled={busy || code.length !== 6}>{busy ? 'Подождите…' : 'Подтвердить email'}</button>
-      <button type="button" className="profile-email-resend" disabled={busy || coolingDown || !statusLoaded} aria-describedby="profile-email-resend-hint" onClick={() => void resend()}>
-        Прислать письмо заново{coolingDown && ` · ${Math.floor(remaining / 60).toString().padStart(2, '0')}:${(remaining % 60).toString().padStart(2, '0')}`}
+      <button type="submit" disabled={busy || code.length !== 6}>{busy ? translatePage("Подождите…") : translatePage("Подтвердить email")}</button>
+      <button type="button" className="profile-email-resend" disabled={busy || coolingDown || !statusLoaded} aria-describedby="profile-email-resend-hint" onClick={() => void resend()}>{translatePage("Прислать письмо заново")}{coolingDown && ` · ${Math.floor(remaining / 60).toString().padStart(2, '0')}:${(remaining % 60).toString().padStart(2, '0')}`}
       </button>
     </form>
-    <p id="profile-email-resend-hint" className="profile-email-resend-hint">Повторное письмо можно запросить раз в минуту.</p>
-    {error && <p role="alert" className="profile-email-error">{error}</p>}
-    {message && <p role="status">{message}</p>}
+    <p id="profile-email-resend-hint" className="profile-email-resend-hint">{translatePage("Повторное письмо можно запросить раз в минуту.")}</p>
+    {error && <p role="alert" className="profile-email-error">{translatePage(error)}</p>}
+    {message && <p role="status">{translatePage(message)}</p>}
   </section>;
 }

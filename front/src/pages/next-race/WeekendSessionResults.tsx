@@ -1,3 +1,4 @@
+import { useLanguage as usePageLanguage } from '../../helpers/language';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import type { SessionItem } from '../../context/HeroDataContext';
@@ -15,6 +16,7 @@ type State = { key: string; status: 'error'; message: string } | { key: string; 
 export function WeekendSessionResults({ season, round, eventName, sessions, selected, now }: {
   season: number; round: number; eventName: string; sessions: SessionItem[]; selected: string; now: number;
 }) {
+  const { t: translatePage } = usePageLanguage();
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const fromCalendar = params.get('from') === 'calendar';
@@ -51,21 +53,21 @@ export function WeekendSessionResults({ season, round, eventName, sessions, sele
 
   return <main className="weekend-page weekend-session-page">
     <header className="weekend-session-header">
-      <Link className="weekend-secondary" to={summaryLink}><span aria-hidden="true">←</span> {fromCalendar ? 'К календарю' : 'К уик-энду'}</Link>
+      <Link className="weekend-secondary" to={summaryLink}><span aria-hidden="true">←</span> {fromCalendar ? translatePage("К календарю") : translatePage("К уик-энду")}</Link>
     </header>
-    <div className="weekend-session-title"><h1 ref={title} tabIndex={-1}>{session ? 'Результаты' : 'Сессия не найдена'}</h1><p>{eventName} · {season} · этап {round}</p></div>
-    {groups.length > 0 && <section className="weekend-result-controls" aria-label="Выбор результатов">
-      <div className="weekend-session-select"><CustomSelect ariaLabel="Раздел результатов" options={options} value={group?.id || ''}
+    <div className="weekend-session-title"><h1 ref={title} tabIndex={-1}>{session ? translatePage("Результаты") : translatePage("Сессия не найдена")}</h1><p>{eventName} · {season}{translatePage(" · этап ")}{round}</p></div>
+    {groups.length > 0 && <section className="weekend-result-controls" aria-label={translatePage("Выбор результатов")}>
+      <div className="weekend-session-select"><CustomSelect ariaLabel={translatePage("Раздел результатов")} options={options} value={group?.id || ''}
         onChange={value => { const first = groups.find(item => item.id === value)?.sessions[0]; if (first) navigate(sessionLink(first.session.name), { preventScrollReset: true }); }} /></div>
-      {group && <GlassSwitch className="weekend-result-switch" label={`Сессии: ${group.label}`} selected={activeSession} replace
+      {group && <GlassSwitch className="weekend-result-switch" label={translatePage("Сессии: {{0}}", [(group.label)])} selected={activeSession} replace
         items={group.sessions.map(item => ({ id: item.id, label: item.label, to: sessionLink(item.session.name) }))} />}
 
       {session && <p className="weekend-result-session-name">{session.name}</p>}
     </section>}
-    {!target || !started ? <p className="weekend-empty" role="status">Результаты этой сессии пока недоступны. Выберите прошедшую сессию или вернитесь к расписанию.</p>
-      : loading || !state ? <div className="weekend-result-loading" role="status">Загружаем классификацию…<div aria-hidden="true"><span /><span /><span /></div></div>
-      : state.status === 'error' ? <div className="weekend-result-feedback" role="alert"><p>{state.message}</p><button type="button" className="weekend-button" onClick={() => { setAttempt(value => value + 1); }}>Повторить загрузку</button></div>
-      : !state.rows.length ? <p className="weekend-empty" role="status">Классификация выбранной сессии ещё не опубликована. Источник может обновить её с задержкой после финиша.</p>
+    {!target || !started ? <p className="weekend-empty" role="status">{translatePage("Результаты этой сессии пока недоступны. Выберите прошедшую сессию или вернитесь к расписанию.")}</p>
+      : loading || !state ? <div className="weekend-result-loading" role="status">{translatePage("Загружаем классификацию…")}<div aria-hidden="true"><span /><span /><span /></div></div>
+      : state.status === 'error' ? <div className="weekend-result-feedback" role="alert"><p>{translatePage(state.message)}</p><button type="button" className="weekend-button" onClick={() => { setAttempt(value => value + 1); }}>{translatePage("Повторить загрузку")}</button></div>
+      : !state.rows.length ? <p className="weekend-empty" role="status">{translatePage("Классификация выбранной сессии ещё не опубликована. Источник может обновить её с задержкой после финиша.")}</p>
       : <SessionClassification rows={state.rows} kind={(practice ? 'practice' : activeSession) as SessionResultKind} season={season} label={session.name} />}
 
   </main>;

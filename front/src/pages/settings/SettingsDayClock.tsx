@@ -1,3 +1,5 @@
+import { useLanguage } from '../../helpers/language';
+
 const HOURS = Array.from({ length: 24 }, (_, hour) => hour);
 
 export function SettingsSoundIcon({ quiet }: { quiet: boolean }) {
@@ -10,6 +12,7 @@ export function SettingsSoundIcon({ quiet }: { quiet: boolean }) {
 export function SettingsDayClock({ time, minutes, loaded, sound, quiet, draft }: {
   time: string; minutes: number | null; loaded: boolean; sound: boolean; quiet: boolean; draft: boolean;
 }) {
+  const { t, language } = useLanguage();
   return <div className="settings-day-preview" aria-busy={!loaded}>
     <div className="settings-clock">
       <svg className="settings-clock-dial" viewBox="0 0 256 256" width="256" height="256" aria-hidden="true">
@@ -20,12 +23,12 @@ export function SettingsDayClock({ time, minutes, loaded, sound, quiet, draft }:
         {loaded && minutes !== null && <g transform={`rotate(${minutes / 4} 128 128)`}><circle className="settings-clock-marker" cx="128" cy="40" r="6" /></g>}
         <g className="settings-clock-numerals"><text x="128" y="14">00</text><text x="246" y="132">06</text><text x="128" y="250">12</text><text x="10" y="132">18</text></g>
       </svg>
-      <div className="settings-clock-center"><span>Сейчас</span><strong>{loaded ? time : '—:—'}</strong><span>в вашем поясе</span></div>
+      <div className="settings-clock-center"><span>{t('Сейчас')}</span><strong>{loaded ? time : '—:—'}</strong><span>{t('в вашем поясе')}</span></div>
     </div>
-    <p className={`settings-sound-state${loaded && !quiet ? ' has-sound' : ''}`}><SettingsSoundIcon quiet={!loaded || quiet} /><span>{!loaded ? 'Загружаем режим…' : `${draft ? 'Будет' : 'Сейчас'} ${quiet ? 'без звука' : 'со звуком'}`}</span></p>
+    <p className={`settings-sound-state${loaded && !quiet ? ' has-sound' : ''}`}><SettingsSoundIcon quiet={!loaded || quiet} /><span>{!loaded ? t('Загружаем режим…') : language === 'en' ? (draft ? (quiet ? 'Will be silent' : 'Sound will be on') : (quiet ? 'Silent now' : 'Sound on now')) : `${draft ? 'Будет' : 'Сейчас'} ${quiet ? 'без звука' : 'со звуком'}`}</span></p>
     <div className="settings-sound-schedule">
-      <div><span className={`settings-schedule-dot${loaded && sound ? ' has-sound' : ''}`} aria-hidden="true" /><span>Со звуком</span><strong>{!loaded ? '—' : sound ? '10:00–21:00' : 'Выключен'}</strong></div>
-      <div><SettingsSoundIcon quiet /><span>Тихие часы</span><strong>21:00–10:00</strong></div>
+      <div><span className={`settings-schedule-dot${loaded && sound ? ' has-sound' : ''}`} aria-hidden="true" /><span>{t('Со звуком')}</span><strong>{!loaded ? '—' : sound ? '10:00–21:00' : t('Выключен')}</strong></div>
+      <div><SettingsSoundIcon quiet /><span>{t('Тихие часы')}</span><strong>21:00–10:00</strong></div>
     </div>
   </div>;
 }

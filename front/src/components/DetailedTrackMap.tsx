@@ -1,3 +1,4 @@
+import { useLanguage as usePageLanguage } from '../helpers/language';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { getDetailedCircuit, type DetailedCircuit } from '../assets/detailedCircuits';
 import { resolveCircuitAsset } from '../assets/circuitAsset';
@@ -6,11 +7,12 @@ import './circuit-sheet.css';
 
 const colors = ['#ee369f', '#ffd633', '#50baff'];
 function Diagram({ data, turns, zones, pit }: {data: DetailedCircuit; turns: boolean; zones: boolean; pit: boolean}) {
-  return <svg className="detailed-circuit-svg" viewBox={data.viewBox} role="img" aria-label={`${data.name}: повороты, секторы и зоны, ${data.season}`}>
+  const { t: translatePage } = usePageLanguage();
+  return <svg className="detailed-circuit-svg" viewBox={data.viewBox} role="img" aria-label={translatePage("{{0}}: повороты, секторы и зоны, {{1}}", [(data.name), (data.season)])}>
     <g fill="none" strokeLinecap="round" strokeLinejoin="round">
       {data.sectors.map((d,i) => <path key={`base${i}`} d={d} stroke="#343740" strokeWidth="25" />)}
-      {data.sectors.map((d,i) => <path key={i} d={d} stroke={colors[i]} strokeWidth="16"><title>{`Сектор ${i+1}`}</title></path>)}
-      {pit && <path d={data.pitLane} stroke="#f2f2f5" strokeWidth="4"><title>Пит-лейн — схематично</title></path>}
+      {data.sectors.map((d,i) => <path key={i} d={d} stroke={colors[i]} strokeWidth="16"><title>{translatePage("Сектор {{0}}", [(i+1)])}</title></path>)}
+      {pit && <path d={data.pitLane} stroke="#f2f2f5" strokeWidth="4"><title>{translatePage("Пит-лейн — схематично")}</title></path>}
       {zones && data.zones.map(z => <path key={z.name} d={z.path} stroke="#ff443b" strokeWidth="6"><title>{`${z.name}: ${z.description}`}</title></path>)}
     </g>
     {turns && data.corners.map(([n,x,y]) => <g key={n} transform={`translate(${x} ${y})`}>
@@ -20,17 +22,18 @@ function Diagram({ data, turns, zones, pit }: {data: DetailedCircuit; turns: boo
     <g transform={`translate(${data.finish.join(' ')}) rotate(${data.finishAngle})`}>
       <rect x="-14" y="-10" width="28" height="20" fill="white" />
       {[[-14,-10],[0,-10],[-7,0],[7,0]].map(([x,y]) => <rect key={`${x},${y}`} x={x} y={y} width="7" height="10" fill="#101116" />)}
-      <title>Старт / финиш (схематично)</title>
+      <title>{translatePage("Старт / финиш (схематично)")}</title>
     </g>
-    <path d={data.direction} fill="none" stroke="white" strokeWidth="5"><title>Направление движения</title></path>
+    <path d={data.direction} fill="none" stroke="white" strokeWidth="5"><title>{translatePage("Направление движения")}</title></path>
     {zones && <>
-      <circle cx={data.detection[0]} cy={data.detection[1]} r="10" fill="#00e99b" stroke="#111" strokeWidth="3"><title>{`Детекция Overtake: ${data.detectionDescription}`}</title></circle>
-      <circle cx={data.activation[0]} cy={data.activation[1]} r="11" fill="#111" stroke="#00e99b" strokeWidth="5"><title>{`Активация Overtake: ${data.activationDescription}`}</title></circle>
+      <circle cx={data.detection[0]} cy={data.detection[1]} r="10" fill="#00e99b" stroke="#111" strokeWidth="3"><title>{translatePage("Детекция Overtake: {{0}}", [(data.detectionDescription)])}</title></circle>
+      <circle cx={data.activation[0]} cy={data.activation[1]} r="11" fill="#111" stroke="#00e99b" strokeWidth="5"><title>{translatePage("Активация Overtake: {{0}}", [(data.activationDescription)])}</title></circle>
     </>}
   </svg>;
 }
 
 export function DetailedTrackMap({eventName, location, season, preview, triggerLabel, dialogTitle, children}: {eventName: string; location?: string; season: number; preview?: ReactNode; triggerLabel?: string; dialogTitle?: string; children?: ReactNode}) {
+  const { t: translatePage } = usePageLanguage();
   const assetName = resolveCircuitAsset(eventName, location, season);
   const data = getDetailedCircuit(assetName, season);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -66,10 +69,10 @@ export function DetailedTrackMap({eventName, location, season, preview, triggerL
     onCancel: (event: React.SyntheticEvent<HTMLDialogElement>) => { if (sheet) { event.preventDefault(); close(); } },
   };
   const dialogClass = `circuit-dialog${sheet ? ' circuit-dialog--sheet' : ''}`;
-  const dismiss = <button type="button" className={sheet ? 'circuit-sheet-close' : undefined} aria-label={sheet ? 'Закрыть статистику трассы' : undefined} onClick={close}>
-    {sheet ? <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg> : 'Закрыть'}
+  const dismiss = <button type="button" className={sheet ? 'circuit-sheet-close' : undefined} aria-label={sheet ? translatePage("Закрыть статистику трассы") : undefined} onClick={close}>
+    {sheet ? <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg> : translatePage("Закрыть")}
   </button>;
-  const pending = <p className="circuit-data-pending">Подробная разметка {season} пока не проверена. {assetName === "Sepang Grand Prix" ? "Показан архивный контур Sepang; актуальные повороты и зоны 2026 ещё не подтверждены." : "На схеме показан только контур трассы."}</p>;
+  const pending = <p className="circuit-data-pending">{translatePage("Подробная разметка ")}{season}{translatePage(" пока не проверена. ")}{assetName === "Sepang Grand Prix" ? translatePage("Показан архивный контур Sepang; актуальные повороты и зоны 2026 ещё не подтверждены.") : translatePage("На схеме показан только контур трассы.")}</p>;
   const open = () => {
     const element = dialog.current;
     if (!element || element.open) return;
@@ -84,9 +87,9 @@ export function DetailedTrackMap({eventName, location, season, preview, triggerL
   };
   if (!data) return preview ? <>
     <button type="button" className="circuit-map-launcher" onClick={open} aria-label={`${triggerLabel || 'Открыть карту'}: ${eventName}`}>
-      {preview}<span className="circuit-map-launcher-label">{triggerLabel || <>⛶ {assetName === "Sepang Grand Prix" ? "Архивный контур Sepang" : `Контур · ${season}`} · раскрыть</>}</span>
+      {preview}<span className="circuit-map-launcher-label">{triggerLabel || <>⛶ {assetName === "Sepang Grand Prix" ? translatePage("Архивный контур Sepang") : translatePage("Контур · {{0}}", [(season)])}{translatePage(" · раскрыть")}</>}</span>
     </button>
-    <dialog ref={dialog} {...dialogEvents} className={dialogClass} aria-label={triggerLabel ? `${triggerLabel}: ${eventName}` : `Карта ${eventName}`} onClick={e=>{if(e.target===e.currentTarget)close();}}>
+    <dialog ref={dialog} {...dialogEvents} className={dialogClass} aria-label={triggerLabel ? `${triggerLabel}: ${eventName}` : translatePage("Карта {{0}}", [(eventName)])} onClick={e=>{if(e.target===e.currentTarget)close();}}>
       <header><strong>{dialogTitle || (sheet ? eventName : `${eventName} · ${season}`)}{sheet && <small>{season}</small>}</strong>{dismiss}</header>
       <div className="circuit-zoom-scroll"><div className="circuit-fallback-map">{preview}</div>{pending}{children}</div>
     </dialog>
@@ -94,37 +97,37 @@ export function DetailedTrackMap({eventName, location, season, preview, triggerL
   const [, , mapWidth, mapHeight] = data.viewBox.split(' ').map(Number);
   const diagram = <Diagram data={data} turns={turns} zones={zones} pit={pit} />;
   const controls = <div className="circuit-layer-controls">
-      <label><input type="checkbox" checked={turns} onChange={e=>setTurns(e.target.checked)} />Повороты</label>
+      <label><input type="checkbox" checked={turns} onChange={e=>setTurns(e.target.checked)} />{translatePage("Повороты")}</label>
       <label><input type="checkbox" checked={zones} onChange={e=>setZones(e.target.checked)} />Overtake / SM</label>
-      <label><input type="checkbox" checked={pit} onChange={e=>setPit(e.target.checked)} />Пит-лейн</label>
+      <label><input type="checkbox" checked={pit} onChange={e=>setPit(e.target.checked)} />{translatePage("Пит-лейн")}</label>
     </div>;
   const description = <><div className="circuit-legend">
       {colors.map((color,i)=><span key={color}><i style={{background:color}} />S{i+1}</span>)}
-      <span>🏁 Старт / финиш</span><span><i style={{background:'#fff'}} />Пит-лейн</span>
-      <span><i style={{background:'#00e99b'}} />Детекция</span><span><i className="activation-dot" />Активация Overtake</span>
-      <span><i style={{background:'#ff443b'}} />SM-зоны</span>
+      <span>{translatePage("🏁 Старт / финиш")}</span><span><i style={{background:'#fff'}} />{translatePage("Пит-лейн")}</span>
+      <span><i style={{background:'#00e99b'}} />{translatePage("Детекция")}</span><span><i className="activation-dot" />{translatePage("Активация Overtake")}</span>
+      <span><i style={{background:'#ff443b'}} />{translatePage("SM-зоны")}</span>
     </div>
-    <details><summary>Что означают зоны</summary>
-      <p>Overtake: детекция — {data.detectionDescription}; активация — {data.activationDescription}.</p>
-      {data.zones.map(z=><p key={z.name}><strong>{z.name}</strong> — {z.description}</p>)}
+    <details><summary>{translatePage("Что означают зоны")}</summary>
+      <p>{translatePage("Overtake: детекция — ")}{data.detectionDescription}{translatePage("; активация — ")}{data.activationDescription}.</p>
+      {data.zones.map(z=><p key={z.name}><strong>{z.name}</strong> — {translatePage(z.description)}</p>)}
       <p>{data.sectorDescription}</p>
     </details>
-    <p className="circuit-source">Схематичное расположение: не для измерения дистанций. Показаны зоны нормального сцепления; альтернативные точки — в описании. <a href={data.source} target="_blank" rel="noreferrer">{data.revision}</a></p></>;
-  const expanded = <dialog ref={dialog} {...dialogEvents} aria-label={triggerLabel ? `${triggerLabel}: ${data.name}` : `Карта ${data.name} — увеличенный просмотр`} className={dialogClass} onClick={e=>{if(e.target===e.currentTarget)close();}}>
+    <p className="circuit-source">{translatePage("Схематичное расположение: не для измерения дистанций. Показаны зоны нормального сцепления; альтернативные точки — в описании. ")}<a href={data.source} target="_blank" rel="noreferrer">{data.revision}</a></p></>;
+  const expanded = <dialog ref={dialog} {...dialogEvents} aria-label={triggerLabel ? `${triggerLabel}: ${data.name}` : translatePage("Карта {{0}} — увеличенный просмотр", [(data.name)])} className={dialogClass} onClick={e=>{if(e.target===e.currentTarget)close();}}>
       <header><strong>{dialogTitle || (sheet ? data.name : `${data.name} · ${season}`)}{sheet && <small>{season}</small>}</strong><div>
-        <button type="button" aria-label="Уменьшить карту" disabled={zoom===1} onClick={()=>setZoom(v=>Math.max(1,v-.5))}>−</button>
-        <button type="button" aria-label="Увеличить карту" disabled={zoom===3} onClick={()=>setZoom(v=>Math.min(3,v+.5))}>+</button>
+        <button type="button" aria-label={translatePage("Уменьшить карту")} disabled={zoom===1} onClick={()=>setZoom(v=>Math.max(1,v-.5))}>−</button>
+        <button type="button" aria-label={translatePage("Увеличить карту")} disabled={zoom===3} onClick={()=>setZoom(v=>Math.min(3,v+.5))}>+</button>
         {dismiss}
       </div></header>
-      <div className="circuit-zoom-scroll">{controls}<div style={{width:`min(${zoom*100}%, ${zoom*70*mapWidth/mapHeight}dvh)`,margin:'0 auto'}}>{diagram}</div>{description}{children}</div>
+      <div className="circuit-zoom-scroll">{controls}<div style={{width:`min(${zoom*100}%, ${zoom*70*mapWidth/mapHeight}dvh)`,margin:'0 auto'}}>{diagram}</div>{translatePage(description)}{children}</div>
     </dialog>;
   if (preview) return <>
     <button type="button" className="circuit-map-launcher" onClick={open} aria-label={`${triggerLabel || 'Открыть карту'}: ${eventName}`}>
-      {preview}<span className="circuit-map-launcher-label">{triggerLabel || <>⛶ Подробная схема · {season}</>}</span>
+      {preview}<span className="circuit-map-launcher-label">{triggerLabel || <>{translatePage("⛶ Подробная схема · ")}{season}</>}</span>
     </button>{expanded}
   </>;
-  return <section className="detailed-circuit" aria-label="Подробная карта трассы">
-    <header><div><small>КАРТА ТРАССЫ · {season}</small><h2>{data.name}</h2></div><button type="button" onClick={open}>⛶ Увеличить</button></header>
-    {controls}<div className="circuit-diagram">{diagram}</div>{description}{expanded}
+  return <section className="detailed-circuit" aria-label={translatePage("Подробная карта трассы")}>
+    <header><div><small>{translatePage("КАРТА ТРАССЫ · ")}{season}</small><h2>{data.name}</h2></div><button type="button" onClick={open}>{translatePage("⛶ Увеличить")}</button></header>
+    {controls}<div className="circuit-diagram">{diagram}</div>{translatePage(description)}{expanded}
   </section>;
 }

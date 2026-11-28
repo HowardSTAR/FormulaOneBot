@@ -1,5 +1,7 @@
+import { useLanguage as usePageLanguage } from '../helpers/language';
 import { Link, useLocation } from 'react-router-dom';
 import { useEffect, useState } from 'react';
+import { useLanguage } from '../helpers/language';
 import { AUTH_CHANGED_EVENT, useAuthState } from '../helpers/auth';
 import { apiRequest } from '../helpers/api';
 import { avatarUrl, defaultAvatar, PROFILE_AVATAR_CHANGED_EVENT, type Avatar } from '../pages/profile/avatar';
@@ -7,6 +9,8 @@ import './account-shortcut.css';
 import { HomeIcon } from '../pages/index/HomeIcon';
 
 export function AccountShortcut() {
+  const { t: translatePage } = usePageLanguage();
+  const { t } = useLanguage();
   const { loaded, signedIn } = useAuthState();
   const { pathname } = useLocation();
   const [avatar, setAvatar] = useState<Avatar | null>(null);
@@ -30,12 +34,12 @@ export function AccountShortcut() {
     return () => { active = false; window.removeEventListener(AUTH_CHANGED_EVENT, refresh); window.removeEventListener(PROFILE_AVATAR_CHANGED_EVENT, changed); };
   }, [loaded, signedIn]);
   const source = signedIn && avatar ? avatarUrl(avatar) : '';
-  const label = !loaded ? 'Аккаунт' : signedIn ? 'Мой профиль' : 'Войти в аккаунт';
+  const label = t(!loaded ? 'Аккаунт' : signedIn ? 'Мой профиль' : 'Войти в аккаунт');
   const destination = signedIn ? '/profile' : '/account';
   const active = ['/profile', '/account', '/settings', '/favorites'].includes(pathname);
 
-  return <Link to={destination} className="account-shortcut" aria-label={label} title={label} data-active={active || undefined} aria-current={pathname === destination ? 'page' : undefined}>
+  return <Link to={destination} className="account-shortcut" aria-label={translatePage(label)} title={translatePage(label)} data-active={active || undefined} aria-current={pathname === destination ? 'page' : undefined}>
     {source && source !== failedSource ? <img className="account-shortcut-avatar" src={source} width="28" height="28" alt="" onError={() => setFailedSource(source)} /> : <HomeIcon name="account" />}
-    <span>{!loaded ? 'Аккаунт' : signedIn ? 'Профиль' : 'Войти'}</span>
+    <span>{t(!loaded ? 'Аккаунт' : signedIn ? 'Профиль' : 'Войти')}</span>
   </Link>;
 }

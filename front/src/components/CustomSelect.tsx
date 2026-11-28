@@ -1,3 +1,4 @@
+import { useLanguage as usePageLanguage } from '../helpers/language';
 import { Children, isValidElement, useId, useLayoutEffect, useRef, useState, type ReactNode, type ReactElement } from 'react';
 import { hapticSelection } from '../helpers/telegram';
 import { trackAction } from '../helpers/analytics';
@@ -11,6 +12,7 @@ type CustomSelectProps = {
 
 /** A single branded listbox for touch, mouse and keyboard selection. */
 export function CustomSelect({options, value, onChange, className = '', disabled = false, ariaLabel, id}: CustomSelectProps) {
+  const { t: translatePage } = usePageLanguage();
   const listId = useId();
   const wrapper = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -72,7 +74,7 @@ export function CustomSelect({options, value, onChange, className = '', disabled
     }
   };
   return <div ref={wrapper} className={`custom-select-wrapper ${open ? 'open' : ''} ${className}`}>
-    <button ref={trigger} id={id} type="button" role="combobox" aria-label={label} aria-expanded={open}
+    <button ref={trigger} id={id} type="button" role="combobox" aria-label={translatePage(label)} aria-expanded={open}
       aria-controls={listId} aria-haspopup="listbox" aria-activedescendant={open ? `${listId}-${active}` : undefined}
       disabled={disabled} className="custom-select-trigger" onClick={() => open ? close() : reveal()}
       onKeyDown={event => {
@@ -91,14 +93,14 @@ export function CustomSelect({options, value, onChange, className = '', disabled
           const index = options.findIndex(option => !option.disabled && option.label.toLowerCase().startsWith(search.current.text));
           if (index >= 0) setActive(index);
         }
-      }}><span>{options[selected]?.label || 'Выберите…'}</span><i className="select-arrow" aria-hidden="true" /></button>
-    <div ref={menu} id={listId} role="listbox" aria-label={label} popover="auto" className="custom-select-listbox"
+      }}><span>{translatePage(options[selected]?.label) || translatePage("Выберите…")}</span><i className="select-arrow" aria-hidden="true" /></button>
+    <div ref={menu} id={listId} role="listbox" aria-label={translatePage(label)} popover="auto" className="custom-select-listbox"
       onToggle={event => { setOpen(event.newState === 'open'); }}>
       {options.map((option, index) => <div key={String(option.value)} id={`${listId}-${index}`} role="option"
         aria-selected={index === selected} aria-disabled={option.disabled || undefined}
         className={`custom-select-option ${index === active ? 'focused' : ''}`}
         onPointerMove={() => { if (!option.disabled) setActive(index); }}
-        onMouseDown={event => event.preventDefault()} onClick={event => { event.preventDefault(); choose(index); }}>{option.label}</div>)}
+        onMouseDown={event => event.preventDefault()} onClick={event => { event.preventDefault(); choose(index); }}>{translatePage(option.label)}</div>)}
     </div>
   </div>;
 }
@@ -112,11 +114,12 @@ export function SelectField({children, value, onChange, disabled, className, id,
   children: ReactNode; value: string | number; onChange: (value: string) => void;
   disabled?: boolean; className?: string; id?: string; 'aria-label'?: string;
 }) {
+  const { t: translatePage } = usePageLanguage();
   const options = Children.toArray(children).filter(isValidElement).map(child => {
     const props = (child as ReactElement<{value?: string | number; children?: ReactNode; disabled?: boolean}>).props;
     const label = optionText(props.children);
     return {value: props.value ?? label, label, disabled: props.disabled};
   });
   return <CustomSelect options={options} value={value} onChange={next => onChange(String(next))} disabled={disabled}
-    className={className} ariaLabel={ariaLabel} id={id} />;
+    className={className} ariaLabel={translatePage(ariaLabel)} id={id} />;
 }

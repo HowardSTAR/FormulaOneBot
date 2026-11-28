@@ -11,4 +11,7 @@ export const pageTitles: Record<string, string> = {
   '/terms': 'Условия использования', '/legal/ip': 'Интеллектуальная собственность', '/about/data': 'Источники данных',
   '/account/delete': 'Удаление данных', '/admin': 'Админ-панель', '/legal/notices': 'Сторонние компоненты', '/legal/assets': 'Реестр материалов',
 };
-export function pageTitle(path: string) { return `${path.startsWith('/share/') ? 'Карточка участника' : pageTitles[path] || 'Страница не найдена'} · F1Hub — проект TurboTears`; }
+export function pageTitle(path: string, t: (text: string) => string = text => text) {
+  const title = path.startsWith('/share/') ? 'Карточка участника' : pageTitles[path] || 'Страница не найдена';
+  return `${t(title)} · F1Hub — ${t('проект TurboTears')}`;
+}

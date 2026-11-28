@@ -1,3 +1,4 @@
+import { useLanguage as usePageLanguage } from '../helpers/language';
 import { useEffect, useRef, useState } from 'react';
 import { apiRequest } from '../helpers/api';
 import { loadShareImage, sendCard, sharingEvent, type ShareCard, type ShareOptions } from '../helpers/sharing';
@@ -18,6 +19,7 @@ async function copyRaceLink(card: ShareCard): Promise<boolean> {
 }
 
 function RaceShareComposer({options, onClose}: {options: ShareOptions; onClose: () => void}) {
+  const { t: translatePage } = usePageLanguage();
   const dialog = useRef<HTMLDialogElement>(null);
   const link = useRef<HTMLInputElement>(null);
   const request = useRef<Promise<ShareCard> | null>(null);
@@ -55,20 +57,21 @@ function RaceShareComposer({options, onClose}: {options: ShareOptions; onClose: 
     setCopying(false);
   }
   return <dialog ref={dialog} className="share-dialog race-share-dialog" aria-labelledby="race-share-heading" onCancel={event => {event.stopPropagation(); onClose();}}>
-    <header><h2 id="race-share-heading">Поделиться заездом</h2><button type="button" onClick={onClose} aria-label="Закрыть ссылку">×</button></header>
+    <header><h2 id="race-share-heading">{translatePage("Поделиться заездом")}</h2><button type="button" onClick={onClose} aria-label={translatePage("Закрыть ссылку")}>×</button></header>
     {card ? <>
-      <p>Карточка создана. Друг сможет проехать эту трассу с вашим призраком. Ссылка действует 30 дней.</p>
+      <p>{translatePage("Карточка создана. Друг сможет проехать эту трассу с вашим призраком. Ссылка действует 30 дней.")}</p>
       <div className="race-share-link-row">
-        <input ref={link} type="url" aria-label="Ссылка на заезд" readOnly value={card.web_url} onFocus={e => e.target.select()} />
-        <button type="button" className="share-primary" disabled={copying} onClick={() => void copy()}>Скопировать</button>
+        <input ref={link} type="url" aria-label={translatePage("Ссылка на заезд")} readOnly value={card.web_url} onFocus={e => e.target.select()} />
+        <button type="button" className="share-primary" disabled={copying} onClick={() => void copy()}>{translatePage("Скопировать")}</button>
       </div>
-    </> : !error && <p role="status">Готовим ссылку на заезд…</p>}
-    {status && <p className="race-share-status" role="status">{status}</p>}
-    {error && <><p role="alert">{error}</p><button type="button" onClick={() => { request.current = null; setError(''); setAttempt(value => value + 1); }}>Повторить</button></>}
+    </> : !error && <p role="status">{translatePage("Готовим ссылку на заезд…")}</p>}
+    {status && <p className="race-share-status" role="status">{translatePage(status)}</p>}
+    {error && <><p role="alert">{translatePage(error)}</p><button type="button" onClick={() => { request.current = null; setError(''); setAttempt(value => value + 1); }}>{translatePage("Повторить")}</button></>}
   </dialog>;
 }
 
 function CardShareComposer({options, onClose}: {options: ShareOptions; onClose: () => void}) {
+  const { t: translatePage } = usePageLanguage();
   const dialog = useRef<HTMLDialogElement>(null);
   const link = useRef<HTMLInputElement>(null);
   const request = useRef<Promise<ShareCard> | null>(null);
@@ -114,22 +117,23 @@ function CardShareComposer({options, onClose}: {options: ShareOptions; onClose: 
     catch {setStatus('Выделите и скопируйте ссылку в поле ниже.'); link.current?.focus(); link.current?.select();}
   }
   return <dialog ref={dialog} className="share-dialog" aria-labelledby="share-heading" onCancel={event => {event.stopPropagation(); onClose();}}>
-    <header><h2 id="share-heading">Поделиться с друзьями</h2><button type="button" autoFocus onClick={onClose} aria-label="Закрыть отправку">×</button></header>
-    {!card && !error && <div className="share-preparing" role="status"><span className="share-spinner" aria-hidden="true" /><strong>Создаём и сохраняем карточку…</strong><p>Она появится здесь, как только будет готова.</p></div>}
+    <header><h2 id="share-heading">{translatePage("Поделиться с друзьями")}</h2><button type="button" autoFocus onClick={onClose} aria-label={translatePage("Закрыть отправку")}>×</button></header>
+    {!card && !error && <div className="share-preparing" role="status"><span className="share-spinner" aria-hidden="true" /><strong>{translatePage("Создаём и сохраняем карточку…")}</strong><p>{translatePage("Она появится здесь, как только будет готова.")}</p></div>}
     {card && <>
-      <p className="share-ready" role="status"><span aria-hidden="true">✓</span> Карточка сохранена</p>
-      <p className="share-description">{options.kind === 'profile' ? 'Ваш ник, оформление, лучший прогноз сезона и опубликованные рекорды. Друзья смогут открыть профиль без регистрации.' : options.kind === 'prediction' ? 'Ваше имя, очки и угаданные категории. Ответы прогноза скрыты.' : options.kind === 'league' ? 'Приглашение в лигу. Друг подтвердит вступление сам; ответы прогнозов скрыты.' : 'Карточка с проверенными фактами и ссылкой на этот раздел.'}</p>
+      <p className="share-ready" role="status"><span aria-hidden="true">✓</span>{translatePage(" Карточка сохранена")}</p>
+      <p className="share-description">{options.kind === 'profile' ? translatePage("Ваш ник, оформление, лучший прогноз сезона и опубликованные рекорды. Друзья смогут открыть профиль без регистрации.") : options.kind === 'prediction' ? translatePage("Ваше имя, очки и угаданные категории. Ответы прогноза скрыты.") : options.kind === 'league' ? translatePage("Приглашение в лигу. Друг подтвердит вступление сам; ответы прогнозов скрыты.") : translatePage("Карточка с проверенными фактами и ссылкой на этот раздел.")}</p>
       <img className="share-preview" src={card.image_url} alt={`${card.title}: ${card.headline}`} />
-      {card.provisional && <p className="share-warning">Предварительный результат. Карточка отражает данные на момент создания.</p>}
-      <div className="share-actions"><button className="share-primary" disabled={busy || !imageReady} onClick={() => void send()}>{busy ? 'Открываем отправку…' : !imageReady ? 'Готовим изображение…' : 'Отправить в Telegram'}</button><button onClick={() => void copy()}>Копировать ссылку</button><a href={card.image_url} download="f1hub-card.jpg">Скачать карточку</a></div>
-      <label className="share-link-label">Ссылка для друзей<input ref={link} type="url" readOnly value={card.web_url} onFocus={e => e.target.select()} /></label>
-      <small className="share-footnote">Ссылка действует 30 дней. Карточки можно отозвать в разделе «Сообщество».</small>
+      {card.provisional && <p className="share-warning">{translatePage("Предварительный результат. Карточка отражает данные на момент создания.")}</p>}
+      <div className="share-actions"><button className="share-primary" disabled={busy || !imageReady} onClick={() => void send()}>{busy ? translatePage("Открываем отправку…") : !imageReady ? translatePage("Готовим изображение…") : translatePage("Отправить в Telegram")}</button><button onClick={() => void copy()}>{translatePage("Копировать ссылку")}</button><a href={card.image_url} download="f1hub-card.jpg">{translatePage("Скачать карточку")}</a></div>
+      <label className="share-link-label">{translatePage("Ссылка для друзей")}<input ref={link} type="url" readOnly value={card.web_url} onFocus={e => e.target.select()} /></label>
+      <small className="share-footnote">{translatePage("Ссылка действует 30 дней. Карточки можно отозвать в разделе «Сообщество».")}</small>
     </>}
-    {status && <p className="share-feedback" role="status">{status}</p>}{error && <div className="share-error" role="alert"><p>{error}</p>{!card && <button type="button" onClick={() => {request.current = null; setError(''); setAttempt(v => v + 1);}}>Повторить создание</button>}</div>}
+    {status && <p className="share-feedback" role="status">{translatePage(status)}</p>}{error && <div className="share-error" role="alert"><p>{translatePage(error)}</p>{!card && <button type="button" onClick={() => {request.current = null; setError(''); setAttempt(v => v + 1);}}>{translatePage("Повторить создание")}</button>}</div>}
   </dialog>;
 }
 
 export function ShareButton({options, children = 'Поделиться результатом', label}: {options: ShareOptions; children?: React.ReactNode; label?: string}) {
+  const { t: translatePage } = usePageLanguage();
   const [open, setOpen] = useState(false);
-  return <><button type="button" className="share-button" aria-label={label} title={label} onClick={() => setOpen(true)}>{children}</button>{open && <ShareComposer options={options} onClose={() => setOpen(false)} />}</>;
+  return <><button type="button" className="share-button" aria-label={translatePage(label)} title={translatePage(label)} onClick={() => setOpen(true)}>{children}</button>{open && <ShareComposer options={options} onClose={() => setOpen(false)} />}</>;
 }

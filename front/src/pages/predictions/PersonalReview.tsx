@@ -1,3 +1,4 @@
+import { useLanguage as usePageLanguage } from '../../helpers/language';
 import { useEffect, useRef, useState } from "react";
 import { apiRequest } from "../../helpers/api";
 import "./personal-review.css";
@@ -56,6 +57,7 @@ function value(key: string, v: string | number | string[] | null, names: Record<
 }
 
 export function PersonalReview({ season, round, onClose }: { season: number; round: number; onClose: () => void }) {
+  const { t: translatePage } = usePageLanguage();
   const dialog = useRef<HTMLDialogElement>(null);
   const motion = useRef<Animation | null>(null);
   const closing = useRef(false);
@@ -106,52 +108,52 @@ export function PersonalReview({ season, round, onClose }: { season: number; rou
   const items = result.data?.items ?? [];
   const visibleItems = items.filter(item => matchesFilter(item.status, filter));
   return <dialog ref={dialog} className="personal-review" aria-labelledby="personal-review-title" onCancel={event => { event.preventDefault(); close(); }} onClick={event => { if (event.target === event.currentTarget) { const rect = event.currentTarget.getBoundingClientRect(); if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) close(); } }}>
-    <header className="review-dialog-header"><div className="review-window-title"><span className="review-window-icon" aria-hidden="true"><HomeIcon name="predictions" /></span><div><small className="review-eyebrow">Личный разбор · {season} · этап {round}</small><h2 id="personal-review-title">Мой прогноз</h2></div></div><button className="review-close" type="button" autoFocus onClick={close} aria-label="Закрыть разбор прогноза"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg></button></header>
+    <header className="review-dialog-header"><div className="review-window-title"><span className="review-window-icon" aria-hidden="true"><HomeIcon name="predictions" /></span><div><small className="review-eyebrow">{translatePage("Личный разбор · ")}{season}{translatePage(" · этап ")}{round}</small><h2 id="personal-review-title">{translatePage("Мой прогноз")}</h2></div></div><button className="review-close" type="button" autoFocus onClick={close} aria-label={translatePage("Закрыть разбор прогноза")}><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg></button></header>
     <div className="personal-review-content">
-      {result.error ? <div className="review-feedback" role="alert"><h3>Не удалось загрузить разбор</h3><p>{result.error}</p><button type="button" onClick={() => setAttempt(v => v + 1)}>Повторить</button></div> : !result.data ? <div className="review-feedback" role="status"><p>Загрузка личного прогноза…</p></div> : <>
-        <section className="review-summary" aria-label="Итог этапа"><div className="review-summary-result"><h3>{result.data.event_name}</h3>
-          {result.data.points == null ? <p className="review-pending">Ещё не рассчитан</p> : <p className="personal-review-score"><strong>{result.data.points}</strong><span>/ {result.data.max_points ?? '—'}<small>баллов</small></span></p>}
-          {result.data.points != null && result.data.max_points != null && result.data.max_points > 0 && <div className="review-score-track" role="meter" aria-label="Баллы за этап" aria-valuemin={0} aria-valuemax={result.data.max_points} aria-valuenow={result.data.points}><span style={{width: `${Math.max(0, Math.min(100, result.data.points / result.data.max_points * 100))}%`}} /></div>}
-        </div><div className="review-summary-action">{result.data.points != null && <ShareButton options={{kind: 'prediction', season, round}} />}<small>Разбор и ваши ответы видны только вам.</small></div></section>
-        {items.some(item => item.status === 'unavailable') && <p className="personal-review-warning"><strong>Результат предварительный.</strong> Часть фактов ещё не подтверждена. Баллы и место могут измениться после проверки.</p>}
-        <div className="review-filters" role="group" aria-label="Показать категории по результату">{filters.map(entry => <button type="button" key={entry.key} className={`review-filter filter-${entry.key}`} aria-pressed={filter === entry.key} onClick={() => setFilter(current => current === entry.key ? 'all' : entry.key)}><StatusIcon status={entry.key} /><span>{entry.label}</span><strong>{items.filter(item => matchesFilter(item.status, entry.key)).length}</strong></button>)}</div>
-        {!result.data.complete && items.some(item => item.status === 'unknown') && <p className="personal-review-warning">Часть исторической разбивки не удалось восстановить по сохранённым данным. Эти баллы отмечены «—». Итог взят из сохранённого результата; подтверждать факты гонки для этой разбивки не требуется.</p>}
-        <header className="review-list-heading"><div><h3>По категориям</h3><p aria-live="polite">{filter === 'all' ? `Все категории: ${items.length}` : `Показано: ${visibleItems.length} из ${items.length}`}</p></div><button className="review-show-all" type="button" aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>Все категории</button></header>
+      {result.error ? <div className="review-feedback" role="alert"><h3>{translatePage("Не удалось загрузить разбор")}</h3><p>{result.error}</p><button type="button" onClick={() => setAttempt(v => v + 1)}>{translatePage("Повторить")}</button></div> : !result.data ? <div className="review-feedback" role="status"><p>{translatePage("Загрузка личного прогноза…")}</p></div> : <>
+        <section className="review-summary" aria-label={translatePage("Итог этапа")}><div className="review-summary-result"><h3>{result.data.event_name}</h3>
+          {result.data.points == null ? <p className="review-pending">{translatePage("Ещё не рассчитан")}</p> : <p className="personal-review-score"><strong>{result.data.points}</strong><span>/ {result.data.max_points ?? '—'}<small>{translatePage("баллов")}</small></span></p>}
+          {result.data.points != null && result.data.max_points != null && result.data.max_points > 0 && <div className="review-score-track" role="meter" aria-label={translatePage("Баллы за этап")} aria-valuemin={0} aria-valuemax={result.data.max_points} aria-valuenow={result.data.points}><span style={{width: `${Math.max(0, Math.min(100, result.data.points / result.data.max_points * 100))}%`}} /></div>}
+        </div><div className="review-summary-action">{result.data.points != null && <ShareButton options={{kind: 'prediction', season, round}} />}<small>{translatePage("Разбор и ваши ответы видны только вам.")}</small></div></section>
+        {items.some(item => item.status === 'unavailable') && <p className="personal-review-warning"><strong>{translatePage("Результат предварительный.")}</strong>{translatePage(" Часть фактов ещё не подтверждена. Баллы и место могут измениться после проверки.")}</p>}
+        <div className="review-filters" role="group" aria-label={translatePage("Показать категории по результату")}>{filters.map(entry => <button type="button" key={entry.key} className={`review-filter filter-${entry.key}`} aria-pressed={filter === entry.key} onClick={() => setFilter(current => current === entry.key ? 'all' : entry.key)}><StatusIcon status={entry.key} /><span>{translatePage(entry.label)}</span><strong>{items.filter(item => matchesFilter(item.status, entry.key)).length}</strong></button>)}</div>
+        {!result.data.complete && items.some(item => item.status === 'unknown') && <p className="personal-review-warning">{translatePage("Часть исторической разбивки не удалось восстановить по сохранённым данным. Эти баллы отмечены «—». Итог взят из сохранённого результата; подтверждать факты гонки для этой разбивки не требуется.")}</p>}
+        <header className="review-list-heading"><div><h3>{translatePage("По категориям")}</h3><p aria-live="polite">{filter === 'all' ? translatePage("Все категории: {{0}}", [(items.length)]) : translatePage("Показано: {{0}} из {{1}}", [(visibleItems.length), (items.length)])}</p></div><button className="review-show-all" type="button" aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>{translatePage("Все категории")}</button></header>
         <div className="personal-review-items">{visibleItems.map(item => <article key={item.key} className={`review-item review-${item.status}`}>
-          <header><div className="review-item-heading"><h4>{item.label}</h4></div><div className="review-item-result"><span className="review-status"><StatusIcon status={item.status} />{statuses[item.status] ?? item.status}</span><span className="review-item-points"><strong>{item.points ?? '—'}</strong> / {item.maximum}<small>баллов</small></span></div></header>
-          <dl className="review-comparison"><div><dt>Ваш прогноз</dt><dd><ReviewValue itemKey={item.key} answer={item.predicted} drivers={drivers} season={season} /></dd></div><div><dt>Результат гонки</dt><dd><ReviewValue itemKey={item.key} answer={item.actual} drivers={drivers} season={season} /></dd></div></dl>
-          <details className="review-rule"><summary>Как считаются очки</summary>
-            <div className="review-explanation">{item.position != null && <p className="review-position">Ваш пилот в классификации: <strong>P{item.position}</strong></p>}<p className="review-reason">{item.reason}</p></div>
-            <ul><li>Точное совпадение: <strong>{item.rule.exact} баллов</strong>.</li>
-            {item.key === "first_retirement_driver" && <li>Если несколько пилотов сошли в одной подтверждённой первой группе, выбор любого из них считается верным. Баллы начисляются один раз.</li>}
-            {item.rule.offsets.some(Boolean) ? <><li>Отклонение финишной позиции на 1 / 2 / 3 места: <strong>{item.rule.offsets.join(' / ')} балла</strong>. Большее отклонение: 0.</li><li>Баллы за точность и отклонение не суммируются.</li></> : <li>Нет совпадения: 0.</li>}
-            <li>Если фактические данные отсутствуют, пункт не учитывается в максимуме.</li></ul></details>
+          <header><div className="review-item-heading"><h4>{translatePage(item.label)}</h4></div><div className="review-item-result"><span className="review-status"><StatusIcon status={item.status} />{statuses[item.status] ?? item.status}</span><span className="review-item-points"><strong>{item.points ?? '—'}</strong> / {item.maximum}<small>{translatePage("баллов")}</small></span></div></header>
+          <dl className="review-comparison"><div><dt>{translatePage("Ваш прогноз")}</dt><dd><ReviewValue itemKey={item.key} answer={item.predicted} drivers={drivers} season={season} /></dd></div><div><dt>{translatePage("Результат гонки")}</dt><dd><ReviewValue itemKey={item.key} answer={item.actual} drivers={drivers} season={season} /></dd></div></dl>
+          <details className="review-rule"><summary>{translatePage("Как считаются очки")}</summary>
+            <div className="review-explanation">{item.position != null && <p className="review-position">{translatePage("Ваш пилот в классификации: ")}<strong>P{item.position}</strong></p>}<p className="review-reason">{translatePage(item.reason)}</p></div>
+            <ul><li>{translatePage("Точное совпадение: ")}<strong>{item.rule.exact}{translatePage(" баллов")}</strong>.</li>
+            {item.key === "first_retirement_driver" && <li>{translatePage("Если несколько пилотов сошли в одной подтверждённой первой группе, выбор любого из них считается верным. Баллы начисляются один раз.")}</li>}
+            {item.rule.offsets.some(Boolean) ? <><li>{translatePage("Отклонение финишной позиции на 1 / 2 / 3 места: ")}<strong>{item.rule.offsets.join(' / ')}{translatePage(" балла")}</strong>{translatePage(". Большее отклонение: 0.")}</li><li>{translatePage("Баллы за точность и отклонение не суммируются.")}</li></> : <li>{translatePage("Нет совпадения: 0.")}</li>}
+            <li>{translatePage("Если фактические данные отсутствуют, пункт не учитывается в максимуме.")}</li></ul></details>
         </article>)}</div>
-        {visibleItems.length === 0 && <p className="review-empty">{items.length === 0 ? 'Подробности расчёта пока не сохранены.' : 'В этой группе нет категорий. Выберите другой результат или покажите все категории.'}</p>}
-        {result.data.championship && Object.keys(result.data.championship).length > 0 && <section className="review-facts" aria-label="Итоги прогноза на титул"><h4>Прогноз на чемпионство</h4>
+        {visibleItems.length === 0 && <p className="review-empty">{items.length === 0 ? translatePage("Подробности расчёта пока не сохранены.") : translatePage("В этой группе нет категорий. Выберите другой результат или покажите все категории.")}</p>}
+        {result.data.championship && Object.keys(result.data.championship).length > 0 && <section className="review-facts" aria-label={translatePage("Итоги прогноза на титул")}><h4>{translatePage("Прогноз на чемпионство")}</h4>
           {(['drivers', 'constructors'] as const).map(kind => {
             const answer = result.data?.championship?.[kind];
             if (!answer) return null;
             const actual = result.data?.race_facts?.championship;
-            return <p key={kind}><strong>{answer.name || answer.id}</strong> · ваш ответ: {answer.yes ? 'Да' : 'Нет'}<br />
-              {actual?.confirmed ? <>Результат: {actual[kind] === answer.id ? 'Да' : 'Нет'} · {(actual[kind] === answer.id) === answer.yes ? 'Угадано' : 'Не угадано'}</> : 'Ожидаем подтверждённые таблицы чемпионата.'}</p>;
+            return <p key={kind}><strong>{answer.name || answer.id}</strong>{translatePage(" · ваш ответ: ")}{answer.yes ? translatePage("Да") : translatePage("Нет")}<br />
+              {actual?.confirmed ? <>{translatePage("Результат: ")}{actual[kind] === answer.id ? translatePage("Да") : translatePage("Нет")} · {(actual[kind] === answer.id) === answer.yes ? translatePage("Угадано") : translatePage("Не угадано")}</> : translatePage("Ожидаем подтверждённые таблицы чемпионата.")}</p>;
           })}
         </section>}
-        {result.data.race_facts && <details className="review-facts" aria-label="Дополнительные данные гонки"><summary>Данные гонки<span>Источники, круги и сходы</span></summary><div className="review-facts-content">
-          <p className="review-facts-source">Источник: {result.data.race_facts.source}</p>
+        {result.data.race_facts && <details className="review-facts" aria-label={translatePage("Дополнительные данные гонки")}><summary>{translatePage("Данные гонки")}<span>{translatePage("Источники, круги и сходы")}</span></summary><div className="review-facts-content">
+          <p className="review-facts-source">{translatePage("Источник: ")}{result.data.race_facts.source}</p>
           {confirmedFactsNote(result.data.race_facts.note, result.data.items) && <p>{confirmedFactsNote(result.data.race_facts.note, result.data.items)}</p>}
-          {result.data.race_facts.fastest_lap && <p>Лучший круг: {result.data.race_facts.fastest_lap.driver} · {lapTime(result.data.race_facts.fastest_lap.seconds)}{optionalNumber(result.data.race_facts.fastest_lap.lap) !== null ? ` · круг ${result.data.race_facts.fastest_lap.lap}` : ''}</p>}
-          {!!result.data.race_facts.laps?.length && <details><summary>Времена зачтённых кругов ({result.data.race_facts.laps.length})</summary>
-            <ul>{result.data.race_facts.laps.map((lap, index) => <li key={index}>{lap.driver} · круг {lap.lap} · {lapTime(lap.seconds)}</li>)}</ul>
+          {result.data.race_facts.fastest_lap && <p>{translatePage("Лучший круг: ")}{result.data.race_facts.fastest_lap.driver} · {lapTime(result.data.race_facts.fastest_lap.seconds)}{optionalNumber(result.data.race_facts.fastest_lap.lap) !== null ? translatePage(" · круг {{0}}", [(result.data.race_facts.fastest_lap.lap)]) : ''}</p>}
+          {!!result.data.race_facts.laps?.length && <details><summary>{translatePage("Времена зачтённых кругов (")}{result.data.race_facts.laps.length})</summary>
+            <ul>{result.data.race_facts.laps.map((lap, index) => <li key={index}>{lap.driver}{translatePage(" · круг ")}{lap.lap} · {lapTime(lap.seconds)}</li>)}</ul>
           </details>}
-          <h4>Сходы</h4>
-          {!!result.data.race_facts.first_retirement_drivers?.length && <p>Первая группа: {result.data.race_facts.first_retirement_drivers.map(code => value("first_retirement_driver", code, driverNames)).join(" · ")}.
-            {result.data.race_facts.retirement_order_method === "last_lap_chronology" ? " Установлена по хронологии последних кругов." : ""}</p>}
-          {!result.data.race_facts.retirement_order_confirmed && !result.data.race_facts.first_retirement_drivers?.length && <p>Точная последовательность сходов не подтверждена. Порядок списка не означает порядок сходов.</p>}
-          <ul>{result.data.race_facts.retirements?.map(row => <li key={row.driver}>{row.driver} · {resultStatus(row.status)}{optionalNumber(row.laps) !== null ? ` · завершено кругов: ${row.laps}` : ""}{row.time ? ` · ${localDateTime(row.time)}` : ""}</li>)}</ul>
-          <h4>Машина безопасности</h4>
-          <p>{result.data.race_facts.safety_car == null ? "Нет подтверждённых данных об SC." : result.data.race_facts.safety_car ? "SC выезжала." : "Выездов SC не было."} VSC показана отдельно и не считается выездом SC.</p>
-          <ul>{result.data.race_facts.safety_events?.map((event, index) => <li key={index}>{event.type} · {localDateTime(event.time)}{event.status === "7" ? " · завершение режима" : " · начало режима"}</li>)}</ul>
+          <h4>{translatePage("Сходы")}</h4>
+          {!!result.data.race_facts.first_retirement_drivers?.length && <p>{translatePage("Первая группа: ")}{result.data.race_facts.first_retirement_drivers.map(code => value("first_retirement_driver", code, driverNames)).join(" · ")}.
+            {result.data.race_facts.retirement_order_method === "last_lap_chronology" ? translatePage(" Установлена по хронологии последних кругов.") : ""}</p>}
+          {!result.data.race_facts.retirement_order_confirmed && !result.data.race_facts.first_retirement_drivers?.length && <p>{translatePage("Точная последовательность сходов не подтверждена. Порядок списка не означает порядок сходов.")}</p>}
+          <ul>{result.data.race_facts.retirements?.map(row => <li key={row.driver}>{row.driver} · {resultStatus(row.status)}{optionalNumber(row.laps) !== null ? translatePage(" · завершено кругов: {{0}}", [(row.laps)]) : ""}{row.time ? ` · ${localDateTime(row.time)}` : ""}</li>)}</ul>
+          <h4>{translatePage("Машина безопасности")}</h4>
+          <p>{result.data.race_facts.safety_car == null ? translatePage("Нет подтверждённых данных об SC.") : result.data.race_facts.safety_car ? translatePage("SC выезжала.") : translatePage("Выездов SC не было.")}{translatePage(" VSC показана отдельно и не считается выездом SC.")}</p>
+          <ul>{result.data.race_facts.safety_events?.map((event, index) => <li key={index}>{event.type} · {localDateTime(event.time)}{event.status === "7" ? translatePage(" · завершение режима") : translatePage(" · начало режима")}</li>)}</ul>
         </div></details>}
       </>}
     </div>

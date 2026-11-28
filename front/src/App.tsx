@@ -16,19 +16,22 @@ import { RouterProvider } from "react-router-dom"
 import { router } from "./router"
 import { HeroDataProvider } from "./context/HeroDataContext"
 import { ScrollToTop } from "./components/ScrollToTop"
+import { LanguageProvider } from './components/LanguageProvider';
 
 const TrophyUnlock = lazy(() => import('./components/TrophyUnlock'));
 
 function App() {
   useEffect(observeActions, []);
   return (
-    <HeroDataProvider>
-      <div className="root">
-        <RouterProvider router={router} />
-      </div>
-      <ScrollToTop />
-      <Suspense fallback={null}><TrophyUnlock /></Suspense>
-    </HeroDataProvider>
+    <LanguageProvider>
+      <HeroDataProvider>
+        <div className="root">
+          <RouterProvider router={router} />
+        </div>
+        <ScrollToTop />
+        <Suspense fallback={null}><TrophyUnlock /></Suspense>
+      </HeroDataProvider>
+    </LanguageProvider>
   )
 }
 

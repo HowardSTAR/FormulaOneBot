@@ -21,11 +21,12 @@ export function raceStart(sessions: SessionItem[], race: NextRaceResponse | null
     /^(гонка|race)$/i.test(race.next_session_name?.trim() || '') ? race.next_session_iso : null, race.date];
   return candidates.find((iso): iso is string => Boolean(iso && /T\d{2}:\d{2}.*(?:Z|[+-]\d{2}:\d{2})$/i.test(iso) && Number.isFinite(Date.parse(iso)))) || null;
 }
-export function countdownLabel(iso: string, now: number): string {
+export function countdownLabel(iso: string, now: number, language: 'ru' | 'en' = 'ru'): string {
   const target = Date.parse(iso);
-  if (!Number.isFinite(target)) return 'Время уточняется';
+  if (!Number.isFinite(target)) return language === 'en' ? 'Time to be confirmed' : 'Время уточняется';
   const minutes = Math.max(0, Math.ceil((target - now) / 60000));
-  if (!minutes) return 'Старт по расписанию';
+  if (!minutes) return language === 'en' ? 'Scheduled start' : 'Старт по расписанию';
   const days = Math.floor(minutes / 1440), hours = Math.floor((minutes % 1440) / 60), rest = minutes % 60;
+  if (language === 'en') return `In ${days ? `${days}d ` : ''}${hours ? `${hours}h ` : ''}${rest || (!days && !hours) ? `${rest}m` : ''}`.trim();
   return `Через ${days ? `${days} д ` : ''}${hours ? `${hours} ч ` : ''}${rest || (!days && !hours) ? `${rest} мин` : ''}`.trim();
 }

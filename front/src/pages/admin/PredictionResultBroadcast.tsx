@@ -1,3 +1,4 @@
+import { useLanguage as usePageLanguage } from '../../helpers/language';
 import { useEffect, useState } from 'react';
 import { apiRequest } from '../../helpers/api';
 
@@ -12,6 +13,7 @@ const endpoint = '/api/admin/tools/prediction-results';
 export function PredictionResultBroadcast({season, round, disabled, onBusy}: {
   season:number; round:number; disabled:boolean; onBusy:(busy:boolean)=>void;
 }) {
+  const { t: translatePage } = usePageLanguage();
   const [preview, setPreview] = useState<Preview|null>(null);
   const [confirmation, setConfirmation] = useState('');
   const [loading, setLoading] = useState(true);
@@ -45,29 +47,27 @@ export function PredictionResultBroadcast({season, round, disabled, onBusy}: {
     } finally {setSending(false); onBusy(false);}
   };
 
-  return <section className="prediction-broadcast" aria-label="Рассылка итогов прогнозов">
-    <h3>Рассылка итогов · {season}, этап {round}</h3>
-    <p>Отправьте сохранённые результаты этапа в Telegram и уведомления сайта. Пересчёт для отправки не требуется.</p>
-    <button disabled={disabled || sending || loading} onClick={() => setRevision(value => value + 1)}>Обновить предпросмотр рассылки</button>
-    {loading && <p role="status">Загружаем итоги и получателей…</p>}
-    {error && <p role="alert" className="admin-notice error">{error}</p>}
+  return <section className="prediction-broadcast" aria-label={translatePage("Рассылка итогов прогнозов")}>
+    <h3>{translatePage("Рассылка итогов · ")}{season}{translatePage(", этап ")}{round}</h3>
+    <p>{translatePage("Отправьте сохранённые результаты этапа в Telegram и уведомления сайта. Пересчёт для отправки не требуется.")}</p>
+    <button disabled={disabled || sending || loading} onClick={() => setRevision(value => value + 1)}>{translatePage("Обновить предпросмотр рассылки")}</button>
+    {loading && <p role="status">{translatePage("Загружаем итоги и получателей…")}</p>}
+    {error && <p role="alert" className="admin-notice error">{translatePage(error)}</p>}
     {preview && <>
-      <p><strong>{preview.event_name}</strong> · рассчитано прогнозов: {preview.participants}.</p>
-      {preview.provisional && <p>Часть фактов ещё не подтверждена. Сообщение будет отправлено как предварительные итоги.</p>}
+      <p><strong>{preview.event_name}</strong>{translatePage(" · рассчитано прогнозов: ")}{preview.participants}.</p>
+      {preview.provisional && <p>{translatePage("Часть фактов ещё не подтверждена. Сообщение будет отправлено как предварительные итоги.")}</p>}
       <pre className="prediction-broadcast-preview">{preview.body}</pre>
-      <p>Получатели: Telegram — {preview.recipients.telegram}, веб — {preview.recipients.web}.</p>
-      {preview.already_sent && !receipt && <p role="status">Эти итоги уже отправлены вручную. Повторная рассылка тех же результатов не создаётся.</p>}
+      <p>{translatePage("Получатели: Telegram — ")}{preview.recipients.telegram}{translatePage(", веб — ")}{preview.recipients.web}.</p>
+      {preview.already_sent && !receipt && <p role="status">{translatePage("Эти итоги уже отправлены вручную. Повторная рассылка тех же результатов не создаётся.")}</p>}
       {!preview.already_sent && <fieldset disabled={disabled || sending}>
-        <label>Для отправки в Telegram и веб введите ОТПРАВИТЬ
-          <input value={confirmation} onChange={event => setConfirmation(event.target.value)} autoComplete="off"/>
+        <label>{translatePage("Для отправки в Telegram и веб введите ОТПРАВИТЬ")}<input value={confirmation} onChange={event => setConfirmation(event.target.value)} autoComplete="off"/>
         </label>
         <button disabled={confirmation !== 'ОТПРАВИТЬ' || !preview.recipients.telegram && !preview.recipients.web}
-                onClick={() => void send()}>{sending ? 'Создаём рассылку…' : 'Разослать итоги в Telegram и веб'}</button>
+                onClick={() => void send()}>{sending ? translatePage("Создаём рассылку…") : translatePage("Разослать итоги в Telegram и веб")}</button>
       </fieldset>}
-      <small>Telegram доставляет работающий бот. В вебе сообщение появится в «Уведомлениях», а push получат подписанные устройства. После изменения результатов можно отправить новые итоги.</small>
+      <small>{translatePage("Telegram доставляет работающий бот. В вебе сообщение появится в «Уведомлениях», а push получат подписанные устройства. После изменения результатов можно отправить новые итоги.")}</small>
     </>}
     {receipt && <p role="status" className="admin-notice success">
-      {receipt.already_sent ? 'Эти итоги уже отправлены.' : 'Рассылка создана.'} Telegram: {receipt.recipients.telegram} получателей в очереди; веб: {receipt.recipients.web} уведомлений. Дубли не созданы.
-    </p>}
+      {receipt.already_sent ? translatePage("Эти итоги уже отправлены.") : translatePage("Рассылка создана.")} Telegram: {receipt.recipients.telegram}{translatePage(" получателей в очереди; веб: ")}{receipt.recipients.web}{translatePage(" уведомлений. Дубли не созданы.")}</p>}
   </section>;
 }

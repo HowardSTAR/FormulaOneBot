@@ -1,3 +1,4 @@
+import { useLanguage as usePageLanguage } from '../../helpers/language';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { apiAssetUrl, apiRequest } from '../../helpers/api';
 import { avatarUrl, type Avatar } from '../profile/avatar';
@@ -33,6 +34,7 @@ export default function RegistrationWizard({ value, onChange, busy, error, onCom
   value: RegistrationProfile; onChange: (value: RegistrationProfile) => void; busy: boolean;
   error: string; onComplete: () => void; onClose: () => void;
 }) {
+  const { t: translatePage } = usePageLanguage();
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const nickname = useRef<HTMLInputElement>(null);
@@ -116,9 +118,9 @@ export default function RegistrationWizard({ value, onChange, busy, error, onCom
     onCancel={event => { event.preventDefault(); if (!busy) onClose(); }}>
     <form onSubmit={next}>
       <header className="registration-step-header">
-        <div><p className="registration-step-counter" aria-live="polite">НАСТРОЙКА ПРОФИЛЯ · ШАГ {step + 1} ИЗ {titles.length}</p>
+        <div><p className="registration-step-counter" aria-live="polite">{translatePage("НАСТРОЙКА ПРОФИЛЯ · ШАГ ")}{step + 1}{translatePage(" ИЗ ")}{titles.length}</p>
           <h2 id="registration-step-title" ref={heading} tabIndex={-1}>{titles[step]}</h2></div>
-        <button type="button" className="registration-step-close" aria-label="Закрыть настройку профиля" disabled={busy} onClick={onClose}>×</button>
+        <button type="button" className="registration-step-close" aria-label={translatePage("Закрыть настройку профиля")} disabled={busy} onClick={onClose}>×</button>
       </header>
       <div className="registration-step-progress" aria-hidden="true">{titles.map((title, index) => <span key={title} data-done={index <= step || undefined} />)}</div>
       <div className="registration-step-body">
@@ -129,17 +131,16 @@ export default function RegistrationWizard({ value, onChange, busy, error, onCom
           'Выберите любимые команды. Избранное можно добавить или изменить позже в профиле.',
         ][step]}</p>
         <fieldset className="registration-step-fields" disabled={busy}>
-          {step === 0 && <><label>Ник на сайте
-            <input ref={nickname} name="nickname" autoComplete="nickname" required minLength={2} maxLength={32}
+          {step === 0 && <><label>{translatePage("Ник на сайте")}<input ref={nickname} name="nickname" autoComplete="nickname" required minLength={2} maxLength={32}
               value={value.display_name} onChange={e => { onChange({ ...value, display_name: e.target.value }); setNameError(''); }}
-              aria-describedby="registration-nickname-hint" aria-invalid={Boolean(nameError)} placeholder="Например, TurboPilot" />
-          </label><p id="registration-nickname-hint" className="registration-step-description">От 2 до 32 символов.</p>
+              aria-describedby="registration-nickname-hint" aria-invalid={Boolean(nameError)} placeholder={translatePage("Например, TurboPilot")} />
+          </label><p id="registration-nickname-hint" className="registration-step-description">{translatePage("От 2 до 32 символов.")}</p>
             {nameError && <p className="registration-step-error" role="alert">{nameError}</p>}</>}
           {step === 1 && <div className="registration-step-avatar">
-            <img src={avatarUrl(value.avatar)} alt="Выбранный аватар" width="160" height="160" />
+            <img src={avatarUrl(value.avatar)} alt={translatePage("Выбранный аватар")} width="160" height="160" />
             {(['helmet', 'suit', 'background'] as const).map(part => <fieldset key={part}
-              className="registration-avatar-options" aria-label={avatarChoices[part].title}>
-              <legend>{avatarChoices[part].title}<span>{avatarChoices[part].labels[avatarVariants[part].indexOf(value.avatar[part])]}</span></legend>
+              className="registration-avatar-options" aria-label={translatePage(avatarChoices[part].title)}>
+              <legend>{translatePage(avatarChoices[part].title)}<span>{avatarChoices[part].labels[avatarVariants[part].indexOf(value.avatar[part])]}</span></legend>
               <div className="registration-avatar-grid" data-part={part}>
                 {avatarVariants[part].map((id, index) => <label key={id} className="registration-avatar-choice" title={avatarChoices[part].labels[index]}>
                   <input type="radio" name={`avatar-${part}`} value={id} aria-label={avatarChoices[part].labels[index]}
@@ -154,9 +155,9 @@ export default function RegistrationWizard({ value, onChange, busy, error, onCom
             </fieldset>)}
           </div>}
           {step >= 2 && <>
-            {loading && <p role="status">Загружаем пилотов и команды…</p>}
-            {loadError && <div role="status"><p>{loadError}</p><button type="button" className="account-secondary" onClick={() => setAttempt(n => n + 1)}>Повторить загрузку</button></div>}
-            <fieldset className="registration-step-choices"><legend aria-live="polite">Выбрано: {step === 2 ? value.favorite_drivers.length : value.favorite_teams.length}</legend>
+            {loading && <p role="status">{translatePage("Загружаем пилотов и команды…")}</p>}
+            {loadError && <div role="status"><p>{loadError}</p><button type="button" className="account-secondary" onClick={() => setAttempt(n => n + 1)}>{translatePage("Повторить загрузку")}</button></div>}
+            <fieldset className="registration-step-choices"><legend aria-live="polite">{translatePage("Выбрано: ")}{step === 2 ? value.favorite_drivers.length : value.favorite_teams.length}</legend>
               <div className="registration-favorites-grid">{step === 2 ? drivers.map(driver => <label key={`${seasons.drivers}:${driver.code}`}>
                 <input type="checkbox" checked={value.favorite_drivers.includes(driver.code)} onChange={() => onChange({ ...value, favorite_drivers: toggle(value.favorite_drivers, driver.code) })} />
                 <FavoriteImage src={apiAssetUrl('/api/pilot-portrait', { code: driver.code, name: driver.name, season: seasons.drivers, strict: true, v: 3 })} fallback={driver.code} />
@@ -170,12 +171,12 @@ export default function RegistrationWizard({ value, onChange, busy, error, onCom
             </fieldset>
           </>}
         </fieldset>
-        {step === 3 && <p className="registration-step-summary">Профиль «{value.display_name}» · Пилоты: {value.favorite_drivers.length} · Команды: {value.favorite_teams.length}. После регистрации откроется профиль со знакомством с сайтом. Код из письма можно ввести там.</p>}
+        {step === 3 && <p className="registration-step-summary">{translatePage("Профиль «")}{value.display_name}{translatePage("» · Пилоты: ")}{value.favorite_drivers.length}{translatePage(" · Команды: ")}{value.favorite_teams.length}{translatePage(". После регистрации откроется профиль со знакомством с сайтом. Код из письма можно ввести там.")}</p>}
       </div>
       <footer className="registration-step-footer">
-        {error && <p ref={errorNotice} tabIndex={-1} className="registration-step-error" role="alert">{error}</p>}
-        <div><button type="button" className="account-secondary" disabled={busy} onClick={() => step ? setStep(step - 1) : onClose()}>{step ? 'Назад' : 'К email и паролю'}</button>
-          <button className="account-primary" disabled={busy}>{busy ? 'Создаём профиль…' : step === 3 ? 'Создать профиль' : 'Продолжить'}</button></div>
+        {error && <p ref={errorNotice} tabIndex={-1} className="registration-step-error" role="alert">{translatePage(error)}</p>}
+        <div><button type="button" className="account-secondary" disabled={busy} onClick={() => step ? setStep(step - 1) : onClose()}>{step ? translatePage("Назад") : translatePage("К email и паролю")}</button>
+          <button className="account-primary" disabled={busy}>{busy ? translatePage("Создаём профиль…") : step === 3 ? translatePage("Создать профиль") : translatePage("Продолжить")}</button></div>
       </footer>
     </form>
   </dialog>;

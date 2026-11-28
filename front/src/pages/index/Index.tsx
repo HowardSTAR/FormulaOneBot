@@ -1,3 +1,4 @@
+import { useLanguage } from '../../helpers/language';
 import { useEffect } from 'react';
 import { useHeroData } from '../../context/useHeroData';
 import { useAuthState } from '../../helpers/auth';
@@ -17,6 +18,7 @@ import './home-desktop.css';
 export type { NextRaceResponse, SessionItem } from '../../context/HeroDataContext';
 
 export default function IndexPage() {
+  const { t } = useLanguage();
   const { nextRace, schedule, userTz, loaded, load } = useHeroData();
   const auth = useAuthState();
   const overview = useMediaQuery('(min-width: 1200px)');
@@ -25,7 +27,7 @@ export default function IndexPage() {
   useEffect(() => { if (!loaded) void load(); }, [loaded, load]);
 
   return <main className="home-screen" data-overview={overview || undefined} data-section={section} data-account={auth.signedIn ? 'member' : 'guest'} id="home-content" tabIndex={-1}>
-    <h1 className="home-sr-only">{section === 'season' ? 'Формула-1' : section === 'games' ? 'Игры' : section === 'guide' ? 'Справка и отзывы' : 'Подписка'}</h1>
+    <h1 className="home-sr-only">{t(section === 'season' ? 'Формула-1' : section === 'games' ? 'Игры' : section === 'guide' ? 'Справка и отзывы' : 'Подписка')}</h1>
     <HomeShowcase season={season} section={section} />
     {section === 'season' ? <>
     <div className="home-season-column">

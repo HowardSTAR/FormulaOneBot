@@ -1,3 +1,4 @@
+import { useLanguage as usePageLanguage } from '../../helpers/language';
 export type ReactionDesktopStatus =
   | "idle"
   | "starting"
@@ -17,8 +18,9 @@ type ReactionDesktopSceneProps = {
 };
 
 function DesktopF1Car() {
+  const { t: translatePage } = usePageLanguage();
   return (
-    <svg className="reaction-desktop-car" viewBox="0 0 420 640" role="img" aria-label="Болид Formula 1">
+    <svg className="reaction-desktop-car" viewBox="0 0 420 640" role="img" aria-label={translatePage("Болид Formula 1")}>
       <defs>
         <linearGradient id="carBody" x1="0" y1="0" x2="1" y2="1">
           <stop offset="0" stopColor="#d6d9de" />
@@ -73,8 +75,7 @@ function DesktopF1Car() {
   );
 }
 
-function getStatusCopy(status: ReactionDesktopStatus, activeLights: number, totalLights: number) {
-  if (status === "starting") return `ОГНИ ${activeLights}/${totalLights}`;
+function getStatusCopy(status: ReactionDesktopStatus) {
   if (status === "armed") return "ЖДИТЕ СИГНАЛ";
   if (status === "running") return "СТАРТ!";
   if (status === "finished") return "РЕЗУЛЬТАТ";
@@ -99,13 +100,14 @@ export function ReactionDesktopScene({
   bestTimeMs,
   onAction,
 }: ReactionDesktopSceneProps) {
+  const { t: translatePage } = usePageLanguage();
   const resultText =
     status === "false-start"
       ? "Фальстарт! Вы нажали слишком рано"
       : status === "finished" && resultTimeMs != null
-        ? `Ваше время: ${Math.round(resultTimeMs)} мс`
+        ? translatePage("Ваше время: {{0}} мс", [Math.round(resultTimeMs)])
         : status === "running"
-          ? `${Math.round(currentTimeMs)} мс`
+          ? translatePage("{{0}} мс", [Math.round(currentTimeMs)])
           : status === "starting" || status === "armed"
             ? "Не нажимайте до погасания огней"
             : "Сконцентрируйтесь на стартовых огнях";
@@ -113,9 +115,9 @@ export function ReactionDesktopScene({
   return (
     <section className={`reaction-desktop-stage is-${status}`} data-game-state={status} aria-live="polite">
       <div className="reaction-desktop-grid" aria-hidden="true" />
-      <div className="reaction-desktop-status">{getStatusCopy(status, activeLights, totalLights)}</div>
+      <div className="reaction-desktop-status">{status === "starting" ? translatePage("ОГНИ {{0}}/{{1}}", [activeLights, totalLights]) : translatePage(getStatusCopy(status))}</div>
 
-      <div className="reaction-desktop-lights" aria-label={`${activeLights} из ${totalLights} стартовых огней горят`}>
+      <div className="reaction-desktop-lights" aria-label={translatePage("{{0}} из {{1}} стартовых огней горят", [(activeLights), (totalLights)])}>
         {Array.from({ length: totalLights }).map((_, index) => (
           <div key={index} className={`reaction-desktop-light ${index < activeLights ? "is-lit" : ""}`}>
             <span />
@@ -130,16 +132,15 @@ export function ReactionDesktopScene({
       </div>
 
       <div className={`reaction-desktop-result ${status === "false-start" ? "is-error" : ""}`}>
-        <strong>{resultText}</strong>
-        {bestTimeMs != null && <span>Лучшее время: {Math.round(bestTimeMs)} мс</span>}
+        <strong>{translatePage(resultText)}</strong>
+        {bestTimeMs != null && <span>{translatePage("Лучшее время: ")}{Math.round(bestTimeMs)}{translatePage(" мс")}</span>}
       </div>
 
       <div className="reaction-desktop-controls">
         <button type="button" className="reaction-desktop-start" onClick={onAction}>
-          {getActionLabel(status)}
+          {translatePage(getActionLabel(status))}
         </button>
-        <div className="reaction-desktop-hint">
-          Нажмите кнопку или клавишу <kbd>Пробел</kbd> <span>(Space)</span>
+        <div className="reaction-desktop-hint">{translatePage("Нажмите кнопку или клавишу ")}<kbd>{translatePage("Пробел")}</kbd> <span>(Space)</span>
         </div>
       </div>
     </section>

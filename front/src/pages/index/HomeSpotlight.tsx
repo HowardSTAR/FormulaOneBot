@@ -1,3 +1,5 @@
+import { useLanguage as usePageLanguage } from '../../helpers/language';
+import { useLanguage } from '../../helpers/language';
 import { useEffect, useLayoutEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useHeroData } from '../../context/useHeroData';
@@ -24,13 +26,14 @@ function MediaImage({ sources, className }: { sources: string[]; className: stri
   return <img className={className} src={sources[index]} alt="" width="640" height="400" loading="lazy" decoding="async" onError={() => setIndex(value => value + 1)} />;
 }
 function FavoriteSlide({ slot, season, loaded, failed, favoritesPath, onRetry, favoritesFailed }: { slot: SpotlightSlot; season: number; loaded: boolean; failed: boolean; favoritesPath: string; onRetry: () => void; favoritesFailed: boolean }) {
+  const { t: translatePage } = usePageLanguage();
   const { entry, kind, favorite, unavailable } = slot;
   const team = kind === 'team';
-  if (!entry) return <section className="home-favorite-card home-favorite-empty" aria-label={team ? 'Команда' : 'Пилот'}>
+  if (!entry) return <section className="home-favorite-card home-favorite-empty" aria-label={team ? translatePage("Команда") : translatePage("Пилот")}>
     <HomeIcon name={team ? 'teams' : 'drivers'} />
-    <h2>{!loaded ? 'Загружаем…' : failed ? 'Данные недоступны' : unavailable ? 'Нет данных за этот сезон' : team ? 'Ваша команда' : 'Ваш пилот'}</h2>
-    <p>{unavailable ? 'Сохранённый выбор остаётся в избранном.' : 'Выберите, за кем следить в чемпионате.'}</p>
-    {failed ? <button type="button" className="home-glass-button" onClick={onRetry}>Обновить данные</button> : <Link className="home-glass-button" to={favoritesPath}>Выбрать {team ? 'команду' : 'пилота'}<HomeIcon name="chevronRight" /></Link>}
+    <h2>{!loaded ? translatePage("Загружаем…") : failed ? translatePage("Данные недоступны") : unavailable ? translatePage("Нет данных за этот сезон") : team ? translatePage("Ваша команда") : translatePage("Ваш пилот")}</h2>
+    <p>{unavailable ? translatePage("Сохранённый выбор остаётся в избранном.") : translatePage("Выберите, за кем следить в чемпионате.")}</p>
+    {failed ? <button type="button" className="home-glass-button" onClick={onRetry}>{translatePage("Обновить данные")}</button> : <Link className="home-glass-button" to={favoritesPath}>{translatePage("Выбрать ")}{team ? translatePage("команду") : translatePage("пилота")}<HomeIcon name="chevronRight" /></Link>}
   </section>;
   const points = optionalNumber(entry.points), position = optionalNumber(entry.position);
   const details = team ? `/constructor-details?constructorId=${encodeURIComponent(entry.constructorId || entry.name)}&season=${season}`
@@ -43,27 +46,29 @@ function FavoriteSlide({ slot, season, loaded, failed, favoritesPath, onRetry, f
     {team && <span className="home-team-logo" aria-hidden="true"><TeamLogo name={entry.name} id={entry.constructorId} season={season} size={72} /></span>}
     <div className={team ? 'home-team-car' : 'home-favorite-watermark'} aria-hidden="true"><MediaImage key={media.logo[0]} sources={team ? media.car : media.logo} className="home-team-backdrop-image" /></div>
     <div className="home-favorite-copy">
-      <div className="home-favorite-kind"><HomeIcon name={favorite ? 'favorite' : team ? 'teams' : 'drivers'} /><span>{favorite ? team ? 'Избранная команда' : 'Избранный пилот' : team ? 'Лидер среди команд' : 'В лидерах сезона'}</span></div>
+      <div className="home-favorite-kind"><HomeIcon name={favorite ? 'favorite' : team ? 'teams' : 'drivers'} /><span>{favorite ? team ? translatePage("Избранная команда") : translatePage("Избранный пилот") : team ? translatePage("Лидер среди команд") : translatePage("В лидерах сезона")}</span></div>
       <div className="home-favorite-identity"><h2>{entry.name}</h2></div>
-      <p className="home-favorite-team">{team ? 'Кубок конструкторов' : entry.constructorName || `Сезон ${season}`}</p>
-      <dl className="home-favorite-stats"><div><dt>Очки</dt><dd>{points?.toLocaleString('ru-RU') ?? '—'}</dd></div><div><dt>Место</dt><dd>{position && position > 0 ? position : '—'}</dd></div></dl>
-      {favoritesFailed && <div className="home-favorite-error" role="status">Избранное не загрузилось. Показаны лидеры. <button type="button" className="home-glass-button" onClick={onRetry}>Повторить</button></div>}
+      <p className="home-favorite-team">{team ? translatePage("Кубок конструкторов") : entry.constructorName || translatePage("Сезон {{0}}", [(season)])}</p>
+      <dl className="home-favorite-stats"><div><dt>{translatePage("Очки")}</dt><dd>{points?.toLocaleString('ru-RU') ?? '—'}</dd></div><div><dt>{translatePage("Место")}</dt><dd>{position && position > 0 ? position : '—'}</dd></div></dl>
+      {favoritesFailed && <div className="home-favorite-error" role="status">{translatePage("Избранное не загрузилось. Показаны лидеры. ")}<button type="button" className="home-glass-button" onClick={onRetry}>{translatePage("Повторить")}</button></div>}
     </div>
     {!team && <div className="home-spotlight-art" aria-hidden="true"><DriverPortrait code={entry.code} name={entry.name} season={season} src={src} /></div>}
     <Link className="home-favorite-name home-favorite-open" to={details} aria-label={`${team ? 'О команде' : 'О пилоте'}: ${entry.name}`} />
   </section>;
 }
 function PersonalizeSlide() {
+  const { t } = useLanguage();
   return <section className="home-favorite-card home-personalize" aria-labelledby="home-personalize-title">
     <div className="home-favorite-copy">
-      <h2 id="home-personalize-title">Ваша команда.<br />Ваши пилоты.</h2>
-      <p>Зарегистрируйтесь, чтобы видеть здесь своих фаворитов и их очки.</p>
-      <Link className="home-glass-button home-glass-button--primary" to="/account?mode=register">Создать аккаунт<HomeIcon name="chevronRight" /></Link>
+      <h2 id="home-personalize-title">{t('Ваша команда.')}<br />{t('Ваши пилоты.')}</h2>
+      <p>{t('Зарегистрируйтесь, чтобы видеть здесь своих фаворитов и их очки.')}</p>
+      <Link className="home-glass-button home-glass-button--primary" to="/account?mode=register">{t('Создать аккаунт')}<HomeIcon name="chevronRight" /></Link>
     </div>
     <div className="home-personalize-symbols" aria-hidden="true"><span><HomeIcon name="drivers" /></span><span><HomeIcon name="drivers" /></span><span><HomeIcon name="teams" /></span></div>
   </section>;
 }
 export function HomeSpotlight({ season }: { season: number }) {
+  const { t: translatePage } = usePageLanguage();
   const hero = useHeroData(), auth = useAuthState();
   const wide = useMediaQuery('(min-width: 1200px)');
   const { data, retry } = useSpotlightData(season, auth);
@@ -97,23 +102,23 @@ export function HomeSpotlight({ season }: { season: number }) {
     return () => { observer.disconnect(); screen.style.removeProperty('--home-team-height'); };
   }, [wide, auth.signedIn, viewport]);
   const favoritesPath = auth.signedIn ? '/favorites' : '/account';
-  return <section className="home-spotlight" aria-label="Гонка, пилоты и команда" aria-roledescription={wide ? undefined : 'карусель'}>
-    <div className="home-spotlight-viewport" ref={viewport} tabIndex={wide ? undefined : 0} aria-label="Слайды гонки, пилотов и команды" onKeyDown={event => {
+  return <section className="home-spotlight" aria-label={translatePage("Гонка, пилоты и команда")} aria-roledescription={wide ? undefined : 'карусель'}>
+    <div className="home-spotlight-viewport" ref={viewport} tabIndex={wide ? undefined : 0} aria-label={translatePage("Слайды гонки, пилотов и команды")} onKeyDown={event => {
       if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') { event.preventDefault(); select(active + (event.key === 'ArrowRight' ? 1 : -1)); }
     }}>
       <div className="home-spotlight-buffer" aria-hidden="true" inert />
-      <div className="home-spotlight-slide" data-slide-index="0" role="group" aria-roledescription={wide ? undefined : 'слайд'} aria-label={wide ? 'Ближайшая гонка' : `1 из ${count} — ближайшая гонка`} inert={!wide && active !== 0}>
+      <div className="home-spotlight-slide" data-slide-index="0" role="group" aria-roledescription={wide ? undefined : 'слайд'} aria-label={wide ? translatePage("Ближайшая гонка") : translatePage("1 из {{0}} — ближайшая гонка", [(count)])} inert={!wide && active !== 0}>
         <Hero nextRace={hero.nextRace} schedule={hero.schedule} userTz={hero.userTz} loaded={hero.loaded} onRetry={() => void hero.load()} />
       </div>
-      {visibleSlots.map((slot, index) => <div key={keys[index + 1]} className="home-spotlight-slide" data-slide-index={index + 1} role="group" aria-roledescription={wide ? undefined : 'слайд'} aria-label={wide ? labels[index + 1] : `${index + 2} из ${count} — ${labels[index + 1]}`} inert={!wide && active !== index + 1}>
+      {visibleSlots.map((slot, index) => <div key={keys[index + 1]} className="home-spotlight-slide" data-slide-index={index + 1} role="group" aria-roledescription={wide ? undefined : 'слайд'} aria-label={wide ? labels[index + 1] : translatePage("{{0}} из {{1}} — {{2}}", [index + 2, count, translatePage(labels[index + 1])])} inert={!wide && active !== index + 1}>
         {guest && auth.loaded ? <PersonalizeSlide /> : <FavoriteSlide slot={slot} season={season} loaded={Boolean(data)} failed={Boolean(data?.failed)} favoritesPath={favoritesPath} onRetry={retry} favoritesFailed={Boolean(data?.favoritesFailed)} /> }
       </div>)}
       <div className="home-spotlight-buffer" aria-hidden="true" inert />
     </div>
     <div className="home-spotlight-controls">
-      <div className="home-spotlight-pages" aria-label="Выбрать слайд">{keys.map((key, index) => <button type="button" key={key} onClick={() => select(index)} aria-label={`${index + 1} из ${count}: ${labels[index]}`} aria-current={active === index ? 'true' : undefined}><span /></button>)}</div>
+      <div className="home-spotlight-pages" aria-label={translatePage("Выбрать слайд")}>{keys.map((key, index) => <button type="button" key={key} onClick={() => select(index)} aria-label={translatePage("{{0}} из {{1}}: {{2}}", [index + 1, count, translatePage(labels[index])])} aria-current={active === index ? 'true' : undefined}><span /></button>)}</div>
     </div>
-    <p className="home-sr-only" hidden={wide} aria-live="polite" aria-atomic="true">{active + 1} из {count}: {labels[active]}</p>
+    <p className="home-sr-only" hidden={wide} aria-live="polite" aria-atomic="true">{active + 1}{translatePage(" из ")}{count}: {translatePage(labels[active])}</p>
 
   </section>;
 }

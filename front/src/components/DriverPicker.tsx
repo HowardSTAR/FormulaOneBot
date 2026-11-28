@@ -1,3 +1,4 @@
+import { useLanguage as usePageLanguage } from '../helpers/language';
 import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { DriverPortrait } from './DriverPortrait';
@@ -14,6 +15,7 @@ export function DriverPicker({ drivers, value, season, label, disabled, onChange
   drivers: PickerDriver[]; value: string; season: number; label: string; disabled?: boolean; onChange: (code: string) => void;
   variant?: 'field' | 'slot'; marker?: string;
 }) {
+  const { t: translatePage } = usePageLanguage();
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
   const [position, setPosition] = useState({ top: 0, left: 0, width: 360, maxHeight: 500 });
@@ -53,12 +55,12 @@ export function DriverPicker({ drivers, value, season, label, disabled, onChange
         <span className="prediction-slot-marker" aria-hidden="true">{marker}</span>
         {selected && <Portrait key={`${season}:${selected.code}`} driver={selected} season={season} />}
         <span className="prediction-slot-copy">
-          {value ? <><small>{label}</small><strong>{selected?.name || value}</strong>{selected?.constructorName && <span>{selected.constructorName}</span>}</> : <strong>{label}</strong>}
+          {value ? <><small>{translatePage(label)}</small><strong>{selected?.name || value}</strong>{selected?.constructorName && <span>{selected.constructorName}</span>}</> : <strong>{translatePage(label)}</strong>}
         </span>
         <span className="prediction-slot-action" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round"><path d={value ? 'm9 5 7 7-7 7' : 'M12 5v14M5 12h14'} /></svg></span>
       </> : <>
         {selected && <Portrait key={`${season}:${selected.code}`} driver={selected} season={season} />}
-        <span>{selected?.name || value || "Выберите пилота"}</span><span aria-hidden="true">⌄</span>
+        <span>{selected?.name || value || translatePage("Выберите пилота")}</span><span aria-hidden="true">⌄</span>
       </>}
     </button>
     {open && createPortal(<div className="driver-picker-overlay" onClick={event => { if (event.target === event.currentTarget) close(); }}>
@@ -75,14 +77,14 @@ export function DriverPicker({ drivers, value, season, label, disabled, onChange
           }
         }}>
         <div className="driver-picker-handle" />
-        <header><div><h2 id={title}>Выберите пилота</h2><small>{label}</small></div><button type="button" aria-label="Закрыть выбор пилота" onClick={close}>×</button></header>
-        <input ref={input} className="driver-picker-search" aria-label="Поиск пилота" placeholder="Имя, команда или код" value={search} onChange={event => setSearch(event.target.value)} />
+        <header><div><h2 id={title}>{translatePage("Выберите пилота")}</h2><small>{translatePage(label)}</small></div><button type="button" aria-label={translatePage("Закрыть выбор пилота")} onClick={close}>×</button></header>
+        <input ref={input} className="driver-picker-search" aria-label={translatePage("Поиск пилота")} placeholder={translatePage("Имя, команда или код")} value={search} onChange={event => setSearch(event.target.value)} />
         <div className="driver-picker-list">
-          {!filtered.length && <p role="status">Пилоты не найдены</p>}
+          {!filtered.length && <p role="status">{translatePage("Пилоты не найдены")}</p>}
           {filtered.map(driver => <button type="button" key={driver.code} className={`driver-picker-option ${driver.code === value ? "is-selected" : ""}`}
             disabled={driver.disabled} aria-pressed={driver.code === value} onClick={() => { onChange(driver.code); close(); }}>
             <Portrait key={`${season}:${driver.code}`} driver={driver} season={season} />
-            <span className="driver-picker-name"><strong>{driver.name}</strong><small>{driver.disabled ? "Уже выбран на другое место" : driver.constructorName}</small></span>
+            <span className="driver-picker-name"><strong>{driver.name}</strong><small>{driver.disabled ? translatePage("Уже выбран на другое место") : driver.constructorName}</small></span>
             <span className="driver-picker-code">{driver.code}</span><span aria-hidden="true">{driver.code === value ? "✓" : ""}</span>
           </button>)}
         </div>

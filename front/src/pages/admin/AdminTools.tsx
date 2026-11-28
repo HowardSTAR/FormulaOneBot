@@ -1,3 +1,4 @@
+import { useLanguage as usePageLanguage } from '../../helpers/language';
 import { SelectField } from '../../components/CustomSelect';
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
@@ -16,6 +17,7 @@ const segments = {
 const blank = { title: "", body: "", url: "/notifications", segment: "selected", user_ids: "", driver: "", push: false };
 
 export function AdminNotifications({ adminId }: { adminId?: number }) {
+  const { t: translatePage, locale: interfaceLocale } = usePageLanguage();
   const [view, setView] = useState<"compose" | "history">("compose");
   const [form, setForm] = useState(blank);
   const [preview, setPreview] = useState<Preview | null>(null);
@@ -43,62 +45,63 @@ export function AdminNotifications({ adminId }: { adminId?: number }) {
     setNotice(`${result.already_sent ? "Этот запрос уже выполнен. " : ""}В историю записано: ${result.recipients}. Push поставлено в очередь: ${result.queued}.`);
     setPreview(null); setConfirmation(""); setForm(blank); setView("history");
   });
-  return <section className="admin-chart-card admin-tools"><nav className="admin-inline-actions admin-subnav" aria-label="Рассылки сайта">
-      <button type="button" disabled={busy} aria-pressed={view === "compose"} onClick={() => { setError(""); setView("compose"); }}>Новая рассылка</button>
-      <button type="button" disabled={busy} aria-pressed={view === "history"} onClick={() => { setError(""); setView("history"); }}>История</button>
+  return <section className="admin-chart-card admin-tools"><nav className="admin-inline-actions admin-subnav" aria-label={translatePage("Рассылки сайта")}>
+      <button type="button" disabled={busy} aria-pressed={view === "compose"} onClick={() => { setError(""); setView("compose"); }}>{translatePage("Новая рассылка")}</button>
+      <button type="button" disabled={busy} aria-pressed={view === "history"} onClick={() => { setError(""); setView("history"); }}>{translatePage("История")}</button>
     </nav>
-    {error && <p role="alert" className="admin-notice error">{error}</p>}{notice && <p role="status">{notice}</p>}
+    {error && <p role="alert" className="admin-notice error">{translatePage(error)}</p>}{notice && <p role="status">{translatePage(notice)}</p>}
     {view === "compose" && <fieldset disabled={busy}>
-      {!preview && <><p>До 1000 получателей из числа пользователей, открывавших уведомления сайта. Push можно подключить к рассылке.</p>
+      {!preview && <><p>{translatePage("До 1000 получателей из числа пользователей, открывавших уведомления сайта. Push можно подключить к рассылке.")}</p>
       <div className="at-columns">
-      <div className="at-fields"><label>Аудитория<SelectField value={form.segment} onChange={e => edit({ segment: e })}>
-        {Object.entries(segments).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+      <div className="at-fields"><label>{translatePage("Аудитория")}<SelectField value={form.segment} onChange={e => edit({ segment: e })}>
+        {Object.entries(segments).map(([value, label]) => <option key={value} value={value}>{translatePage(label)}</option>)}
       </SelectField></label>
-      {form.segment === "selected" && <><label>Поиск пользователя<input value={search} onChange={e => setSearch(e.target.value)} placeholder="Имя, email или Telegram" /></label>
-        <button onClick={() => void run(async () => setPeople((await apiRequest<{ items: Person[] }>("/api/admin/users", { search, page_size: 10 })).items))}>Найти</button>
-        <div className="at-actions">{people.map(p => <button key={p.id} onClick={() => edit({ user_ids: [...new Set([...form.user_ids.split(/[,\s]+/).filter(Boolean), String(p.id)])].join(", ") })}>+ #{p.id} · {p.display_name || p.telegram_username || "Без имени"}</button>)}</div>
-        <label>Внутренние ID, не Telegram ID<input value={form.user_ids} onChange={e => edit({ user_ids: e.target.value })} placeholder="12, 34" /></label>
-        <button disabled={!adminId} onClick={() => edit({ user_ids: String(adminId), segment: "selected" })}>Выбрать только мой аккаунт</button></>}
-      <label>Пилот в избранном — дополнительно<input value={form.driver} maxLength={3} placeholder="LEC; пусто — любой" onChange={e => edit({ driver: e.target.value.toUpperCase() })} /></label>
-      <label className="at-check"><input type="checkbox" checked={form.push} onChange={e => edit({ push: e.target.checked })} />Также отправить push на подписанные устройства</label></div>
-      <div className="at-fields"><label>Заголовок<input value={form.title} maxLength={120} onChange={e => edit({ title: e.target.value })} /></label>
-        <label>Текст<textarea rows={7} value={form.body} maxLength={1500} onChange={e => edit({ body: e.target.value })} /></label><small>{form.body.length}/1500 · обычный текст, без HTML</small>
-        <label>Переход внутри сайта<input value={form.url} onChange={e => edit({ url: e.target.value })} placeholder="/predictions" /></label>
+      {form.segment === "selected" && <><label>{translatePage("Поиск пользователя")}<input value={search} onChange={e => setSearch(e.target.value)} placeholder={translatePage("Имя, email или Telegram")} /></label>
+        <button onClick={() => void run(async () => setPeople((await apiRequest<{ items: Person[] }>("/api/admin/users", { search, page_size: 10 })).items))}>{translatePage("Найти")}</button>
+        <div className="at-actions">{people.map(p => <button key={p.id} onClick={() => edit({ user_ids: [...new Set([...form.user_ids.split(/[,\s]+/).filter(Boolean), String(p.id)])].join(", ") })}>+ #{p.id} · {p.display_name || p.telegram_username || translatePage("Без имени")}</button>)}</div>
+        <label>{translatePage("Внутренние ID, не Telegram ID")}<input value={form.user_ids} onChange={e => edit({ user_ids: e.target.value })} placeholder="12, 34" /></label>
+        <button disabled={!adminId} onClick={() => edit({ user_ids: String(adminId), segment: "selected" })}>{translatePage("Выбрать только мой аккаунт")}</button></>}
+      <label>{translatePage("Пилот в избранном — дополнительно")}<input value={form.driver} maxLength={3} placeholder={translatePage("LEC; пусто — любой")} onChange={e => edit({ driver: e.target.value.toUpperCase() })} /></label>
+      <label className="at-check"><input type="checkbox" checked={form.push} onChange={e => edit({ push: e.target.checked })} />{translatePage("Также отправить push на подписанные устройства")}</label></div>
+      <div className="at-fields"><label>{translatePage("Заголовок")}<input value={form.title} maxLength={120} onChange={e => edit({ title: e.target.value })} /></label>
+        <label>{translatePage("Текст")}<textarea rows={7} value={form.body} maxLength={1500} onChange={e => edit({ body: e.target.value })} /></label><small>{form.body.length}{translatePage("/1500 · обычный текст, без HTML")}</small>
+        <label>{translatePage("Переход внутри сайта")}<input value={form.url} onChange={e => edit({ url: e.target.value })} placeholder="/predictions" /></label>
       </div>
-    </div><button className="admin-primary-action" disabled={!form.title.trim() || !form.body.trim()} onClick={prepare}>Проверить аудиторию</button></>}
-    {preview && <article className="at-confirm"><h3>Проверьте перед отправкой</h3>
-      <p><strong>{segments[form.segment as keyof typeof segments]}</strong>{form.driver && ` · пилот ${form.driver}`}</p>
+    </div><button className="admin-primary-action" disabled={!form.title.trim() || !form.body.trim()} onClick={prepare}>{translatePage("Проверить аудиторию")}</button></>}
+    {preview && <article className="at-confirm"><h3>{translatePage("Проверьте перед отправкой")}</h3>
+      <p><strong>{segments[form.segment as keyof typeof segments]}</strong>{form.driver && translatePage(" · пилот {{0}}", [(form.driver)])}</p>
       <dl className="admin-review-metrics">
-        <div><dt>Получатели</dt><dd>{preview.count}</dd></div>
-        <div><dt>Push</dt><dd>{form.push ? `${preview.devices} устройств` : "Выключен"}</dd></div>
+        <div><dt>{translatePage("Получатели")}</dt><dd>{preview.count}</dd></div>
+        <div><dt>Push</dt><dd>{form.push ? translatePage("{{0}} устройств", [(preview.devices)]) : translatePage("Выключен")}</dd></div>
       </dl>
-      <div className="admin-message-preview"><h4>{form.title}</h4><p>{form.body}</p><small>Переход: {form.url}</small></div>
-      <p>Список зафиксирован на час. Изменение формы сбросит подтверждение. Архивные аккаунты и ушедшие получатели исключаются при отправке.</p>
-      {preview.sample.length > 0 && <p>Первые {preview.sample.length}: {preview.sample.map(p => `#${p.id} ${p.display_name || p.telegram_username || ""}`).join(", ")}</p>}
-      {form.push && !preview.push_enabled && <p role="alert">Push не настроен. Отключите его и проверьте аудиторию заново.</p>}
-      <label>Для реальной отправки введите ОТПРАВИТЬ<input value={confirmation} onChange={e => setConfirmation(e.target.value)} autoComplete="off" /></label>
+      <div className="admin-message-preview"><h4>{translatePage(form.title)}</h4><p>{form.body}</p><small>{translatePage("Переход: ")}{form.url}</small></div>
+      <p>{translatePage("Список зафиксирован на час. Изменение формы сбросит подтверждение. Архивные аккаунты и ушедшие получатели исключаются при отправке.")}</p>
+      {preview.sample.length > 0 && <p>{translatePage("Первые ")}{preview.sample.length}: {preview.sample.map(p => `#${p.id} ${p.display_name || p.telegram_username || ""}`).join(", ")}</p>}
+      {form.push && !preview.push_enabled && <p role="alert">{translatePage("Push не настроен. Отключите его и проверьте аудиторию заново.")}</p>}
+      <label>{translatePage("Для реальной отправки введите ОТПРАВИТЬ")}<input value={confirmation} onChange={e => setConfirmation(e.target.value)} autoComplete="off" /></label>
       <div className="admin-inline-actions">
-        <button type="button" onClick={() => { setPreview(null); setConfirmation(""); setError(""); }}>Вернуться к редактированию</button>
-        <button type="button" className="admin-primary-action" disabled={confirmation !== "ОТПРАВИТЬ" || !preview.count || (form.push && !preview.push_enabled)} onClick={send}>Отправить {preview.count} получателям</button>
+        <button type="button" onClick={() => { setPreview(null); setConfirmation(""); setError(""); }}>{translatePage("Вернуться к редактированию")}</button>
+        <button type="button" className="admin-primary-action" disabled={confirmation !== "ОТПРАВИТЬ" || !preview.count || (form.push && !preview.push_enabled)} onClick={send}>{translatePage("Отправить ")}{preview.count}{translatePage(" получателям")}</button>
       </div>
     </article>}</fieldset>}
-    {view === "history" && <><header><h3>Последние 50 проверок и отправок</h3><button disabled={busy} onClick={() => void run(load)}>Обновить</button></header>
-    <p>Повтор запроса не создаёт дубликаты. Новая проверка — независимая отправка. Очередь push не означает доставку.</p>
-    {history === null && !error && <p role="status">Загружаем историю…</p>}
-    {history?.length === 0 && <p>Пока нет отправок</p>}
-    <div className="at-history">{history?.map(b => <article key={b.id}><h4>{b.title}</h4><small>{new Date(b.created_at * 1000).toLocaleString("ru-RU")} · автор #{b.actor_id}</small>
-      <p>{b.sent_at ? `Записано в уведомления: ${b.recipients} · push поставлено в очередь: ${b.queued} · отмечено прочитанным: ${b.read_count}` : `Проверка аудитории: ${b.audience}. Не отправлено.`}</p>
-      <details><summary>Текст и ссылка</summary><p>{b.body}</p><code>{b.url}</code></details></article>)}</div></>}
+    {view === "history" && <><header><h3>{translatePage("Последние 50 проверок и отправок")}</h3><button disabled={busy} onClick={() => void run(load)}>{translatePage("Обновить")}</button></header>
+    <p>{translatePage("Повтор запроса не создаёт дубликаты. Новая проверка — независимая отправка. Очередь push не означает доставку.")}</p>
+    {history === null && !error && <p role="status">{translatePage("Загружаем историю…")}</p>}
+    {history?.length === 0 && <p>{translatePage("Пока нет отправок")}</p>}
+    <div className="at-history">{history?.map(b => <article key={b.id}><h4>{translatePage(b.title)}</h4><small>{new Date(b.created_at * 1000).toLocaleString(interfaceLocale)}{translatePage(" · автор #")}{b.actor_id}</small>
+      <p>{b.sent_at ? translatePage("Записано в уведомления: {{0}} · push поставлено в очередь: {{1}} · отмечено прочитанным: {{2}}", [(b.recipients), (b.queued), (b.read_count)]) : translatePage("Проверка аудитории: {{0}}. Не отправлено.", [(b.audience)])}</p>
+      <details><summary>{translatePage("Текст и ссылка")}</summary><p>{b.body}</p><code>{b.url}</code></details></article>)}</div></>}
   </section>;
 }
 
 export function AdminToolDirectory() {
-  return <section className="admin-chart-card admin-tools" aria-label="Быстрые переходы">
+  const { t: translatePage } = usePageLanguage();
+  return <section className="admin-chart-card admin-tools" aria-label={translatePage("Быстрые переходы")}>
     <ul className="admin-tool-links">
-      <li><Link to="/admin?section=control">Сообщение не дошло</Link><p>Выберите канал и проверьте статус задания. В боте используйте <code>/check_broadcast</code>.</p></li>
-      <li><Link to="/admin?section=recovery">В результатах не хватает факта</Link><p>Откройте нужный этап и запустите проверку. В боте доступна команда <code>/check_results</code>.</p></li>
-      <li><Link to="/prediction-analytics">Проверить математический прогноз</Link><p>Версии модели, вероятности и сравнение с результатами.</p></li>
-      <li><Link to="/notifications">Получать уведомления об ошибках</Link><p>Откройте уведомления и настройте push на текущем устройстве.</p></li>
+      <li><Link to="/admin?section=control">{translatePage("Сообщение не дошло")}</Link><p>{translatePage("Выберите канал и проверьте статус задания. В боте используйте ")}<code>/check_broadcast</code>.</p></li>
+      <li><Link to="/admin?section=recovery">{translatePage("В результатах не хватает факта")}</Link><p>{translatePage("Откройте нужный этап и запустите проверку. В боте доступна команда ")}<code>/check_results</code>.</p></li>
+      <li><Link to="/prediction-analytics">{translatePage("Проверить математический прогноз")}</Link><p>{translatePage("Версии модели, вероятности и сравнение с результатами.")}</p></li>
+      <li><Link to="/notifications">{translatePage("Получать уведомления об ошибках")}</Link><p>{translatePage("Откройте уведомления и настройте push на текущем устройстве.")}</p></li>
     </ul>
   </section>;
 }

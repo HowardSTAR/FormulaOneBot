@@ -1,3 +1,4 @@
+import { useLanguage as usePageLanguage } from '../../helpers/language';
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useSearchParams } from "react-router-dom";
 import { BackButton } from "../../components/BackButton";
@@ -30,6 +31,7 @@ function ChartIcon() {
 }
 
 function VotingPage() {
+  const { t: translatePage } = usePageLanguage();
   const [searchParams] = useSearchParams();
   const linkedSeason = Number(searchParams.get("season"));
   const linkedRound = Number(searchParams.get("round"));
@@ -264,11 +266,11 @@ function VotingPage() {
 
   return (
     <>
-      <BackButton>← Главное меню</BackButton>
+      <BackButton>{translatePage("← Главное меню")}</BackButton>
       <div className="voting-page-header">
         <div className="voting-page-heading">
-          <h2>Голосование</h2>
-          <div className="voting-season-title">СЕЗОН {year}</div>
+          <h2>{translatePage("Голосование")}</h2>
+          <div className="voting-season-title">{translatePage("СЕЗОН ")}{year}</div>
         </div>
 
         <div className="segmented-tabs voting-page-tabs">
@@ -284,9 +286,7 @@ function VotingPage() {
               hapticSelection();
               setTab("race");
             }}
-          >
-            Гонка
-          </button>
+          >{translatePage("Гонка")}</button>
           <button
             type="button"
             className={`segmented-tab ${tab === "driver" ? "active" : ""}`}
@@ -294,14 +294,12 @@ function VotingPage() {
               hapticSelection();
               setTab("driver");
             }}
-          >
-            Пилот дня
-          </button>
+          >{translatePage("Пилот дня")}</button>
         </div>
       </div>
 
-      {loading && <div className="loading full-width"><div className="spinner" /><div>Загрузка голосования...</div></div>}
-      {error && <PageFeedback message={error} retry={() => void loadData(year)} />}
+      {loading && <div className="loading full-width"><div className="spinner" /><div>{translatePage("Загрузка голосования...")}</div></div>}
+      {error && <PageFeedback message={translatePage(error)} retry={() => void loadData(year)} />}
       {voteError && <p role="alert" className="ui-warning">{voteError}</p>}
 
       {!loading && !error && (
@@ -317,14 +315,14 @@ function VotingPage() {
                   setChartExpanded((v) => !v);
                 }}
               >
-                <span className="voting-chart-title"><ChartIcon />Средняя оценка гонок по этапам</span>
+                <span className="voting-chart-title"><ChartIcon />{translatePage("Средняя оценка гонок по этапам")}</span>
                 <span className="voting-accordion-chevron">{chartExpanded ? "▼" : "▶"}</span>
               </button>
               <div className={`voting-chart-body ${chartExpanded ? "expanded" : ""}`}>
                 <div className="voting-accordion-inner">
                   {chartExpanded && (
                     <div className="voting-chart">
-                      <canvas ref={chartRaceRef} role="img" aria-label="Средние оценки гонок сообщества. Точные значения и ваши оценки — в таблице ниже." />
+                      <canvas ref={chartRaceRef} role="img" aria-label={translatePage("Средние оценки гонок сообщества. Точные значения и ваши оценки — в таблице ниже.")} />
                     </div>
                   )}
                 </div>
@@ -341,14 +339,14 @@ function VotingPage() {
                   setChartExpanded((v) => !v);
                 }}
               >
-                <span className="voting-chart-title"><ChartIcon />Голоса «Пилот дня» за сезон</span>
+                <span className="voting-chart-title"><ChartIcon />{translatePage("Голоса «Пилот дня» за сезон")}</span>
                 <span className="voting-accordion-chevron">{chartExpanded ? "▼" : "▶"}</span>
               </button>
               <div className={`voting-chart-body ${chartExpanded ? "expanded" : ""}`}>
                 <div className="voting-accordion-inner">
                   {chartExpanded && (
                     <div className="voting-chart">
-                      <canvas ref={chartDriverRef} role="img" aria-label="Количество голосов за пилотов дня. Точные значения — в таблице ниже." />
+                      <canvas ref={chartDriverRef} role="img" aria-label={translatePage("Количество голосов за пилотов дня. Точные значения — в таблице ниже.")} />
                     </div>
                   )}
                 </div>
@@ -357,11 +355,11 @@ function VotingPage() {
           )}
 
           <div className="voting-accordion-list">
-            <details><summary>Точные оценки и голоса</summary><div className="ui-table-scroll">
-              {tab === 'race' ? <table><caption>Оценки гонок: ваши и сообщества</caption><thead><tr><th>Этап</th><th>Ваша оценка</th><th>Средняя</th><th>Оценок</th></tr></thead><tbody>{finishedRaces.map(race => {
+            <details><summary>{translatePage("Точные оценки и голоса")}</summary><div className="ui-table-scroll">
+              {tab === 'race' ? <table><caption>{translatePage("Оценки гонок: ваши и сообщества")}</caption><thead><tr><th>{translatePage("Этап")}</th><th>{translatePage("Ваша оценка")}</th><th>{translatePage("Средняя")}</th><th>{translatePage("Оценок")}</th></tr></thead><tbody>{finishedRaces.map(race => {
                 const summary = stats.find(item => item.round === race.round);
-                return <tr key={race.round}><th scope="row">{race.event_name}</th><td>{raceVotes[race.round] ?? 'Не оценена'}</td><td>{summary?.count ? summary.avg.toFixed(1) : 'Нет оценок'}</td><td>{summary?.count ?? 0}</td></tr>;
-              })}</tbody></table> : <table><caption>Голоса за пилота дня</caption><thead><tr><th>Пилот</th><th>Голосов</th></tr></thead><tbody>{driverStats.map(item => <tr key={item.driver_code}><th scope="row">{drivers.find(driver => driver.code === item.driver_code)?.name || item.driver_code}</th><td>{item.count}</td></tr>)}</tbody></table>}
+                return <tr key={race.round}><th scope="row">{race.event_name}</th><td>{raceVotes[race.round] ?? translatePage("Не оценена")}</td><td>{summary?.count ? summary.avg.toFixed(1) : translatePage("Нет оценок")}</td><td>{summary?.count ?? 0}</td></tr>;
+              })}</tbody></table> : <table><caption>{translatePage("Голоса за пилота дня")}</caption><thead><tr><th>{translatePage("Пилот")}</th><th>{translatePage("Голосов")}</th></tr></thead><tbody>{driverStats.map(item => <tr key={item.driver_code}><th scope="row">{drivers.find(driver => driver.code === item.driver_code)?.name || item.driver_code}</th><td>{item.count}</td></tr>)}</tbody></table>}
             </div></details>
             {[...finishedRaces].sort((a,b) => b.round-a.round).map((race) => {
               const isExpanded = expandedRound === race.round;
@@ -387,8 +385,8 @@ function VotingPage() {
                     <span className="voting-accordion-badge">
                       {tab === "race"
                         ? myRaceVote
-                          ? `Ваша оценка: ${myRaceVote}/5`
-                          : "Вы не оценили"
+                          ? translatePage("Ваша оценка: {{0}}/5", [(myRaceVote)])
+                          : translatePage("Вы не оценили")
                         : myDriverVote
                           ? myDriverVote
                           : "—"}
@@ -397,7 +395,7 @@ function VotingPage() {
                   </button>
                   <div className={`voting-accordion-body ${isExpanded ? "expanded" : ""}`}>
                     <div className="voting-accordion-inner">
-                      {tab === 'race' && <p className="ui-data-context">{stats.find(item => item.round === race.round)?.count ? `Сообщество: ${stats.find(item => item.round === race.round)!.avg.toFixed(1)}/5 · оценок: ${stats.find(item => item.round === race.round)!.count}` : 'Сообщество пока не оценило гонку'}</p>}
+                      {tab === 'race' && <p className="ui-data-context">{stats.find(item => item.round === race.round)?.count ? translatePage("Сообщество: {{0}}/5 · оценок: {{1}}", [(stats.find(item => item.round === race.round)!.avg.toFixed(1)), (stats.find(item => item.round === race.round)!.count)]) : translatePage("Сообщество пока не оценило гонку")}</p>}
                       {tab === "race" && (
                         <RaceRating value={myRaceVote} saving={isSaving}
                           onChange={rating => { void handleRaceVote(race.round, rating); }} />
@@ -405,11 +403,9 @@ function VotingPage() {
                       {tab === "driver" && (
                         <div className="voting-drivers">
                           {driverVotingClosed && (
-                            <div className="voting-closed-msg">
-                              Голосование закрыто (00:00 МСК, третий день после гонки)
-                            </div>
+                            <div className="voting-closed-msg">{translatePage("Голосование закрыто (00:00 МСК, третий день после гонки)")}</div>
                           )}
-                          {!driverVotingClosed && <DriverPicker label="Пилот дня" season={year} drivers={drivers}
+                          {!driverVotingClosed && <DriverPicker label={translatePage("Пилот дня")} season={year} drivers={drivers}
                             value={myDriverVote || ""} disabled={isSaving}
                             onChange={code => { void handleDriverVote(race.round, code); }} />}
                         </div>
@@ -422,9 +418,7 @@ function VotingPage() {
           </div>
 
           {finishedRaces.length === 0 && !loading && (
-            <div style={{ textAlign: "center", padding: "40px 20px", color: "var(--text-secondary)" }}>
-              Пока нет завершённых гонок для голосования
-            </div>
+            <div style={{ textAlign: "center", padding: "40px 20px", color: "var(--text-secondary)" }}>{translatePage("Пока нет завершённых гонок для голосования")}</div>
           )}
         </div>
       )}

@@ -52,11 +52,11 @@ const FIXED_TIMEZONE_PLACES: Record<string, string> = {
   'Etc/GMT-12': 'Сува, Тарава',
 };
 
-export function timezoneName(zone: string, date = new Date()): string {
+export function timezoneName(zone: string, date = new Date(), translatePlace = (name: string) => name): string {
   try {
     const offset = new Intl.DateTimeFormat("en", { timeZone: zone, timeZoneName: "longOffset" }).formatToParts(date).find(part => part.type === "timeZoneName")?.value?.replace("GMT", "UTC") ?? "";
     const place = FIXED_TIMEZONE_PLACES[zone] ?? (zone === 'Europe/Moscow' ? 'Москва' : zone.startsWith('Etc/') ? '' : zone.split('/').at(-1)?.replaceAll('_', ' '));
-    return `${offset === 'UTC' ? 'UTC+00:00' : offset}${place ? ` · ${place}` : ''}`;
+    return `${offset === 'UTC' ? 'UTC+00:00' : offset}${place ? ` · ${translatePlace(place)}` : ''}`;
   } catch { return zone; }
 }
 

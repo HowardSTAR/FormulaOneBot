@@ -1,3 +1,4 @@
+import { useLanguage as usePageLanguage } from '../../helpers/language';
 import { createPortal } from "react-dom";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { GameLeaderboardPrompt } from "../../components/GameLeaderboardPrompt";
@@ -72,6 +73,7 @@ function pickNextTile(total: number, current: number | null): number {
 }
 
 function ReflexGridGamePage() {
+  const { t: translatePage } = usePageLanguage();
   const resultDialog = useRef<HTMLDialogElement>(null);
   const playSurface = useRef<HTMLDivElement>(null);
   const auth = useAuthState();
@@ -373,28 +375,24 @@ function ReflexGridGamePage() {
 
       {status === "finished" && createPortal(
         <dialog ref={resultDialog} className="reaction-modal-card reflex-finish-modal" aria-labelledby="reflex-result-title" onCancel={event => { event.preventDefault(); resetBoard(); }}>
-            <h2 id="reflex-result-title" className="reaction-modal-title">Результат попытки</h2>
+            <h2 id="reflex-result-title" className="reaction-modal-title">{translatePage("Результат попытки")}</h2>
             <div className="reflex-finish-score">{score}</div>
-            <div className="reflex-finish-label">попаданий</div>
+            <div className="reflex-finish-label">{translatePage("попаданий")}</div>
             <p className="reaction-modal-text" style={{ marginTop: 10 }}>
               {mode === "timed"
-                ? "За 10 секунд"
-                : `За ${formatSecondsMs(elapsedMs)} секунд до цели ${ENDLESS_TARGET}`}
+                ? translatePage("За 10 секунд")
+                : translatePage("За {{0}} секунд до цели {{1}}", [(formatSecondsMs(elapsedMs)), (ENDLESS_TARGET)])}
             </p>
-            <button type="button" className="reaction-settings-save" onClick={resetBoard}>
-              Сыграть снова
-            </button>
-            <Link className="game-result-exit" to={homeSectionPath("games")}>Выйти из игры</Link>
+            <button type="button" className="reaction-settings-save" onClick={resetBoard}>{translatePage("Сыграть снова")}</button>
+            <Link className="game-result-exit" to={homeSectionPath("games")}>{translatePage("Выйти из игры")}</Link>
         </dialog>, document.body
       )}
 
       <GameExit playing={status === "running"} />
       <h1>Reflex Grid</h1>
-      <p className="reaction-subtitle">
-        Режимы: 10 секунд на максимум или 10 попаданий на время. Сложность меняет размер поля.
-      </p>
+      <p className="reaction-subtitle">{translatePage("Режимы: 10 секунд на максимум или 10 попаданий на время. Сложность меняет размер поля.")}</p>
 
-      <GlassSwitch items={tabItems} selected={activeTab} label="Игра и таблица лидеров" className="game-view-switch" replace />
+      <GlassSwitch items={tabItems} selected={activeTab} label={translatePage("Игра и таблица лидеров")} className="game-view-switch" replace />
 
       <section className="reaction-slide">
         <div className="reaction-settings-card">
@@ -404,9 +402,8 @@ function ReflexGridGamePage() {
             aria-expanded={showGameOptions}
             onClick={() => setShowGameOptions((prev) => !prev)}
           >
-            <span>
-              Параметры игры: {MODE_OPTIONS.find((item) => item.id === mode)?.label} •{" "}
-              {DIFFICULTY_OPTIONS.find((item) => item.id === difficulty)?.label}
+            <span>{translatePage("Параметры игры: ")}{translatePage(MODE_OPTIONS.find((item) => item.id === mode)?.label)} •{" "}
+              {translatePage(DIFFICULTY_OPTIONS.find((item) => item.id === difficulty)?.label)}
             </span>
             <span className={`reflex-options-chevron ${showGameOptions ? "open" : ""}`}>⌄</span>
           </button>
@@ -425,7 +422,7 @@ function ReflexGridGamePage() {
                       setMode(option.id);
                     }}
                   >
-                    {option.label}
+                    {translatePage(option.label)}
                   </button>
                 ))}
               </div>
@@ -442,7 +439,7 @@ function ReflexGridGamePage() {
                       setDifficulty(option.id);
                     }}
                   >
-                    {option.label}
+                    {translatePage(option.label)}
                   </button>
                 ))}
               </div>
@@ -456,11 +453,11 @@ function ReflexGridGamePage() {
           <div ref={playSurface} className="reflex-play-surface game-play-surface" data-state={status}>
           <div className="reaction-timer-card reflex-timer-card" data-state={status}>
             <div className="reaction-main-time">{mode === "timed" ? timerText : formatSecondsMs(elapsedMs)}</div>
-            <div className="reaction-time-unit">{status === "idle" ? "Попытка ещё не началась" : mode === "timed" ? "Осталось секунд" : "Прошло секунд"}</div>
-            <div className="reaction-result">{mode === "timed" ? `Попаданий: ${score}` : `Попаданий: ${score} / ${ENDLESS_TARGET}`}</div>
+            <div className="reaction-time-unit">{status === "idle" ? translatePage("Попытка ещё не началась") : mode === "timed" ? translatePage("Осталось секунд") : translatePage("Прошло секунд")}</div>
+            <div className="reaction-result">{mode === "timed" ? translatePage("Попаданий: {{0}}", [(score)]) : translatePage("Попаданий: {{0}} / {{1}}", [(score), (ENDLESS_TARGET)])}</div>
           </div>
 
-          <p className="reaction-helper" role="status">{helperText}</p>
+          <p className="reaction-helper" role="status">{translatePage(helperText)}</p>
           <div
             className="reflex-grid"
             data-size={boardSize}
@@ -472,24 +469,23 @@ function ReflexGridGamePage() {
                 type="button"
                 className={`reflex-tile ${index === activeTile ? "active" : ""}`}
                 data-analytics-action={status === 'idle' && index === activeTile ? 'game_start' : 'game_hit'} onClick={() => handleTileClick(index)}
-                aria-label={`Плитка ${index + 1}`}
+                aria-label={translatePage("Плитка {{0}}", [(index + 1)])}
                 aria-pressed={index === activeTile}
               />
             ))}
           </div>
 
           <button type="button" className="reaction-settings-edit reflex-reset-button" onClick={resetBoard}>
-            {status === 'running' ? 'Сбросить попытку' : 'Подготовить новое поле'}
+            {status === 'running' ? translatePage("Сбросить попытку") : translatePage("Подготовить новое поле")}
           </button>
           </div>
 
           <section className="reaction-slide">
             <div className="reaction-settings-card">
-              <div className="reaction-settings-title">Общий профиль лидерборда</div>
-              {!auth.signedIn ? <p className="reaction-settings-caption"><Link to="/account">Войдите</Link>, чтобы настроить имя и участие в рейтинге.</p> : !isEditingSettings ? (
+              <div className="reaction-settings-title">{translatePage("Общий профиль лидерборда")}</div>
+              {!auth.signedIn ? <p className="reaction-settings-caption"><Link to="/account">{translatePage("Войдите")}</Link>{translatePage(", чтобы настроить имя и участие в рейтинге.")}</p> : !isEditingSettings ? (
                 <>
-                  <p className="reaction-settings-caption">
-                    Сейчас: {profile.participate ? "участвуешь" : "не участвуешь"} {profile.display_name ? `• ${profile.display_name}` : ""}
+                  <p className="reaction-settings-caption">{translatePage("Сейчас: ")}{profile.participate ? translatePage("участвуешь") : translatePage("не участвуешь")} {profile.display_name ? `• ${profile.display_name}` : ""}
                   </p>
                   <button
                     type="button"
@@ -501,16 +497,14 @@ function ReflexGridGamePage() {
                       setShowConfirmSave(false);
                       setSettingsError("");
                     }}
-                  >
-                    Изменить настройки
-                  </button>
+                  >{translatePage("Изменить настройки")}</button>
                 </>
               ) : (
                 <>
                   <input
                     className="reaction-input"
-                    aria-label="Имя в таблице" name="display_name" autoComplete="nickname"
-                    placeholder="Имя в таблице"
+                    aria-label={translatePage("Имя в таблице")} name="display_name" autoComplete="nickname"
+                    placeholder={translatePage("Имя в таблице")}
                     value={settingsName}
                     onChange={(e) => setSettingsName(e.target.value)}
                     maxLength={32}
@@ -521,17 +515,13 @@ function ReflexGridGamePage() {
                       aria-pressed={settingsParticipate}
                       className={`reaction-toggle-btn ${settingsParticipate ? "active" : ""}`}
                       onClick={() => setSettingsParticipate(true)}
-                    >
-                      Да
-                    </button>
+                    >{translatePage("Да")}</button>
                     <button
                       type="button"
                       aria-pressed={!settingsParticipate}
                       className={`reaction-toggle-btn ${!settingsParticipate ? "active" : ""}`}
                       onClick={() => setSettingsParticipate(false)}
-                    >
-                      Нет
-                    </button>
+                    >{translatePage("Нет")}</button>
                   </div>
                   {!showConfirmSave ? (
                     <div className="reaction-settings-actions">
@@ -543,20 +533,14 @@ function ReflexGridGamePage() {
                           setShowConfirmSave(false);
                           setSettingsError("");
                         }}
-                      >
-                        Отмена
-                      </button>
-                      <button type="button" className="reaction-settings-save" disabled={!settingsChanged} onClick={() => setShowConfirmSave(true)}>
-                        Продолжить
-                      </button>
+                      >{translatePage("Отмена")}</button>
+                      <button type="button" className="reaction-settings-save" disabled={!settingsChanged} onClick={() => setShowConfirmSave(true)}>{translatePage("Продолжить")}</button>
                     </div>
                   ) : (
                     <div className="reaction-confirm-box">
-                      <div className="reaction-confirm-text">Подтвердить сохранение новых настроек участия?</div>
+                      <div className="reaction-confirm-text">{translatePage("Подтвердить сохранение новых настроек участия?")}</div>
                       <div className="reaction-settings-actions">
-                        <button type="button" className="reaction-settings-cancel" onClick={() => setShowConfirmSave(false)}>
-                          Назад
-                        </button>
+                        <button type="button" className="reaction-settings-cancel" onClick={() => setShowConfirmSave(false)}>{translatePage("Назад")}</button>
                         <button
                           type="button"
                           className="reaction-settings-save"
@@ -565,14 +549,14 @@ function ReflexGridGamePage() {
                             void saveLeaderboardSettings();
                           }}
                         >
-                          {isSavingSettings ? "Сохраняем…" : "Подтвердить"}
+                          {isSavingSettings ? translatePage("Сохраняем…") : translatePage("Подтвердить")}
                         </button>
                       </div>
                     </div>
                   )}
                 </>
               )}
-              {settingsSaved && <div role="status" className="reaction-settings-status">Настройки сохранены</div>}
+              {settingsSaved && <div role="status" className="reaction-settings-status">{translatePage("Настройки сохранены")}</div>}
               {settingsError && <div role="alert" className="reaction-settings-error">{settingsError}</div>}
             </div>
           </section>
@@ -583,15 +567,15 @@ function ReflexGridGamePage() {
         <section className="reaction-slide">
           <div className="reaction-leaderboard-card">
             <div className="reaction-leaderboard-header">
-              <div className="reaction-leaderboard-title">Таблица лидеров</div>
+              <div className="reaction-leaderboard-title">{translatePage("Таблица лидеров")}</div>
               <div className="reaction-my-place">{myPlaceText}</div>
             </div>
             {leaderboardLoading ? (
-              <div className="reaction-leaderboard-empty">Загрузка…</div>
+              <div className="reaction-leaderboard-empty">{translatePage("Загрузка…")}</div>
             ) : leaderboardError ? (
-              <div role="alert" className="reaction-leaderboard-empty">{leaderboardError}<button type="button" className="reaction-settings-edit" onClick={() => void fetchLeaderboard()}>Повторить загрузку</button></div>
+              <div role="alert" className="reaction-leaderboard-empty">{leaderboardError}<button type="button" className="reaction-settings-edit" onClick={() => void fetchLeaderboard()}>{translatePage("Повторить загрузку")}</button></div>
             ) : leaderboard.entries.length === 0 ? (
-              <div className="reaction-leaderboard-empty">Пока нет результатов для этой комбинации режима и сложности.</div>
+              <div className="reaction-leaderboard-empty">{translatePage("Пока нет результатов для этой комбинации режима и сложности.")}</div>
             ) : (
               <div className="reaction-leaderboard-list">
                 {leaderboard.entries.map((entry) => (
@@ -607,7 +591,7 @@ function ReflexGridGamePage() {
                       <div className="reaction-row-name">{entry.name}</div>
                     </div>
                     <div className="reaction-row-time">
-                      {mode === "timed" ? `${entry.score} очк` : `${formatSecondsMs(entry.time_ms)}с`}
+                      {mode === "timed" ? translatePage("{{0}} очк", [(entry.score)]) : translatePage("{{0}}с", [(formatSecondsMs(entry.time_ms))])}
                     </div>
                   </div>
                 ))}

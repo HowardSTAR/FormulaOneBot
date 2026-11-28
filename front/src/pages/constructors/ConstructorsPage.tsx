@@ -1,3 +1,4 @@
+import { useLanguage as usePageLanguage } from '../../helpers/language';
 import { ChampionshipBackdrop } from '../../components/ChampionshipBackdrop';
 import { useChampionshipTitle } from '../../helpers/useChampionshipTitle';
 import { useState, useEffect, useCallback, useRef } from 'react';
@@ -47,6 +48,7 @@ function TeamImage({ sources, className, fallback, width = 640, height = 180, bo
 }
 
 function ConstructorsPage() {
+  const { t: translatePage } = usePageLanguage();
   const [searchParams, setSearchParams] = useSearchParams();
   const requestedYear = Number(searchParams.get('year'));
   const year = Number.isInteger(requestedYear) && requestedYear >= minConstructorYear && requestedYear <= currentRealYear ? requestedYear : currentRealYear;
@@ -100,14 +102,14 @@ function ConstructorsPage() {
   return <div className="constructors-page">
     <header className={`constructors-heading${leader ? ' constructors-heading--with-leader' : ''}`}>
       <div className="constructors-heading-copy">
-        <h1>Команды</h1>
-        <p>Кубок конструкторов Формулы-1. Два пилота — один результат.</p>
+        <h1>{translatePage("Команды")}</h1>
+        <p>{translatePage("Кубок конструкторов Формулы-1. Два пилота — один результат.")}</p>
         <div className="constructors-tools">
           <YearSelect value={year} onChange={updateYear} minYear={minConstructorYear} maxYear={currentRealYear}
-            showCurrentYearBtn={year !== currentRealYear} ariaLabel="Сезон Кубка конструкторов" />
-          <Link className="constructors-history" to="/history?kind=constructors" aria-label="Сравнить команды по сезонам" title="Сравнить команды по сезонам">
+            showCurrentYearBtn={year !== currentRealYear} ariaLabel={translatePage("Сезон Кубка конструкторов")} />
+          <Link className="constructors-history" to="/history?kind=constructors" aria-label={translatePage("Сравнить команды по сезонам")} title={translatePage("Сравнить команды по сезонам")}>
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="M4 4v16h16M7 14l4-5 4 3 5-6" strokeLinecap="round" strokeLinejoin="round" /></svg>
-            <span>Сравнить команды по сезонам</span>
+            <span>{translatePage("Сравнить команды по сезонам")}</span>
           </Link>
         </div>
       </div>
@@ -115,9 +117,9 @@ function ConstructorsPage() {
         {isChampion(leader.constructorId || '', leader.points) && <ChampionshipBackdrop />}
         <div className="constructors-leader-copy">
           <h2>{leader.name}</h2>
-          <p>{isChampion(leader.constructorId || '', leader.points) ? 'Обладатель Кубка конструкторов' : 'Лидер зачёта'} {year}</p>
-          <strong>{formatPoints(leader.points)} <span>очк.</span></strong>
-          {second && gap !== null && <small>{gap === 0 ? `Поровну очков с ${second.name}` : `+${numberFormat.format(gap)} очк. к ${second.name}`}</small>}
+          <p>{isChampion(leader.constructorId || '', leader.points) ? translatePage("Обладатель Кубка конструкторов") : translatePage("Лидер зачёта")} {year}</p>
+          <strong>{formatPoints(leader.points)} <span>{translatePage("очк.")}</span></strong>
+          {second && gap !== null && <small>{gap === 0 ? translatePage("Поровну очков с {{0}}", [(second.name)]) : translatePage("+{{0}} очк. к {{1}}", [(numberFormat.format(gap)), (second.name)])}</small>}
         </div>
         <div className="constructors-leader-car" aria-hidden="true">
           <TeamImage key={`${year}:${leader.name}`} className="constructors-car-image" sources={[...(leaderMedia?.car || []), carImageUrl(leader.name, year)]} />
@@ -126,20 +128,19 @@ function ConstructorsPage() {
     </header>
     <section className="constructors-classification" aria-labelledby="constructors-standings-title" aria-busy={isLoading}>
       <div className="constructors-list-heading">
-        <h2 id="constructors-standings-title">Кубок конструкторов <span>{year}</span></h2>
-        <Link className="constructors-driver-link" to={`/drivers?year=${year}`}>Зачёт пилотов
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="m9 5 7 7-7 7" strokeLinecap="round" strokeLinejoin="round" /></svg>
+        <h2 id="constructors-standings-title">{translatePage("Кубок конструкторов ")}<span>{year}</span></h2>
+        <Link className="constructors-driver-link" to={`/drivers?year=${year}`}>{translatePage("Зачёт пилотов")}<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="m9 5 7 7-7 7" strokeLinecap="round" strokeLinejoin="round" /></svg>
         </Link>
       </div>
-      {isLoading && <div className="constructors-state" role="status"><div className="spinner" aria-hidden="true" /><p>Загрузка команд…</p></div>}
-      {!isLoading && error && <PageFeedback message={error} retry={() => void loadTeams(year)} />}
+      {isLoading && <div className="constructors-state" role="status"><div className="spinner" aria-hidden="true" /><p>{translatePage("Загрузка команд…")}</p></div>}
+      {!isLoading && error && <PageFeedback message={translatePage(error)} retry={() => void loadTeams(year)} />}
       {!isLoading && !error && teams.length === 0 && <div className="constructors-state" role="status">
-        <h3>{year === currentRealYear ? 'Сезон ещё не начался' : 'Нет данных за этот сезон'}</h3>
-        <p>{year === currentRealYear ? 'После первой гонки здесь появятся команды и очки.' : `Информация за ${year} год отсутствует. Выберите другой сезон.`}</p>
+        <h3>{year === currentRealYear ? translatePage("Сезон ещё не начался") : translatePage("Нет данных за этот сезон")}</h3>
+        <p>{year === currentRealYear ? translatePage("После первой гонки здесь появятся команды и очки.") : translatePage("Информация за {{0}} год отсутствует. Выберите другой сезон.", [(year)])}</p>
       </div>}
       {hasData && <>
-        <div className="constructors-columns" aria-hidden="true"><span>Место</span><span>Команда</span><span className="constructors-columns-comparison">Соотношение очков</span><span>От лидера</span><span>Очки</span></div>
-        <ol className="constructors-list" aria-label={`Кубок конструкторов ${year}`}>
+        <div className="constructors-columns" aria-hidden="true"><span>{translatePage("Место")}</span><span>{translatePage("Команда")}</span><span className="constructors-columns-comparison">{translatePage("Соотношение очков")}</span><span>{translatePage("От лидера")}</span><span>{translatePage("Очки")}</span></div>
+        <ol className="constructors-list" aria-label={translatePage("Кубок конструкторов {{0}}", [(year)])}>
           {teams.map(team => {
             const media = spotlightTeamMedia(team.constructorId || '', team.name, year);
             const pointsGap = gapToLeader(team, leader);
@@ -147,18 +148,18 @@ function ConstructorsPage() {
               ? Math.max(0, Math.min(100, team.points / leader.points * 100)) : null;
             return <li key={team.constructorId || team.name}>
               <Link className="constructors-entry entrant-highlight" to={teamLink(team, year)} data-team={homeTeamIdentity(team.constructorId || '', team.name)}>
-                {isChampion(team.constructorId || '', team.points) && <><ChampionshipBackdrop /><span className="constructors-sr">Обладатель Кубка конструкторов {year}. </span></>}
-                <span className="constructors-position"><span className="constructors-sr">Место </span>{team.position}</span>
+                {isChampion(team.constructorId || '', team.points) && <><ChampionshipBackdrop /><span className="constructors-sr">{translatePage("Обладатель Кубка конструкторов ")}{year}. </span></>}
+                <span className="constructors-position"><span className="constructors-sr">{translatePage("Место ")}</span>{team.position}</span>
                 <div className="constructors-identity">
                   <span className="constructors-logo" aria-hidden="true"><TeamImage key={`${year}:${team.name}`} sources={[...media.logo, teamLogoUrl(team.constructorId || '', team.name, year)]} className="constructors-logo-image" fallback={team.name.slice(0, 3)} width={480} height={480} bounds={year === 2026 && media.logo.length ? logoBounds[homeTeamIdentity(team.constructorId || '', team.name)] : undefined} /></span>
-                  <span className="constructors-name">{team.name}{team.is_favorite && <svg className="constructors-favorite" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" role="img" aria-label="Избранная команда"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9Z" /></svg>}</span>
+                  <span className="constructors-name">{team.name}{team.is_favorite && <svg className="constructors-favorite" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" role="img" aria-label={translatePage("Избранная команда")}><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9Z" /></svg>}</span>
                 </div>
                 <span className="constructors-comparison" aria-hidden="true">
                   <span className="constructors-points-track">{share !== null && <span className="constructors-points-fill" style={{ width: `${share}%` }} />}</span>
                 </span>
                 <div className="constructors-score">
-                  <span className="constructors-points"><strong>{formatPoints(team.points)}</strong><span className="constructors-sr"> очков за сезон</span></span>
-                  <span className="constructors-gap">{team === leader ? 'Лидер' : <><span className="constructors-sr">От лидера: </span>{pointsGap === null ? '—' : pointsGap === 0 ? '0' : `−${numberFormat.format(pointsGap)}`}<span className="constructors-gap-label" aria-hidden="true"> от лидера</span></>}</span>
+                  <span className="constructors-points"><strong>{formatPoints(team.points)}</strong><span className="constructors-sr">{translatePage(" очков за сезон")}</span></span>
+                  <span className="constructors-gap">{team === leader ? translatePage("Лидер") : <><span className="constructors-sr">{translatePage("От лидера: ")}</span>{pointsGap === null ? '—' : pointsGap === 0 ? '0' : `−${numberFormat.format(pointsGap)}`}<span className="constructors-gap-label" aria-hidden="true">{translatePage(" от лидера")}</span></>}</span>
                 </div>
               </Link>
             </li>;

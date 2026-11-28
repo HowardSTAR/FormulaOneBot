@@ -1,3 +1,5 @@
+import { useLanguage as usePageLanguage } from '../../helpers/language';
+import { useLanguage } from '../../helpers/language';
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { apiRequest } from '../../helpers/api';
@@ -22,6 +24,8 @@ function TeamMark({ id, name, season }: { id: string; name: string; season: numb
 }
 
 export function HomeStandings({ season }: { season: number }) {
+  const { t: translatePage } = usePageLanguage();
+  const { t, language } = useLanguage();
   const [params] = useSearchParams();
   const category: Category = params.get('standing') === 'teams' ? 'teams' : 'drivers';
   const [data, setData] = useState<Partial<Record<Category, StandingsState>>>({});
@@ -56,19 +60,19 @@ export function HomeStandings({ season }: { season: number }) {
 
   return <section className="home-championship" aria-labelledby="home-championship-title">
     <header className="home-championship-head">
-      <div><h2 id="home-championship-title">Чемпионат {season}</h2><p>Пять лидеров{state?.round ? ` после этапа ${state.round}` : ''}</p></div>
-      <Link className="home-full-standing" to={fullPath}>Полный зачёт <span aria-hidden="true">↗</span></Link>
+      <div><h2 id="home-championship-title">{t('Чемпионат')} {season}</h2><p>{t('Пять лидеров')}{state?.round ? (language === 'en' ? ` after round ${state.round}` : translatePage(" после этапа {{0}}", [(state.round)])) : ''}</p></div>
+      <Link className="home-full-standing" to={fullPath}>{t('Полный зачёт')} <span aria-hidden="true">↗</span></Link>
     </header>
-    <GlassSwitch className="home-standing-switch" label="Выбрать зачёт" selected={category} items={[
-      { id: 'drivers', label: 'Пилоты', to: categoryPath('drivers') },
-      { id: 'teams', label: 'Команды', to: categoryPath('teams') },
+    <GlassSwitch className="home-standing-switch" label={t('Выбрать зачёт')} selected={category} items={[
+      { id: 'drivers', label: t('Пилоты'), to: categoryPath('drivers') },
+      { id: 'teams', label: t('Команды'), to: categoryPath('teams') },
     ]} />
-    {!state ? <p className="home-empty" role="status">Загружаем {drivers ? 'личный зачёт' : 'кубок конструкторов'}…</p>
-      : state.failed ? <div className="home-empty" role="status"><p>Не удалось загрузить {drivers ? 'очки пилотов' : 'очки команд'}.</p><button type="button" className="home-text-action" onClick={retry}>Повторить загрузку зачёта</button></div>
-      : !state.rows.length ? <div className="home-empty"><p>Результаты сезона ещё не опубликованы.</p><Link to={fullPath} className="home-text-action">Открыть полный зачёт</Link></div>
+    {!state ? <p className="home-empty" role="status">{t(drivers ? 'Загружаем личный зачёт…' : 'Загружаем кубок конструкторов…')}</p>
+      : state.failed ? <div className="home-empty" role="status"><p>{t(drivers ? 'Не удалось загрузить очки пилотов.' : 'Не удалось загрузить очки команд.')}</p><button type="button" className="home-text-action" onClick={retry}>{t('Повторить загрузку зачёта')}</button></div>
+      : !state.rows.length ? <div className="home-empty"><p>{t('Результаты сезона ещё не опубликованы.')}</p><Link to={fullPath} className="home-text-action">{t('Открыть полный зачёт')}</Link></div>
       : <table className="home-standing-table">
-        <caption className="home-sr-only">{drivers ? 'Личный зачёт' : 'Кубок конструкторов'}, сезон {season}, первые пять мест. Разница в очках относительно лидера.</caption>
-        <thead><tr><th scope="col"><span className="home-sr-only">Место</span><span aria-hidden="true">№</span></th><th scope="col">{drivers ? 'Пилот' : 'Команда'}</th><th scope="col">Очки</th><th scope="col">От лидера</th></tr></thead>
+        <caption className="home-sr-only">{language === 'en' ? `${t(drivers ? 'Личный зачёт пилотов' : 'Кубок конструкторов')}, ${season} season, top five and the points gap to the leader.` : translatePage("{{0}}, сезон {{1}}, первые пять мест. Разница в очках относительно лидера.", [(drivers ? 'Личный зачёт' : 'Кубок конструкторов'), (season)])}</caption>
+        <thead><tr><th scope="col"><span className="home-sr-only">{t('Место')}</span><span aria-hidden="true">№</span></th><th scope="col">{t(drivers ? 'Пилот' : 'Команда')}</th><th scope="col">{t('Очки')}</th><th scope="col">{t('От лидера')}</th></tr></thead>
         <tbody>{state.rows.map(row => {
           const points = optionalNumber(row.points);
           const gap = points !== null && leaderPoints !== null && leaderPoints >= points ? leaderPoints - points : null;
@@ -79,13 +83,13 @@ export function HomeStandings({ season }: { season: number }) {
             <td className="home-position">{row.position}</td>
             <th scope="row"><span className="home-standing-identity">
               <span className="home-standing-mark" aria-hidden="true">{drivers ? <span className="home-standing-number" data-code={!hasNumber || undefined}>{hasNumber ? number : row.code || '—'}</span> : <TeamMark key={`${season}-${row.constructorId}-${team}`} id={row.constructorId || ''} name={team} season={season} />}</span>
-              <span className="home-entrant"><strong>{row.name}</strong>{drivers && row.constructorName && <small>{row.constructorName}</small>}{drivers && hasNumber && <span className="home-sr-only">Номер {number}</span>}</span>
+              <span className="home-entrant"><strong>{row.name}</strong>{drivers && row.constructorName && <small>{row.constructorName}</small>}{drivers && hasNumber && <span className="home-sr-only">{t('Номер')} {number}</span>}</span>
             </span></th>
-            <td className="home-points">{points?.toLocaleString('ru-RU') ?? '—'}</td>
-            <td className="home-gap">{gap === null ? '—' : gap === 0 ? Number(row.position) === 1 ? 'Лидер' : '0' : `−${gap.toLocaleString('ru-RU')}`}</td>
+            <td className="home-points">{points?.toLocaleString(language === 'en' ? 'en-GB' : 'ru-RU') ?? '—'}</td>
+            <td className="home-gap">{gap === null ? '—' : gap === 0 ? Number(row.position) === 1 ? t('Лидер') : '0' : `−${gap.toLocaleString(language === 'en' ? 'en-GB' : 'ru-RU')}`}</td>
           </tr>;
         })}</tbody>
       </table>}
-    <p className="home-standing-note">{drivers ? 'Личный зачёт пилотов' : 'Кубок конструкторов'} · очки за сезон</p>
+    <p className="home-standing-note">{t(drivers ? 'Личный зачёт пилотов' : 'Кубок конструкторов')} · {t('очки за сезон')}</p>
   </section>;
 }

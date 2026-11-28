@@ -1,3 +1,4 @@
+import { useLanguage as usePageLanguage } from '../../helpers/language';
 import { useEffect, useState } from 'react';
 import { SelectField } from '../../components/CustomSelect';
 import { apiRequest } from '../../helpers/api';
@@ -14,6 +15,7 @@ const blank: Filters = { date_from: '', date_to: '', actor: '', target_user_id: 
 const date = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'short', timeStyle: 'short', timeZone: 'UTC' });
 
 export function AdminAudit({ userId, revision = 0 }: { userId?: number; revision?: number }) {
+  const { t: translatePage } = usePageLanguage();
   const [draft, setDraft] = useState(blank);
   const [filters, setFilters] = useState(blank);
   const [cursors, setCursors] = useState<number[]>([]);
@@ -39,39 +41,39 @@ export function AdminAudit({ userId, revision = 0 }: { userId?: number; revision
       setFilters({ ...draft, date_from: String(fields.get('date_from') ?? ''), date_to: String(fields.get('date_to') ?? '') });
       setCursors([]);
     }}>
-      <label>С даты (UTC)<input type="date" name="date_from" /></label>
-      <label>По дату (UTC)<input type="date" name="date_to" /></label>
-      <label>Автор<input value={draft.actor} maxLength={254} placeholder="Email или ID…" onChange={event => edit('actor', event.target.value)} /></label>
-      <label>ID пользователя<input type="number" min="1" value={draft.target_user_id} onChange={event => edit('target_user_id', event.target.value)} /></label>
-      <label>Действие<SelectField value={draft.action} onChange={value => edit('action', value)}>
-        <option value="">Все действия</option>{Object.entries(auditActionLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+      <label>{translatePage("С даты (UTC)")}<input type="date" name="date_from" /></label>
+      <label>{translatePage("По дату (UTC)")}<input type="date" name="date_to" /></label>
+      <label>{translatePage("Автор")}<input value={draft.actor} maxLength={254} placeholder={translatePage("Email или ID…")} onChange={event => edit('actor', event.target.value)} /></label>
+      <label>{translatePage("ID пользователя")}<input type="number" min="1" value={draft.target_user_id} onChange={event => edit('target_user_id', event.target.value)} /></label>
+      <label>{translatePage("Действие")}<SelectField value={draft.action} onChange={value => edit('action', value)}>
+        <option value="">{translatePage("Все действия")}</option>{Object.entries(auditActionLabels).map(([value, label]) => <option key={value} value={value}>{translatePage(label)}</option>)}
       </SelectField></label>
       <div className="admin-inline-actions">
-        <button type="submit">Найти события</button>
-        <button type="reset" onClick={() => { setDraft(blank); setFilters(blank); setCursors([]); }}>Сбросить</button>
+        <button type="submit">{translatePage("Найти события")}</button>
+        <button type="reset" onClick={() => { setDraft(blank); setFilters(blank); setCursors([]); }}>{translatePage("Сбросить")}</button>
       </div>
     </form>}
-    {!current && <p role="status">Загружаем журнал…</p>}
-    {current?.error && <div role="alert"><p>{current.error}</p><button type="button" onClick={() => setAttempt(value => value + 1)}>Повторить загрузку</button></div>}
+    {!current && <p role="status">{translatePage("Загружаем журнал…")}</p>}
+    {current?.error && <div role="alert"><p>{current.error}</p><button type="button" onClick={() => setAttempt(value => value + 1)}>{translatePage("Повторить загрузку")}</button></div>}
     {current?.data && <>
-      {!current.data.items.length && <p role="status">Событий по выбранным условиям нет.</p>}
+      {!current.data.items.length && <p role="status">{translatePage("Событий по выбранным условиям нет.")}</p>}
       <ol className="admin-event-list">
         {current.data.items.map(item => <li key={item.id}>
           <div className="admin-event-heading">
             <strong>{auditActionLabels[item.action] || item.action}</strong>
             <time dateTime={item.created_at}>{date.format(new Date(item.created_at))} UTC</time>
           </div>
-          <p>Автор: {item.actor_email || (item.actor_telegram_id ? `Telegram #${item.actor_telegram_id}` : item.actor_user_id ? `#${item.actor_user_id}` : 'Удалённый аккаунт')}{!userId && item.target_user_id ? ` · Пользователь #${item.target_user_id}` : ''}</p>
+          <p>{translatePage("Автор: ")}{item.actor_email || (item.actor_telegram_id ? `Telegram #${item.actor_telegram_id}` : item.actor_user_id ? `#${item.actor_user_id}` : translatePage("Удалённый аккаунт"))}{!userId && item.target_user_id ? translatePage(" · Пользователь #{{0}}", [(item.target_user_id)]) : ''}</p>
           <p>{describeAuditChange(item.action, item.details)}</p>
-          {!userId && <details><summary>Технические сведения</summary><code>{JSON.stringify(item.details)}</code></details>}
+          {!userId && <details><summary>{translatePage("Технические сведения")}</summary><code>{JSON.stringify(item.details)}</code></details>}
         </li>)}
       </ol>
-      {(cursors.length > 0 || current.data.next_before) && <nav className="admin-inline-actions" aria-label="Страницы журнала">
-        <button type="button" disabled={!cursors.length} onClick={() => setCursors(previous => previous.slice(0, -1))}>Новее</button>
+      {(cursors.length > 0 || current.data.next_before) && <nav className="admin-inline-actions" aria-label={translatePage("Страницы журнала")}>
+        <button type="button" disabled={!cursors.length} onClick={() => setCursors(previous => previous.slice(0, -1))}>{translatePage("Новее")}</button>
         <button type="button" disabled={!current.data.next_before} onClick={() => {
           const next = current.data?.next_before;
           if (next) setCursors(previous => [...previous, next]);
-        }}>Старше</button>
+        }}>{translatePage("Старше")}</button>
       </nav>}
     </>}
   </section>;

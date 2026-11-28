@@ -1,8 +1,10 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { useLocation, useNavigationType } from 'react-router-dom';
+import { useLanguage } from '../helpers/language';
 import { pageTitle } from '../helpers/pageTitles';
 const positions = new Map<string, number>();
 export function RouteContext() {
+  const { t } = useLanguage();
   const location = useLocation();
   const navigation = useNavigationType();
   const previousPath = useRef(location.pathname);
@@ -11,7 +13,7 @@ export function RouteContext() {
     window.history.scrollRestoration = 'manual';
     return () => { window.history.scrollRestoration = previous; };
   }, []);
-  useEffect(() => { document.title = pageTitle(location.pathname); }, [location.pathname]);
+  useEffect(() => { document.title = pageTitle(location.pathname, t); }, [location.pathname, t]);
   useLayoutEffect(() => {
     const target = navigation === 'POP' ? positions.get(location.key) : undefined;
     const samePage = previousPath.current === location.pathname;

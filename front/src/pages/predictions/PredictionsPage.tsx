@@ -1,3 +1,4 @@
+import { useLanguage as usePageLanguage } from '../../helpers/language';
 import { SelectField } from '../../components/CustomSelect';
 import { GlossaryText } from "../../components/GlossaryText";
 import { DriverPicker, type PickerDriver } from "../../components/DriverPicker";
@@ -120,12 +121,14 @@ function pointsLabel(points: number) {
 }
 
 export default function PredictionsPage() {
+  const { t: translatePage } = usePageLanguage();
   const auth = useAuthState();
-  if (!auth.loaded) return <p role="status">Проверяем вход…</p>;
+  if (!auth.loaded) return <p role="status">{translatePage("Проверяем вход…")}</p>;
   return <PredictionsContent key={String(auth.signedIn)} guest={!auth.signedIn} />;
 }
 
 function PredictionsContent({ guest }: { guest: boolean }) {
+  const { t: translatePage } = usePageLanguage();
   const [searchParams] = useSearchParams();
   const requestedTab = searchParams.get('tab');
   const tab = !guest && ['leaderboard', 'history', 'leagues'].includes(requestedTab || '') ? requestedTab : 'form';
@@ -318,11 +321,11 @@ function PredictionsContent({ guest }: { guest: boolean }) {
     <main className="predictions-page" aria-labelledby="predictions-title">
       <header className="predictions-hero">
         <div>
-          <h1 id="predictions-title">Прогнозы</h1>
-          <p><GlossaryText>{current?.race_day_exception ? 'Сегодня прогнозы доступны до старта гонки. Чем точнее позиция — тем больше баллов.' : 'Прогноз закрывается перед первой квалификацией. Чем точнее позиция — тем больше баллов.'}</GlossaryText></p>
+          <h1 id="predictions-title">{translatePage("Прогнозы")}</h1>
+          <p><GlossaryText>{current?.race_day_exception ? translatePage("Сегодня прогнозы доступны до старта гонки. Чем точнее позиция — тем больше баллов.") : translatePage("Прогноз закрывается перед первой квалификацией. Чем точнее позиция — тем больше баллов.")}</GlossaryText></p>
         {current?.status === "ok" && (
           <div className={`predictions-deadline ${current.is_open ? "is-open" : "is-closed"}`}>
-            <HomeIcon name="clock" /><div><span>{current.is_open ? "Приём открыт до" : beforeOpening ? "Приём откроется" : "Приём закрыт"}</span>
+            <HomeIcon name="clock" /><div><span>{current.is_open ? translatePage("Приём открыт до") : beforeOpening ? translatePage("Приём откроется") : translatePage("Приём закрыт")}</span>
             <strong>{deadlineText(beforeOpening ? current.opens_at_utc : current.deadline_utc)}</strong></div>
           </div>
         )}
@@ -331,78 +334,78 @@ function PredictionsContent({ guest }: { guest: boolean }) {
       </header>
 
       {current?.status === 'ok' && !current.is_open && !beforeOpening && <aside className="predictions-message">
-        <strong>Этот этап уже закрыт для новых прогнозов</strong>
-        <p>Приём следующего этапа откроется с началом его первой практики.</p>
-        <Link className="ui-action-link" to="/season" data-analytics-action="calendar_open">Посмотреть ближайший уик-энд →</Link>
+        <strong>{translatePage("Этот этап уже закрыт для новых прогнозов")}</strong>
+        <p>{translatePage("Приём следующего этапа откроется с началом его первой практики.")}</p>
+        <Link className="ui-action-link" to="/season" data-analytics-action="calendar_open">{translatePage("Посмотреть ближайший уик-энд →")}</Link>
       </aside>}
 
       {guest && <aside className="predictions-message">
-        <strong>Мой прогноз — знакомство без регистрации</strong>
-        <p>Посмотрите правила и пример личного разбора. Выбор пилотов доступен только в период приёма — одинаково для гостей и участников. Для отправки понадобится вход.</p>
-        <details><summary>Пример разбора</summary><p>Пример, не ваш результат: победитель угадан точно — 8 баллов. Если данных о первом сходе ещё нет, пункт ожидает подтверждения, а не считается ошибкой.</p></details>
-        {window.location.hash.startsWith('#invite=') && <p>Вас пригласили в приватную лигу. <Link to={`/account?returnTo=leagues${window.location.hash}`}>Войдите, чтобы принять приглашение</Link>. Автоматически вступать в лигу вы не будете.</p>}
+        <strong>{translatePage("Мой прогноз — знакомство без регистрации")}</strong>
+        <p>{translatePage("Посмотрите правила и пример личного разбора. Выбор пилотов доступен только в период приёма — одинаково для гостей и участников. Для отправки понадобится вход.")}</p>
+        <details><summary>{translatePage("Пример разбора")}</summary><p>{translatePage("Пример, не ваш результат: победитель угадан точно — 8 баллов. Если данных о первом сходе ещё нет, пункт ожидает подтверждения, а не считается ошибкой.")}</p></details>
+        {window.location.hash.startsWith('#invite=') && <p>{translatePage("Вас пригласили в приватную лигу. ")}<Link to={`/account?returnTo=leagues${window.location.hash}`}>{translatePage("Войдите, чтобы принять приглашение")}</Link>{translatePage(". Автоматически вступать в лигу вы не будете.")}</p>}
       </aside>}
 
-      {!guest && <div className="predictions-section-bar"><GlassSwitch className="predictions-tabs" label="Разделы прогнозов" selected={tab || 'form'} items={sectionItems} replace /></div>}
+      {!guest && <div className="predictions-section-bar"><GlassSwitch className="predictions-tabs" label={translatePage("Разделы прогнозов")} selected={tab || 'form'} items={sectionItems} replace /></div>}
 
       {tab === 'history' && <SeasonProgress />}
       {tab === 'leagues' && current && (current.profile.completed ? <LeaguePanel /> : <section className="prediction-name-card">
-        <h3>Как вас называть в лиге?</h3>
-        <p>Участники увидят это имя и ваши очки, но не ответы прогнозов. Приглашение сохранено; вступление вы подтвердите следующим шагом.</p>
-        <div className="prediction-name-row"><input aria-label="Имя участника лиги" name="leagueDisplayName" autoComplete="nickname" value={displayName} onChange={event => setDisplayName(event.target.value)} maxLength={40} placeholder="Например, Alex Racing" /><button disabled={saving || displayName.trim().length < 2} onClick={() => void saveName()}>{saving ? 'Сохраняем…' : 'Сохранить имя и продолжить'}</button></div>
+        <h3>{translatePage("Как вас называть в лиге?")}</h3>
+        <p>{translatePage("Участники увидят это имя и ваши очки, но не ответы прогнозов. Приглашение сохранено; вступление вы подтвердите следующим шагом.")}</p>
+        <div className="prediction-name-row"><input aria-label={translatePage("Имя участника лиги")} name="leagueDisplayName" autoComplete="nickname" value={displayName} onChange={event => setDisplayName(event.target.value)} maxLength={40} placeholder={translatePage("Например, Alex Racing")} /><button disabled={saving || displayName.trim().length < 2} onClick={() => void saveName()}>{saving ? translatePage("Сохраняем…") : translatePage("Сохранить имя и продолжить")}</button></div>
       </section>)}
 
-      {error && <div className="predictions-message is-error" role="alert"><p>{error}</p>{!current && <button type="button" onClick={() => void load()}>Повторить загрузку</button>}</div>}
-      {notice && <div className="predictions-message is-success" role="status">{notice}</div>}
-      {loading && <div className="predictions-loading" role="status">Загрузка данных этапа…</div>}
+      {error && <div className="predictions-message is-error" role="alert"><p>{translatePage(error)}</p>{!current && <button type="button" onClick={() => void load()}>{translatePage("Повторить загрузку")}</button>}</div>}
+      {notice && <div className="predictions-message is-success" role="status">{translatePage(notice)}</div>}
+      {loading && <div className="predictions-loading" role="status">{translatePage("Загрузка данных этапа…")}</div>}
 
       {!loading && current && current.status !== 'ok' && tab === 'form' && <section className="predictions-empty">
-        <HomeIcon name="calendar" /><h2>Ждём следующий этап</h2>
-        <p>Когда появится новый этап для прогнозов, здесь откроется форма.</p>
-        <Link className="ui-action-link" to="/season">Календарь сезона<HomeIcon name="chevronRight" /></Link>
+        <HomeIcon name="calendar" /><h2>{translatePage("Ждём следующий этап")}</h2>
+        <p>{translatePage("Когда появится новый этап для прогнозов, здесь откроется форма.")}</p>
+        <Link className="ui-action-link" to="/season">{translatePage("Календарь сезона")}<HomeIcon name="chevronRight" /></Link>
       </section>}
 
       {!loading && current?.status === 'ok' && tab === "form" && (
         <section className="prediction-form-shell">
           <div className="prediction-round-title">
-            <div><span>Этап {current.round ?? "—"} · {current.season}</span><h2>{current.event_name || "Следующий Гран-при"}</h2></div>
-            {current.profile.completed && <span className="prediction-completion">{current.prediction && !editable ? 'Ваш прогноз' : `Выбрано ${filledFields} из ${driverFields.length} пилотов`}</span>}
+            <div><span>{translatePage("Этап ")}{current.round ?? "—"} · {current.season}</span><h2>{current.event_name || translatePage("Следующий Гран-при")}</h2></div>
+            {current.profile.completed && <span className="prediction-completion">{current.prediction && !editable ? translatePage("Ваш прогноз") : translatePage("Выбрано {{0}} из {{1}} пилотов", [(filledFields), (driverFields.length)])}</span>}
           </div>
 
           {!current.profile.completed && <ChampionshipForecast context={current.championship} season={current.season} drivers={current.drivers} answers={{}} conditionsOnly
             open={searchParams.get('championship') === '1'} onChange={() => {}} />}
           {!current.profile.completed ? (
             <div className="prediction-name-card">
-              <h3>Имя участника</h3>
-              <p>Оно будет отображаться в общей турнирной таблице.</p>
+              <h3>{translatePage("Имя участника")}</h3>
+              <p>{translatePage("Оно будет отображаться в общей турнирной таблице.")}</p>
               <div className="prediction-name-row">
                 <input
-                  aria-label="Имя участника"
+                  aria-label={translatePage("Имя участника")}
                   name="predictionDisplayName"
                   autoComplete="nickname"
                   value={displayName}
                   onChange={(event) => setDisplayName(event.target.value)}
                   maxLength={40}
-                  placeholder="Например, Alex Racing"
+                  placeholder={translatePage("Например, Alex Racing")}
                 />
                 <button disabled={saving || displayName.trim().length < 2} onClick={() => void saveName()}>
-                  {saving ? "Сохраняем…" : "Сохранить имя"}
+                  {saving ? translatePage("Сохраняем…") : translatePage("Сохранить имя")}
                 </button>
               </div>
             </div>
           ) : (
             <>
               <div className="prediction-profile-line">
-                <span>Участник</span>
+                <span>{translatePage("Участник")}</span>
                 <strong>{current.profile.display_name}</strong>
-                {!guest && <button onClick={() => setCurrent({ ...current, profile: { ...current.profile, completed: false } })}>Изменить</button>}
+                {!guest && <button onClick={() => setCurrent({ ...current, profile: { ...current.profile, completed: false } })}>{translatePage("Изменить")}</button>}
               </div>
 
               <div className="prediction-grid">
                 {groups.map(group => <section className={`prediction-choice-group prediction-choice-group--${group.id}`} key={group.id} aria-labelledby={`prediction-group-${group.id}`}>
-                  <h3 id={`prediction-group-${group.id}`}>{group.title}</h3>
+                  <h3 id={`prediction-group-${group.id}`}>{translatePage(group.title)}</h3>
                   <div className="prediction-choice-list">
-                    {group.fields.map(({ key, label, marker }) => <DriverPicker key={key} label={label} marker={marker} variant="slot" season={current.season}
+                    {group.fields.map(({ key, label, marker }) => <DriverPicker key={key} label={translatePage(label)} marker={marker} variant="slot" season={current.season}
                       value={String(form[key] ?? '')} disabled={!editable}
                       onChange={code => editPrediction({ [key]: code })}
                       drivers={current.drivers.map(driver => ({ ...driver,
@@ -410,10 +413,10 @@ function PredictionsContent({ guest }: { guest: boolean }) {
                       }))} />)}
                   </div>
                   {group.id === 'events' && <fieldset className="prediction-safety-car" disabled={!editable}>
-                    <legend><GlossaryText>Машина безопасности</GlossaryText></legend>
+                    <legend><GlossaryText>{translatePage("Машина безопасности")}</GlossaryText></legend>
                     <div>
-                      <button type="button" className={form.safety_car ? 'active' : ''} aria-pressed={form.safety_car} onClick={() => editPrediction({ safety_car: true })}>Да</button>
-                      <button type="button" className={!form.safety_car ? 'active' : ''} aria-pressed={!form.safety_car} onClick={() => editPrediction({ safety_car: false })}>Нет</button>
+                      <button type="button" className={form.safety_car ? 'active' : ''} aria-pressed={form.safety_car} onClick={() => editPrediction({ safety_car: true })}>{translatePage("Да")}</button>
+                      <button type="button" className={!form.safety_car ? 'active' : ''} aria-pressed={!form.safety_car} onClick={() => editPrediction({ safety_car: false })}>{translatePage("Нет")}</button>
                     </div>
                   </fieldset>}
                 </section>)}
@@ -421,13 +424,13 @@ function PredictionsContent({ guest }: { guest: boolean }) {
 
               <ChampionshipForecast context={current.championship} season={current.season} drivers={current.drivers} answers={form.championship || {}} disabled={!editable} conditionsOnly={!editable}
                 open={searchParams.get('championship') === '1'} onChange={championship => editPrediction({ championship })} />
-              {current.championship?.status === 'unavailable' && <p className="predictions-message">Условия титула временно недоступны. Основной прогноз можно сохранить.</p>}
+              {current.championship?.status === 'unavailable' && <p className="predictions-message">{translatePage("Условия титула временно недоступны. Основной прогноз можно сохранить.")}</p>}
               <div className="prediction-submit-row">
-                <p>{beforeOpening ? 'Приём ещё не открыт. Заполнение и редактирование станут доступны после открытия; прогноз не отправлен автоматически.' : guest ? 'Это только черновик в вашем браузере. Для участия нужно войти и отправить прогноз в период приёма.' : current.is_open
-                  ? current.race_day_exception ? 'После старта гонки сервер заблокирует любые изменения.' : `После старта ${current.has_sprint ? "спринт-квалификации" : "квалификации"} сервер заблокирует любые изменения.`
-                  : "Прогноз доступен только для просмотра."}</p>
+                <p>{beforeOpening ? translatePage("Приём ещё не открыт. Заполнение и редактирование станут доступны после открытия; прогноз не отправлен автоматически.") : guest ? translatePage("Это только черновик в вашем браузере. Для участия нужно войти и отправить прогноз в период приёма.") : current.is_open
+                  ? current.race_day_exception ? translatePage("После старта гонки сервер заблокирует любые изменения.") : translatePage("После старта {{0}} сервер заблокирует любые изменения.", [(current.has_sprint ? "спринт-квалификации" : "квалификации")])
+                  : translatePage("Прогноз доступен только для просмотра.")}</p>
                 <button data-analytics-action="prediction_submit" disabled={!editable || (!guest && !formComplete) || saving || !current.round} onClick={() => void savePrediction()}>
-                  {saving ? "Сохраняем…" : !editable ? beforeOpening ? "Приём ещё не открыт" : "Приём закрыт" : guest ? "Войти и сохранить черновик" : current.prediction ? "Обновить прогноз" : "Отправить прогноз"}
+                  {saving ? translatePage("Сохраняем…") : !editable ? beforeOpening ? translatePage("Приём ещё не открыт") : translatePage("Приём закрыт") : guest ? translatePage("Войти и сохранить черновик") : current.prediction ? translatePage("Обновить прогноз") : translatePage("Отправить прогноз")}
                 </button>
               </div>
             </>
@@ -438,33 +441,33 @@ function PredictionsContent({ guest }: { guest: boolean }) {
       {!loading && tab === "leaderboard" && (
         <section className="prediction-leaderboard">
           <div className="prediction-stage-panel">
-            <label className="prediction-stage-filter">Рейтинг этапа <SelectField value={stageRound} onChange={e => setStageRound(Number(e))}>
-              <option value={0}>Выберите этап</option>{rounds.map(r => <option key={r.round} value={r.round}>{r.event_name}</option>)}
+            <label className="prediction-stage-filter">{translatePage("Рейтинг этапа ")}<SelectField value={stageRound} onChange={e => setStageRound(Number(e))}>
+              <option value={0}>{translatePage("Выберите этап")}</option>{rounds.map(r => <option key={r.round} value={r.round}>{r.event_name}</option>)}
             </SelectField></label>
             {stageRound > 0 && <StageScores entries={entries} round={stageRound} />}
           </div>
           <div className="prediction-leaderboard-title">
             <div>
-              <span>Зачёт сезона · {leaderboardSeason ?? current?.season}</span>
-              <h2>Турнирная таблица</h2>
+              <span>{translatePage("Зачёт сезона · ")}{leaderboardSeason ?? current?.season}</span>
+              <h2>{translatePage("Турнирная таблица")}</h2>
             </div>
-            <div className="prediction-table-options"><button aria-pressed={showStatistics} onClick={() => setShowStatistics(v => !v)}>Статистика</button><button aria-pressed={showAllStages} onClick={() => setShowAllStages(v => !v)}>{showAllStages ? "Последние 3 этапа" : "Показать все этапы"}</button></div>
+            <div className="prediction-table-options"><button aria-pressed={showStatistics} onClick={() => setShowStatistics(v => !v)}>{translatePage("Статистика")}</button><button aria-pressed={showAllStages} onClick={() => setShowAllStages(v => !v)}>{showAllStages ? translatePage("Последние 3 этапа") : translatePage("Показать все этапы")}</button></div>
           </div>
           <div className="prediction-table-tools">
-            <label className="prediction-participant-search"><span className="home-sr-only">Найти участника</span><input type="search" name="participant" autoComplete="off" placeholder="Имя участника…" value={participantSearch} onChange={event => setParticipantSearch(event.target.value)} /></label>
-            <label className="prediction-sort">Сортировка<SelectField value={leaderboardSort} onChange={value => setLeaderboardSort(value)}><option value="place">По месту</option><option value="wins">По победам</option><option value="average">По среднему баллу</option></SelectField></label>
-            {entries.some(entry => entry.user_id === currentUserId) && <button type="button" className="prediction-find-me" onClick={revealMyRow}>Моя строка</button>}
+            <label className="prediction-participant-search"><span className="home-sr-only">{translatePage("Найти участника")}</span><input type="search" name="participant" autoComplete="off" placeholder={translatePage("Имя участника…")} value={participantSearch} onChange={event => setParticipantSearch(event.target.value)} /></label>
+            <label className="prediction-sort">{translatePage("Сортировка")}<SelectField value={leaderboardSort} onChange={value => setLeaderboardSort(value)}><option value="place">{translatePage("По месту")}</option><option value="wins">{translatePage("По победам")}</option><option value="average">{translatePage("По среднему баллу")}</option></SelectField></label>
+            {entries.some(entry => entry.user_id === currentUserId) && <button type="button" className="prediction-find-me" onClick={revealMyRow}>{translatePage("Моя строка")}</button>}
           </div>
-          <p className="prediction-leaderboard-hint">Нажмите на очки в своей строке, чтобы открыть личный разбор прогноза. Другие участники его не видят.</p>
-          <div className="prediction-leaderboard-scroll" role="region" aria-label="Турнирная таблица прогнозов" tabIndex={0}>
+          <p className="prediction-leaderboard-hint">{translatePage("Нажмите на очки в своей строке, чтобы открыть личный разбор прогноза. Другие участники его не видят.")}</p>
+          <div className="prediction-leaderboard-scroll" role="region" aria-label={translatePage("Турнирная таблица прогнозов")} tabIndex={0}>
             <table>
-              <caption className="home-sr-only">Зачёт прогнозов сезона {leaderboardSeason ?? current?.season}. Баллы этапов в вашей строке открывают личный разбор.</caption>
+              <caption className="home-sr-only">{translatePage("Зачёт прогнозов сезона ")}{leaderboardSeason ?? current?.season}{translatePage(". Баллы этапов в вашей строке открывают личный разбор.")}</caption>
               <thead>
                 <tr>
-                  <th scope="col" className="is-place">Место</th>
-                  <th scope="col" className="is-name">Участник</th>
-                  <th scope="col" className="is-total">Баллы</th>
-                  {showStatistics && <><th scope="col">Побед</th><th scope="col">Лучший</th><th scope="col">Средний</th><th scope="col">Этапы</th></>}
+                  <th scope="col" className="is-place">{translatePage("Место")}</th>
+                  <th scope="col" className="is-name">{translatePage("Участник")}</th>
+                  <th scope="col" className="is-total">{translatePage("Баллы")}</th>
+                  {showStatistics && <><th scope="col">{translatePage("Побед")}</th><th scope="col">{translatePage("Лучший")}</th><th scope="col">{translatePage("Средний")}</th><th scope="col">{translatePage("Этапы")}</th></>}
                   {visibleRounds.map((roundInfo) => (
                     <th scope="col" key={`${roundInfo.season}-${roundInfo.round}`} title={roundInfo.event_name}>
                       <abbr title={roundInfo.event_name}>{roundInfo.short_code}</abbr>
@@ -480,7 +483,7 @@ function PredictionsContent({ guest }: { guest: boolean }) {
                   return (
                     <tr key={entry.user_id} id={entry.user_id === currentUserId ? 'prediction-my-row' : undefined} tabIndex={entry.user_id === currentUserId ? -1 : undefined} className={entry.user_id === currentUserId ? "is-current-user" : undefined}>
                       <td className="is-place"><strong>{String(entry.place).padStart(2, "0")}</strong></td>
-                      <th scope="row" className="is-name"><Link to={`/profile/${entry.user_id}`} style={{ color: ({red:'var(--design-accent)',blue:'var(--design-wet)',gold:'var(--design-rating-outline)',mint:'var(--design-scale-high)'} as Record<string,string>)[entry.style?.color || ''] || 'inherit' }}>{entry.display_name}{entry.supporter && <SupporterBadge tierName={entry.tier_name} />}</Link>{entry.user_id === currentUserId && <small className="prediction-you">Это вы</small>}</th>
+                      <th scope="row" className="is-name"><Link to={`/profile/${entry.user_id}`} style={{ color: ({red:'var(--design-accent)',blue:'var(--design-wet)',gold:'var(--design-rating-outline)',mint:'var(--design-scale-high)'} as Record<string,string>)[entry.style?.color || ''] || 'inherit' }}>{entry.display_name}{entry.supporter && <SupporterBadge tierName={entry.tier_name} />}</Link>{entry.user_id === currentUserId && <small className="prediction-you">{translatePage("Это вы")}</small>}</th>
                       <td className="is-total"><strong>{entry.total_points}</strong></td>
                       {showStatistics && <><td>{entry.wins}</td><td>{entry.best_points}</td><td>{entry.average_points.toFixed(1)}</td><td>{entry.rounds_scored}</td></>}
                       {visibleRounds.map((roundInfo) => {
@@ -488,7 +491,7 @@ function PredictionsContent({ guest }: { guest: boolean }) {
                         return (
                           <td key={`${roundInfo.season}-${roundInfo.round}`} title={roundInfo.event_name}>
                             {entry.user_id === currentUserId && points !== undefined
-                              ? <button className="prediction-own-score" data-analytics-action="review_open" aria-label={`Мой прогноз: ${roundInfo.event_name}, этап ${roundInfo.round}, ${points} баллов`} onClick={() => setReviewRound(roundInfo)}>{points}</button>
+                              ? <button className="prediction-own-score" data-analytics-action="review_open" aria-label={translatePage("Мой прогноз: {{0}}, этап {{1}}, {{2}} баллов", [(roundInfo.event_name), (roundInfo.round), (points)])} onClick={() => setReviewRound(roundInfo)}>{points}</button>
                               : points ?? "—"}
                           </td>
                         );
@@ -499,40 +502,40 @@ function PredictionsContent({ guest }: { guest: boolean }) {
               </tbody>
             </table>
           </div>
-          {entries.length > 0 && !visibleEntries.length && <p className="prediction-search-empty" role="status">Участник не найден. Попробуйте другое имя.</p>}
-          {!entries.length && <div className="predictions-loading">Турнирная таблица пока пуста.</div>}
+          {entries.length > 0 && !visibleEntries.length && <p className="prediction-search-empty" role="status">{translatePage("Участник не найден. Попробуйте другое имя.")}</p>}
+          {!entries.length && <div className="predictions-loading">{translatePage("Турнирная таблица пока пуста.")}</div>}
         </section>
       )}
       {showTelegramReminder && (
         <aside className="predictions-telegram-reminder">
           <div>
-            <strong>Telegram не привязан</strong>
-            <span>Прогнозы доступны полностью. Привяжите Telegram только если хотите получать уведомления о результатах.</span>
+            <strong>{translatePage("Telegram не привязан")}</strong>
+            <span>{translatePage("Прогнозы доступны полностью. Привяжите Telegram только если хотите получать уведомления о результатах.")}</span>
           </div>
-          <Link className="ui-action-link" to="/account">Привязать Telegram</Link>
+          <Link className="ui-action-link" to="/account">{translatePage("Привязать Telegram")}</Link>
         </aside>
       )}
 
       {Boolean(current?.scoring_rules?.length) && <details className="prediction-rules">
         <summary>
-          <span>Как начисляются баллы</span>
-          <strong>До 37 баллов · со спринтом 43</strong>
+          <span>{translatePage("Как начисляются баллы")}</span>
+          <strong>{translatePage("До 37 баллов · со спринтом 43")}</strong>
         </summary>
-        <div className="prediction-rules-scroll" role="region" aria-label="Правила начисления баллов" tabIndex={0}>
+        <div className="prediction-rules-scroll" role="region" aria-label={translatePage("Правила начисления баллов")} tabIndex={0}>
           <table>
             <thead>
               <tr>
-                <th>Категория</th>
-                <th>Точное попадание</th>
-                <th>Ошибка на 1 место</th>
-                <th>Ошибка на 2 места</th>
-                <th>Ошибка на 3 места</th>
+                <th>{translatePage("Категория")}</th>
+                <th>{translatePage("Точное попадание")}</th>
+                <th>{translatePage("Ошибка на 1 место")}</th>
+                <th>{translatePage("Ошибка на 2 места")}</th>
+                <th>{translatePage("Ошибка на 3 места")}</th>
               </tr>
             </thead>
             <tbody>
               {(current?.scoring_rules || []).map((rule) => (
                 <tr key={rule.key}>
-                  <th><GlossaryText>{rule.label}</GlossaryText></th>
+                  <th><GlossaryText>{translatePage(rule.label)}</GlossaryText></th>
                   <td>{pointsLabel(rule.exact)}</td>
                   {rule.offsets.map((points, index) => (
                     <td key={index} className={points ? "" : "is-zero"}>{pointsLabel(points)}</td>

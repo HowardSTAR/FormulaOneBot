@@ -1,3 +1,4 @@
+import { useLanguage as usePageLanguage } from '../../helpers/language';
 import { useState } from 'react';
 import './race-rating.css';
 
@@ -8,17 +9,18 @@ export function RaceRating({ value = 0, saving, onChange }: {
   saving: boolean;
   onChange: (rating: number) => void;
 }) {
+  const { t: translatePage } = usePageLanguage();
   const [preview, setPreview] = useState(0);
   const displayed = preview || value;
 
   return (
     <div className="race-rating" aria-busy={saving}>
-      <div className="race-rating-stars" role="group" aria-label="Оценка гонки"
+      <div className="race-rating-stars" role="group" aria-label={translatePage("Оценка гонки")}
         onPointerLeave={() => setPreview(0)} onBlur={() => setPreview(0)}>
         {[1, 2, 3, 4, 5].map(rating => (
           <button key={rating} type="button"
             className={`race-rating-star${rating <= displayed ? ' is-filled' : ''}`}
-            aria-label={`Оценить гонку на ${rating} из 5`} aria-pressed={value === rating}
+            aria-label={translatePage("Оценить гонку на {{0}} из 5", [(rating)])} aria-pressed={value === rating}
             data-analytics-action="vote_submit" disabled={saving}
             onPointerEnter={event => { if (event.pointerType === 'mouse') setPreview(rating); }}
             onFocus={() => setPreview(rating)}
@@ -32,8 +34,8 @@ export function RaceRating({ value = 0, saving, onChange }: {
       <div className="race-rating-caption" role="status" aria-live="polite">
         <span className="race-rating-score">{displayed || '—'}<small> / 5</small></span>
         <span className="race-rating-description">
-          <span>{saving ? 'Сохраняем оценку…' : preview ? 'Ваша оценка' : value ? 'Ваша оценка сохранена' : 'Как вам гонка?'}</span>
-          <strong>{displayed ? ratingLabels[displayed - 1] : 'Выберите звёзды'}</strong>
+          <span>{saving ? translatePage("Сохраняем оценку…") : preview ? translatePage("Ваша оценка") : value ? translatePage("Ваша оценка сохранена") : translatePage("Как вам гонка?")}</span>
+          <strong>{displayed ? ratingLabels[displayed - 1] : translatePage("Выберите звёзды")}</strong>
         </span>
       </div>
     </div>

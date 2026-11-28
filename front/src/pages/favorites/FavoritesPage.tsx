@@ -1,3 +1,4 @@
+import { useLanguage as usePageLanguage } from '../../helpers/language';
 import { useState, useEffect, useCallback, useRef } from "react";
 import { BackButton } from "../../components/BackButton";
 import { apiRequest } from "../../helpers/api";
@@ -17,6 +18,7 @@ type Team = { name: string; constructorId?: string };
 type FavoritesData = { drivers: string[]; teams: string[]; home?: { drivers: string[]; teams: string[] } };
 
 function FavoritesPage({ embedded = false }: { embedded?: boolean }) {
+  const { t: translatePage } = usePageLanguage();
   const [tab, setTab] = useState<"drivers" | "teams">("drivers");
   const [driversList, setDriversList] = useState<Driver[]>([]);
   const [teamNationalities, setTeamNationalities] = useState<Record<string, string>>({});
@@ -93,7 +95,7 @@ function FavoritesPage({ embedded = false }: { embedded?: boolean }) {
   }, [tab, teamsList, displayYearTeams]);
 
   const toggleFavorite = async (kind: "drivers" | "teams", value: string) => {
-    if (homeDirty && !window.confirm('Выбор для главной не сохранён. Изменить избранное и сбросить этот выбор?')) return;
+    if (homeDirty && !window.confirm(translatePage("Выбор для главной не сохранён. Изменить избранное и сбросить этот выбор?"))) return;
     setHomeDirty(false);
     const key = `${kind}:${value}`;
     if (pendingRef.current.has(key)) return;
@@ -128,27 +130,27 @@ function FavoritesPage({ embedded = false }: { embedded?: boolean }) {
     <div className="favorites-page">
       {!embedded && <BackButton />}
       <header className="favorites-header">
-        <h1>Избранное</h1>
-        <p>Добавьте любимых пилотов и команды. Для главной можно выбрать двух пилотов и одну команду в блоке ниже.</p>
+        <h1>{translatePage("Избранное")}</h1>
+        <p>{translatePage("Добавьте любимых пилотов и команды. Для главной можно выбрать двух пилотов и одну команду в блоке ниже.")}</p>
       </header>
       {!loading && <HomeFavorites key={JSON.stringify([userFavorites, home])} favorites={userFavorites} initial={home} drivers={driversList} teams={teamsList} season={displayYearDrivers} teamSeason={displayYearTeams} names={Object.fromEntries(driversList.map(driver => [driver.code, driver.name]))} busy={pending.length > 0} onSaved={setHome} onDirty={setHomeDirty} />}
-      {firstChoice && <p className="favorites-message" role="status">Избранное добавлено. На главной показываем двух пилотов и одну команду. Выбрать их можно в блоке «Кто на главной» выше; вернуться сюда — через «Настройки → Кто на главной».</p>}
-      <section className="favorites-panel" aria-label="Выбор избранного" aria-busy={loading}>
+      {firstChoice && <p className="favorites-message" role="status">{translatePage("Избранное добавлено. На главной показываем двух пилотов и одну команду. Выбрать их можно в блоке «Кто на главной» выше; вернуться сюда — через «Настройки → Кто на главной».")}</p>}
+      <section className="favorites-panel" aria-label={translatePage("Выбор избранного")} aria-busy={loading}>
         <div className="favorites-controls">
-          <div className="favorites-categories" role="group" aria-label="Категория">
+          <div className="favorites-categories" role="group" aria-label={translatePage("Категория")}>
             {([['drivers', 'Пилоты'], ['teams', 'Команды']] as const).map(([value, label]) =>
-              <button key={value} type="button" aria-pressed={tab === value} onClick={() => { hapticSelection(); setTab(value); }}>{label}<span>{userFavorites[value].length}</span></button>
+              <button key={value} type="button" aria-pressed={tab === value} onClick={() => { hapticSelection(); setTab(value); }}>{translatePage(label)}<span>{userFavorites[value].length}</span></button>
             )}
           </div>
-          <p className="favorites-save-status" role="status">{pending.length ? 'Сохранение…' : 'Изменения сохраняются автоматически'}</p>
+          <p className="favorites-save-status" role="status">{pending.length ? translatePage("Сохранение…") : translatePage("Изменения сохраняются автоматически")}</p>
         </div>
-        {loading && <p className="favorites-message" role="status">Загрузка избранного…</p>}
-        {error && <div className="favorites-error" role="alert"><p>{error}</p>{!driversList.length && !teamsList.length && <button type="button" onClick={() => void loadAllData()}>Повторить загрузку</button>}</div>}
+        {loading && <p className="favorites-message" role="status">{translatePage("Загрузка избранного…")}</p>}
+        {error && <div className="favorites-error" role="alert"><p>{translatePage(error)}</p>{!driversList.length && !teamsList.length && <button type="button" onClick={() => void loadAllData()}>{translatePage("Повторить загрузку")}</button>}</div>}
         {!loading && <>
-          <div className="favorites-list-heading"><h2>{tab === 'drivers' ? 'Пилоты' : 'Команды'}{season > 0 && <span> · {season}</span>}</h2><p>Выбрано: {selectedCount}</p></div>
-          {outdated && <p className="favorites-message">Список на новый сезон ещё не утверждён. Показываем составы {season} года.</p>}
-          {unavailable.length > 0 && <div className="favorites-archive"><h3>Из прошлых сезонов</h3><p>Эти участники тоже включены в счётчик.</p><div>{unavailable.map(value => <button key={value} type="button" disabled={pending.includes(`${tab}:${value}`)} data-analytics-action="favorites_toggle" onClick={() => void toggleFavorite(tab, value)}>{value}<span>Убрать из избранного</span></button>)}</div></div>}
-          {!entries.length ? <p className="favorites-message">{tab === 'drivers' ? 'Список пилотов пуст' : 'Список команд пуст'}</p> : <div className="favorites-grid">
+          <div className="favorites-list-heading"><h2>{tab === 'drivers' ? translatePage("Пилоты") : translatePage("Команды")}{season > 0 && <span> · {season}</span>}</h2><p>{translatePage("Выбрано: ")}{selectedCount}</p></div>
+          {outdated && <p className="favorites-message">{translatePage("Список на новый сезон ещё не утверждён. Показываем составы ")}{season}{translatePage(" года.")}</p>}
+          {unavailable.length > 0 && <div className="favorites-archive"><h3>{translatePage("Из прошлых сезонов")}</h3><p>{translatePage("Эти участники тоже включены в счётчик.")}</p><div>{unavailable.map(value => <button key={value} type="button" disabled={pending.includes(`${tab}:${value}`)} data-analytics-action="favorites_toggle" onClick={() => void toggleFavorite(tab, value)}>{value}<span>{translatePage("Убрать из избранного")}</span></button>)}</div></div>}
+          {!entries.length ? <p className="favorites-message">{tab === 'drivers' ? translatePage("Список пилотов пуст") : translatePage("Список команд пуст")}</p> : <div className="favorites-grid">
             {entries.map(entry => {
               const selected = userFavorites[tab].includes(entry.value);
               return <button type="button" key={`${tab}:${entry.value}`} className={`favorite-choice${entry.code ? '' : ' favorite-choice-team'}`} data-team={homeTeamIdentity(entry.id || '', entry.team || '')} aria-pressed={selected} disabled={pending.includes(`${tab}:${entry.value}`)} data-analytics-action="favorites_toggle" onClick={() => void toggleFavorite(tab, entry.value)}>

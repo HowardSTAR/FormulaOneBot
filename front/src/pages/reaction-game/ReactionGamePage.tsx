@@ -1,3 +1,4 @@
+import { useLanguage as usePageLanguage } from '../../helpers/language';
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { GameLeaderboardPrompt } from "../../components/GameLeaderboardPrompt";
 import { GlassSwitch } from "../index/GlassSwitch";
@@ -58,6 +59,7 @@ function formatSecondsMs(ms: number): string {
 }
 
 function ReactionGamePage() {
+  const { t: translatePage } = usePageLanguage();
   const [status, setStatus] = useState<GameStatus>("idle");
   const auth = useAuthState();
   const location = useLocation();
@@ -365,15 +367,15 @@ function ReactionGamePage() {
       />}
 
       <GameExit playing={scrollLocked} />
-      <h1>Тест реакции</h1>
-      <p className="reaction-subtitle">Стартовые огни загораются по очереди и гаснут в случайный момент.</p>
-      <GlassSwitch items={tabItems} selected={activeTab} label="Игра и таблица лидеров" className="game-view-switch" replace />
+      <h1>{translatePage("Тест реакции")}</h1>
+      <p className="reaction-subtitle">{translatePage("Стартовые огни загораются по очереди и гаснут в случайный момент.")}</p>
+      <GlassSwitch items={tabItems} selected={activeTab} label={translatePage("Игра и таблица лидеров")} className="game-view-switch" replace />
 
       {activeTab === "game" && (
         <>
           <div ref={playSurface} className="game-play-surface reaction-play-surface" data-state={status}>
           <div className="reaction-mobile-scene">
-          <div className="reaction-board" aria-label="Стартовые огни Formula 1">
+          <div className="reaction-board" aria-label={translatePage("Стартовые огни Formula 1")}>
             {Array.from({ length: MOBILE_LIGHT_COUNT }).map((_, lightIndex) => {
               const isActive = lightIndex < activeLights;
               return (
@@ -391,11 +393,11 @@ function ReactionGamePage() {
 
           <div className="reaction-timer-card" data-state={status}>
             <div className="reaction-main-time">{formatSecondsMs(currentTimeMs)}</div>
-            <div className="reaction-time-unit">сек</div>
+            <div className="reaction-time-unit">{translatePage("сек")}</div>
             {resultTimeMs != null && (
-              <div className="reaction-result">Твоя реакция: {formatSecondsMs(resultTimeMs)} сек</div>
+              <div className="reaction-result">{translatePage("Твоя реакция: ")}{formatSecondsMs(resultTimeMs)}{translatePage(" сек")}</div>
             )}
-            {bestTimeMs != null && <div className="reaction-best">Лучший результат: {formatSecondsMs(bestTimeMs)} сек</div>}
+            {bestTimeMs != null && <div className="reaction-best">{translatePage("Лучший результат: ")}{formatSecondsMs(bestTimeMs)}{translatePage(" сек")}</div>}
           </div>
 
           <button
@@ -403,9 +405,9 @@ function ReactionGamePage() {
             className={`reaction-button ${status === "running" ? "is-stop" : ""}`}
             data-analytics-action={status === 'running' || status === 'starting' || status === 'armed' ? 'game_hit' : 'game_start'} onClick={handleMainAction}
           >
-            {buttonLabel}
+            {translatePage(buttonLabel)}
           </button>
-          <p className="reaction-helper" role="status">{helperText}</p>
+          <p className="reaction-helper" role="status">{translatePage(helperText)}</p>
           </div>
           <ReactionDesktopScene
             status={status}
@@ -420,11 +422,10 @@ function ReactionGamePage() {
 
           <section className="reaction-slide">
             <div className="reaction-settings-card">
-              <div className="reaction-settings-title">Участие в лидерборде</div>
-              {!auth.signedIn ? <p className="reaction-settings-caption"><Link to="/account">Войдите</Link>, чтобы настроить имя и участие в рейтинге.</p> : !isEditingSettings ? (
+              <div className="reaction-settings-title">{translatePage("Участие в лидерборде")}</div>
+              {!auth.signedIn ? <p className="reaction-settings-caption"><Link to="/account">{translatePage("Войдите")}</Link>{translatePage(", чтобы настроить имя и участие в рейтинге.")}</p> : !isEditingSettings ? (
                 <>
-                  <p className="reaction-settings-caption">
-                    Сейчас: {profile.participate ? "участвуешь" : "не участвуешь"} {profile.display_name ? `• ${profile.display_name}` : ""}
+                  <p className="reaction-settings-caption">{translatePage("Сейчас: ")}{profile.participate ? translatePage("участвуешь") : translatePage("не участвуешь")} {profile.display_name ? `• ${profile.display_name}` : ""}
                   </p>
                   <button
                     type="button"
@@ -436,19 +437,15 @@ function ReactionGamePage() {
                       setShowConfirmSave(false);
                       setSettingsError("");
                     }}
-                  >
-                    Изменить настройки
-                  </button>
+                  >{translatePage("Изменить настройки")}</button>
                 </>
               ) : (
                 <>
-                  <p className="reaction-settings-caption">
-                    Режим редактирования. Изменения применятся только после подтверждения.
-                  </p>
+                  <p className="reaction-settings-caption">{translatePage("Режим редактирования. Изменения применятся только после подтверждения.")}</p>
                   <input
                     className="reaction-input"
-                    aria-label="Имя в таблице" name="display_name" autoComplete="nickname"
-                    placeholder="Имя в таблице"
+                    aria-label={translatePage("Имя в таблице")} name="display_name" autoComplete="nickname"
+                    placeholder={translatePage("Имя в таблице")}
                     value={settingsName}
                     onChange={(e) => setSettingsName(e.target.value)}
                     maxLength={32}
@@ -459,17 +456,13 @@ function ReactionGamePage() {
                       aria-pressed={settingsParticipate}
                       className={`reaction-toggle-btn ${settingsParticipate ? "active" : ""}`}
                       onClick={() => setSettingsParticipate(true)}
-                    >
-                      Да
-                    </button>
+                    >{translatePage("Да")}</button>
                     <button
                       type="button"
                       aria-pressed={!settingsParticipate}
                       className={`reaction-toggle-btn ${!settingsParticipate ? "active" : ""}`}
                       onClick={() => setSettingsParticipate(false)}
-                    >
-                      Нет
-                    </button>
+                    >{translatePage("Нет")}</button>
                   </div>
                   {!showConfirmSave ? (
                     <div className="reaction-settings-actions">
@@ -481,29 +474,23 @@ function ReactionGamePage() {
                           setShowConfirmSave(false);
                           setSettingsError("");
                         }}
-                      >
-                        Отмена
-                      </button>
+                      >{translatePage("Отмена")}</button>
                       <button
                         type="button"
                         className="reaction-settings-save"
                         disabled={!settingsChanged}
                         onClick={() => setShowConfirmSave(true)}
-                      >
-                        Продолжить
-                      </button>
+                      >{translatePage("Продолжить")}</button>
                     </div>
                   ) : (
                     <div className="reaction-confirm-box">
-                      <div className="reaction-confirm-text">Подтвердить сохранение новых настроек участия?</div>
+                      <div className="reaction-confirm-text">{translatePage("Подтвердить сохранение новых настроек участия?")}</div>
                       <div className="reaction-settings-actions">
                         <button
                           type="button"
                           className="reaction-settings-cancel"
                           onClick={() => setShowConfirmSave(false)}
-                        >
-                          Назад
-                        </button>
+                        >{translatePage("Назад")}</button>
                         <button
                           type="button"
                           className="reaction-settings-save"
@@ -512,14 +499,14 @@ function ReactionGamePage() {
                             void saveLeaderboardSettings();
                           }}
                         >
-                          {isSavingSettings ? "Сохраняем…" : "Подтвердить"}
+                          {isSavingSettings ? translatePage("Сохраняем…") : translatePage("Подтвердить")}
                         </button>
                       </div>
                     </div>
                   )}
                 </>
               )}
-              {settingsSaved && <div role="status" className="reaction-settings-status">Настройки сохранены</div>}
+              {settingsSaved && <div role="status" className="reaction-settings-status">{translatePage("Настройки сохранены")}</div>}
               {settingsError && <div role="alert" className="reaction-settings-error">{settingsError}</div>}
             </div>
           </section>
@@ -530,16 +517,16 @@ function ReactionGamePage() {
         <section className="reaction-slide">
             <div className="reaction-leaderboard-card">
               <div className="reaction-leaderboard-header">
-                <div className="reaction-leaderboard-title">Таблица лидеров</div>
+                <div className="reaction-leaderboard-title">{translatePage("Таблица лидеров")}</div>
                 <div className="reaction-my-place">{myPlaceText}</div>
               </div>
 
               {leaderboardLoading ? (
-                <div className="reaction-leaderboard-empty">Загрузка…</div>
+                <div className="reaction-leaderboard-empty">{translatePage("Загрузка…")}</div>
               ) : leaderboardError ? (
-                <div role="alert" className="reaction-leaderboard-empty">{leaderboardError}<button type="button" className="reaction-settings-edit" onClick={() => void fetchLeaderboard()}>Повторить загрузку</button></div>
+                <div role="alert" className="reaction-leaderboard-empty">{leaderboardError}<button type="button" className="reaction-settings-edit" onClick={() => void fetchLeaderboard()}>{translatePage("Повторить загрузку")}</button></div>
               ) : leaderboard.entries.length === 0 ? (
-                <div className="reaction-leaderboard-empty">Пока нет результатов. Стань первым!</div>
+                <div className="reaction-leaderboard-empty">{translatePage("Пока нет результатов. Стань первым!")}</div>
               ) : (
                 <div className="reaction-leaderboard-list">
                   {leaderboard.entries.map((entry) => (

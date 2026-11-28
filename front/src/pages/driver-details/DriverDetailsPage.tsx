@@ -1,3 +1,4 @@
+import { useLanguage as usePageLanguage } from '../../helpers/language';
 import { EntrantBiography, type BiographyImage } from '../../components/EntrantBiography';
 import { entrantValue } from '../../helpers/entrantPresentation';
 import { DriverPortrait } from '../../components/DriverPortrait';
@@ -68,6 +69,7 @@ type DriversListItem = {
 type DriversListResponse = { drivers?: DriversListItem[] };
 
 function DriverDetailsPage() {
+  const { t: translatePage, locale: interfaceLocale } = usePageLanguage();
   const [searchParams] = useSearchParams();
   const code = searchParams.get("code");
   const driverId = searchParams.get("driverId");
@@ -123,12 +125,12 @@ function DriverDetailsPage() {
     return () => { cancelled = true; };
   }, [code, driverId, season, attempt]);
 
-  const navigation = <EntrantNavigation to={standingsPath} label={`Зачёт пилотов · ${season}`} />;
+  const navigation = <EntrantNavigation to={standingsPath} label={translatePage("Зачёт пилотов · {{0}}", [(season)])} />;
   if (error || (!code && !driverId)) {
-    return <div className="entrant-details">{navigation}<PageFeedback message={error || "Не указан пилот"} retry={code || driverId ? () => setAttempt(v => v + 1) : undefined} parent={{ to: standingsPath, label: "Личный зачёт" }} /></div>;
+    return <div className="entrant-details">{navigation}<PageFeedback message={translatePage(error) || translatePage("Не указан пилот")} retry={code || driverId ? () => setAttempt(v => v + 1) : undefined} parent={{ to: standingsPath, label: "Личный зачёт" }} /></div>;
   }
   if (loading || !data) {
-    return <div className="entrant-details">{navigation}<EntrantLoading label="Загрузка карточки пилота" /></div>;
+    return <div className="entrant-details">{navigation}<EntrantLoading label={translatePage("Загрузка карточки пилота")} /></div>;
   }
 
   const fullName = `${data.givenName} ${data.familyName}`;
@@ -150,62 +152,62 @@ function DriverDetailsPage() {
           {data.code && <span translate="no">{data.code}</span>}
           {data.nationality && <span>{nationalityFlagUrl && <img src={nationalityFlagUrl} width="22" height="15" alt="" onError={event => { event.currentTarget.style.visibility = 'hidden'; }} />}{nationalityLabel(data.nationality)}</span>}
         </div>
-        <p className="entrant-season-label">Сезон {data.season}</p>
+        <p className="entrant-season-label">{translatePage("Сезон ")}{data.season}</p>
       </div>
       {data.permanentNumber && <span className="entrant-racing-number" aria-hidden="true">{data.permanentNumber}</span>}
       <div className="entrant-hero-media" aria-hidden="true">
         <DriverPortrait key={`${data.driverId}-${season}`} code={data.code} name={fullName} season={season} src={data.headshot_url} />
       </div>
     </header>
-    <dl className="entrant-season-summary" aria-label={`Сезон ${data.season}`}>
-      <StatRow label="Место в зачёте" value={ss.position || '—'} />
-      <StatRow label="Очки сезона" value={ss.points} />
-      <StatRow label="Победы в Гран-при" value={ss.grand_prix_wins} />
+    <dl className="entrant-season-summary" aria-label={translatePage("Сезон {{0}}", [(data.season)])}>
+      <StatRow label={translatePage("Место в зачёте")} value={ss.position || '—'} />
+      <StatRow label={translatePage("Очки сезона")} value={ss.points} />
+      <StatRow label={translatePage("Победы в Гран-при")} value={ss.grand_prix_wins} />
     </dl>
     <EntrantSections />
     <EntrantPanels key={`${data.driverId}-${season}`}>{tab === 'stats' ? <div className="entrant-statistics">
       <section className="entrant-stat-section" aria-labelledby="entrant-season-title">
-        <div className="entrant-stat-heading"><h2 id="entrant-season-title">Сезон {data.season}</h2><span>{entrantValue(ss.grand_prix_races)} Гран-при</span></div>
+        <div className="entrant-stat-heading"><h2 id="entrant-season-title">{translatePage("Сезон ")}{data.season}</h2><span>{entrantValue(ss.grand_prix_races)}{translatePage(" Гран-при")}</span></div>
         <dl className="entrant-highlights">
-          <EntrantMetric label="Победы" icon="win" value={ss.grand_prix_wins} total={ss.grand_prix_races} />
-          <EntrantMetric label="Подиумы" icon="podium" tone="gold" value={ss.grand_prix_podiums} total={ss.grand_prix_races} />
-          <EntrantMetric label="Топ-10" icon="finish" tone="blue" value={ss.grand_prix_top10s} total={ss.grand_prix_races} />
+          <EntrantMetric label={translatePage("Победы")} icon="win" value={ss.grand_prix_wins} total={ss.grand_prix_races} />
+          <EntrantMetric label={translatePage("Подиумы")} icon="podium" tone="gold" value={ss.grand_prix_podiums} total={ss.grand_prix_races} />
+          <EntrantMetric label={translatePage("Топ-10")} icon="finish" tone="blue" value={ss.grand_prix_top10s} total={ss.grand_prix_races} />
         </dl>
         <dl>
-          <StatRow label="Очки в Гран-при" value={ss.grand_prix_points} />
-          <StatRow label="Поулы" value={ss.grand_prix_poles} />
-          <StatRow label="Быстрые круги" value={ss.fastest_laps} />
-          <StatRow label="Сходы" value={ss.dnfs} />
+          <StatRow label={translatePage("Очки в Гран-при")} value={ss.grand_prix_points} />
+          <StatRow label={translatePage("Поулы")} value={ss.grand_prix_poles} />
+          <StatRow label={translatePage("Быстрые круги")} value={ss.fastest_laps} />
+          <StatRow label={translatePage("Сходы")} value={ss.dnfs} />
         </dl>
-        {ss.sprint_races > 0 && <details className="entrant-sprints"><summary>Спринты <span>{entrantValue(ss.sprint_points)} очк.</span></summary><dl>
-          <StatRow label="Спринты" value={ss.sprint_races} />
-          <StatRow label="Очки в спринтах" value={ss.sprint_points} />
-          <StatRow label="Победы" value={ss.sprint_wins} />
-          <StatRow label="Подиумы" value={ss.sprint_podiums} />
-          <StatRow label="Поулы" value={ss.sprint_poles} />
-          <StatRow label="Финиши в топ-10" value={ss.sprint_top10s} />
+        {ss.sprint_races > 0 && <details className="entrant-sprints"><summary>{translatePage("Спринты ")}<span>{entrantValue(ss.sprint_points)}{translatePage(" очк.")}</span></summary><dl>
+          <StatRow label={translatePage("Спринты")} value={ss.sprint_races} />
+          <StatRow label={translatePage("Очки в спринтах")} value={ss.sprint_points} />
+          <StatRow label={translatePage("Победы")} value={ss.sprint_wins} />
+          <StatRow label={translatePage("Подиумы")} value={ss.sprint_podiums} />
+          <StatRow label={translatePage("Поулы")} value={ss.sprint_poles} />
+          <StatRow label={translatePage("Финиши в топ-10")} value={ss.sprint_top10s} />
         </dl></details>}
       </section>
       <section className="entrant-stat-section" aria-labelledby="entrant-career-title">
-        <div className="entrant-stat-heading"><h2 id="entrant-career-title">Карьера</h2></div>
+        <div className="entrant-stat-heading"><h2 id="entrant-career-title">{translatePage("Карьера")}</h2></div>
         <dl className="entrant-highlights">
-          <EntrantMetric label="Титулы" icon="title" tone="gold" value={careerValue(cs.world_championships)} />
-          <EntrantMetric label="Подиумы" icon="podium" value={careerValue(cs.podiums)} />
-          <EntrantMetric label="Поулы" icon="grid" tone="blue" value={careerValue(cs.pole_positions)} />
+          <EntrantMetric label={translatePage("Титулы")} icon="title" tone="gold" value={careerValue(cs.world_championships)} />
+          <EntrantMetric label={translatePage("Подиумы")} icon="podium" value={careerValue(cs.podiums)} />
+          <EntrantMetric label={translatePage("Поулы")} icon="grid" tone="blue" value={careerValue(cs.pole_positions)} />
         </dl>
         <dl className="entrant-records">
-          <EntrantRecord label="Лучший финиш" record={cs.highest_race_finish} available={cs.available !== false} />
-          <EntrantRecord label="Лучшая позиция на старте" record={cs.highest_grid} available={cs.available !== false} />
+          <EntrantRecord label={translatePage("Лучший финиш")} record={cs.highest_race_finish} available={cs.available !== false} />
+          <EntrantRecord label={translatePage("Лучшая позиция на старте")} record={cs.highest_grid} available={cs.available !== false} />
         </dl>
         <dl>
-          <StatRow label="Гран-при за карьеру" value={careerValue(cs.grand_prix_entered)} />
-          <StatRow label="Очки в Гран-при" value={careerValue(cs.career_points)} />
-          <StatRow label="Сходы" value={careerValue(cs.dnfs)} />
+          <StatRow label={translatePage("Гран-при за карьеру")} value={careerValue(cs.grand_prix_entered)} />
+          <StatRow label={translatePage("Очки в Гран-при")} value={careerValue(cs.career_points)} />
+          <StatRow label={translatePage("Сходы")} value={careerValue(cs.dnfs)} />
         </dl>
       </section>
-    </div> : <EntrantBiography key={`${data.driverId}-${season}-${data.biography_image?.url || ''}`} title="Биография" text={data.bio} source={data.biography_source_url || data.url} image={data.biography_image} facts={<>
-      <StatRow label="Гражданство" value={nationalityLabel(data.nationality)} />
-      <StatRow label="Дата рождения" value={data.dateOfBirth ? new Date(data.dateOfBirth + 'T12:00:00').toLocaleDateString('ru-RU') : '—'} />
+    </div> : <EntrantBiography key={`${data.driverId}-${season}-${data.biography_image?.url || ''}`} title={translatePage("Биография")} text={data.bio} source={data.biography_source_url || data.url} image={data.biography_image} facts={<>
+      <StatRow label={translatePage("Гражданство")} value={nationalityLabel(data.nationality)} />
+      <StatRow label={translatePage("Дата рождения")} value={data.dateOfBirth ? new Date(data.dateOfBirth + 'T12:00:00').toLocaleDateString(interfaceLocale) : '—'} />
     </>} />}</EntrantPanels>
     <DriverGuide key={data.driverId} driverId={data.driverId} />
   </article>;

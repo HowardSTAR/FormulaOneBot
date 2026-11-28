@@ -1,3 +1,4 @@
+import { useLanguage as usePageLanguage } from '../../helpers/language';
 import { useMediaQuery } from '../../helpers/useMediaQuery';
 import { SelectField } from '../../components/CustomSelect';
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -71,6 +72,7 @@ function formatDate(value: string | null): string {
 }
 
 export default function AdminPage() {
+  const { t: translatePage } = usePageLanguage();
   const compact = useMediaQuery('(max-width: 600px)');
   const [params, setParams] = useSearchParams();
   const tab = sections.find(section => section.id === params.get('section'))?.id || 'control';
@@ -151,7 +153,7 @@ export default function AdminPage() {
   };
 
   const changeRole = (user: ManagedUser, role: "user" | "admin") => {
-    if (!window.confirm(`Изменить роль пользователя #${user.id} на ${role}?`)) return;
+    if (!window.confirm(translatePage("Изменить роль пользователя #{{0}} на {{1}}?", [(user.id), (role)]))) return;
     void runAction(
       () => apiRequest(`/api/admin/users/${user.id}/role`, { role }, "PATCH"),
       "Роль пользователя обновлена",
@@ -159,7 +161,7 @@ export default function AdminPage() {
   };
 
   const unlinkTelegram = (user: ManagedUser) => {
-    if (!window.confirm(`Отвязать Telegram у пользователя #${user.id}?`)) return;
+    if (!window.confirm(translatePage("Отвязать Telegram у пользователя #{{0}}?", [(user.id)]))) return;
     void runAction(
       () => apiRequest(`/api/admin/users/${user.id}/unlink-telegram`, {}, "POST"),
       "Telegram отвязан",
@@ -167,7 +169,7 @@ export default function AdminPage() {
   };
 
   const sendReset = (user: ManagedUser) => {
-    if (!window.confirm(`Отправить ссылку восстановления на ${user.email}?`)) return;
+    if (!window.confirm(translatePage("Отправить ссылку восстановления на {{0}}?", [(user.email)]))) return;
     void runAction(
       () => apiRequest(`/api/admin/users/${user.id}/password-reset`, {}, "POST"),
       "Письмо для сброса пароля отправлено",
@@ -176,7 +178,7 @@ export default function AdminPage() {
 
   const deleteUserGameRecords = (user: ManagedUser) => {
     const label = user.display_name || user.email || `#${user.id}`;
-    if (!window.confirm(`Удалить все игровые результаты пользователя «${label}»? Это действие нельзя отменить.`)) return;
+    if (!window.confirm(translatePage("Удалить все игровые результаты пользователя «{{0}}»? Это действие нельзя отменить.", [(label)]))) return;
     void runAction(
       () => apiRequest(`/api/admin/users/${user.id}/game-records/all`, {}, "DELETE"),
       "Игровые результаты пользователя удалены",
@@ -232,25 +234,25 @@ export default function AdminPage() {
   return (
     <div className="admin-page">
       <header className="admin-hero">
-        <h1>Админ-панель</h1>
+        <h1>{translatePage("Админ-панель")}</h1>
         <div className="admin-identity">
-          <span>{identity?.role === 'superadmin' ? 'Супер-администратор' : identity ? 'Администратор' : 'Проверяем доступ…'}</span>
+          <span>{identity?.role === 'superadmin' ? translatePage("Супер-администратор") : identity ? translatePage("Администратор") : translatePage("Проверяем доступ…")}</span>
         </div>
       </header>
 
       <div className="admin-workspace">
-      <label className="admin-mobile-section">Раздел админ-панели<SelectField value={tab} disabled={busy || recoveryBusy} onChange={event => setTab(event)}>{sections.map(section => <option key={section.id} value={section.id}>{section.label}</option>)}</SelectField></label>
-      <nav className="admin-section-nav" aria-label="Разделы администрирования">
-        {sections.map(section => <Link key={section.id} to={`?section=${section.id}`} aria-disabled={recoveryBusy || busy || undefined} onClick={event => { if (recoveryBusy || busy) event.preventDefault(); else { setError(''); setMessage(''); } }} className={tab === section.id ? 'admin-section-link active' : 'admin-section-link'} aria-current={tab === section.id ? 'page' : undefined}><strong>{section.label}</strong><small>{section.hint}</small></Link>)}
+      <label className="admin-mobile-section">{translatePage("Раздел админ-панели")}<SelectField value={tab} disabled={busy || recoveryBusy} onChange={event => setTab(event)}>{sections.map(section => <option key={section.id} value={section.id}>{translatePage(section.label)}</option>)}</SelectField></label>
+      <nav className="admin-section-nav" aria-label={translatePage("Разделы администрирования")}>
+        {sections.map(section => <Link key={section.id} to={`?section=${section.id}`} aria-disabled={recoveryBusy || busy || undefined} onClick={event => { if (recoveryBusy || busy) event.preventDefault(); else { setError(''); setMessage(''); } }} className={tab === section.id ? 'admin-section-link active' : 'admin-section-link'} aria-current={tab === section.id ? 'page' : undefined}><strong>{translatePage(section.label)}</strong><small>{translatePage(section.hint)}</small></Link>)}
       </nav>
       <div className="admin-workspace-content">
-      <header className="admin-section-heading"><h2>{activeSection.label}</h2>{activeSection.description && <p>{activeSection.description}</p>}</header>
-      {recoveryBusy && <p role="status">Проверка или пересчёт выполняется. Дождитесь завершения; проверку сезона можно остановить после текущего этапа.</p>}
+      <header className="admin-section-heading"><h2>{translatePage(activeSection.label)}</h2>{activeSection.description && <p>{translatePage(activeSection.description)}</p>}</header>
+      {recoveryBusy && <p role="status">{translatePage("Проверка или пересчёт выполняется. Дождитесь завершения; проверку сезона можно остановить после текущего этапа.")}</p>}
 
       {(message || error) && (
         <div className={`admin-notice ${error ? "error" : "success"}`} role="status">
-          {error || message}
-          <button onClick={() => { setError(""); setMessage(""); }} aria-label="Закрыть">×</button>
+          {translatePage(error) || translatePage(message)}
+          <button onClick={() => { setError(""); setMessage(""); }} aria-label={translatePage("Закрыть")}>×</button>
         </div>
       )}
 
@@ -269,50 +271,47 @@ export default function AdminPage() {
                 type="search" name="user-search" autoComplete="off"
                 value={searchInput}
                 onChange={(event) => setSearchInput(event.target.value)}
-                placeholder="Email, Telegram ID, имя…"
-                aria-label="Поиск пользователей"
+                placeholder={translatePage("Email, Telegram ID, имя…")}
+                aria-label={translatePage("Поиск пользователей")}
               />
-              <button type="submit">Найти</button>
+              <button type="submit">{translatePage("Найти")}</button>
             </form>
             <div className="admin-users-role-filter">
-              <SelectField aria-label="Роль пользователя" value={roleFilter} onChange={(event) => { setPage(1); setRoleFilter(event as typeof roleFilter); }}>
-                <option value="all">Все роли</option>
-                <option value="user">Участники</option>
-                <option value="admin">Администраторы</option>
-                <option value="superadmin">Супер-администраторы</option>
+              <SelectField aria-label={translatePage("Роль пользователя")} value={roleFilter} onChange={(event) => { setPage(1); setRoleFilter(event as typeof roleFilter); }}>
+                <option value="all">{translatePage("Все роли")}</option>
+                <option value="user">{translatePage("Участники")}</option>
+                <option value="admin">{translatePage("Администраторы")}</option>
+                <option value="superadmin">{translatePage("Супер-администраторы")}</option>
               </SelectField>
             </div>
-            <span role="status">{userPage ? `Найдено: ${userPage.total}` : 'Загружаем пользователей…'}</span>
+            <span role="status">{userPage ? translatePage("Найдено: {{0}}", [(userPage.total)]) : translatePage("Загружаем пользователей…")}</span>
           </header>
-          {userPage?.items.length === 0 && <p className="admin-empty">Пользователи не найдены. Измените поиск или роль.</p>}
-          <label className="admin-user-sort">Сортировка<SelectField value={`${sortBy}:${sortOrder}`} onChange={value => { const [field, order] = value.split(':'); setSortBy(field as UserSortField); setSortOrder(order as SortOrder); setPage(1); }}>
-            <option value="last_activity:desc">Сначала активные</option><option value="last_activity:asc">Сначала давно не заходившие</option>
-            <option value="created_at:desc">Сначала новые</option><option value="created_at:asc">Сначала ранние регистрации</option>
-            <option value="role:asc">Роль по возрастанию</option><option value="role:desc">Роль по убыванию</option>
+          {userPage?.items.length === 0 && <p className="admin-empty">{translatePage("Пользователи не найдены. Измените поиск или роль.")}</p>}
+          <label className="admin-user-sort">{translatePage("Сортировка")}<SelectField value={`${sortBy}:${sortOrder}`} onChange={value => { const [field, order] = value.split(':'); setSortBy(field as UserSortField); setSortOrder(order as SortOrder); setPage(1); }}>
+            <option value="last_activity:desc">{translatePage("Сначала активные")}</option><option value="last_activity:asc">{translatePage("Сначала давно не заходившие")}</option>
+            <option value="created_at:desc">{translatePage("Сначала новые")}</option><option value="created_at:asc">{translatePage("Сначала ранние регистрации")}</option>
+            <option value="role:asc">{translatePage("Роль по возрастанию")}</option><option value="role:desc">{translatePage("Роль по убыванию")}</option>
           </SelectField></label>
-          <div className="admin-table-wrap" role="region" aria-label="Таблица пользователей" tabIndex={0}>
+          <div className="admin-table-wrap" role="region" aria-label={translatePage("Таблица пользователей")} tabIndex={0}>
             <table>
               <thead>
                 <tr>
-                  <th>№ участника</th>
-                  <th>Пользователь</th>
+                  <th>{translatePage("№ участника")}</th>
+                  <th>{translatePage("Пользователь")}</th>
                   <th>Telegram</th>
                   <th aria-sort={sortBy === "created_at" ? (sortOrder === "asc" ? "ascending" : "descending") : "none"}>
-                    <button type="button" tabIndex={compact ? -1 : 0} className="admin-sort-button" onClick={() => toggleUserSort("created_at")}>
-                      Регистрация {sortIndicator("created_at")}
+                    <button type="button" tabIndex={compact ? -1 : 0} className="admin-sort-button" onClick={() => toggleUserSort("created_at")}>{translatePage("Регистрация ")}{sortIndicator("created_at")}
                     </button>
                   </th>
                   <th aria-sort={sortBy === "last_activity" ? (sortOrder === "asc" ? "ascending" : "descending") : "none"}>
-                    <button type="button" tabIndex={compact ? -1 : 0} className="admin-sort-button" onClick={() => toggleUserSort("last_activity")}>
-                      Активность {sortIndicator("last_activity")}
+                    <button type="button" tabIndex={compact ? -1 : 0} className="admin-sort-button" onClick={() => toggleUserSort("last_activity")}>{translatePage("Активность ")}{sortIndicator("last_activity")}
                     </button>
                   </th>
                   <th aria-sort={sortBy === "role" ? (sortOrder === "asc" ? "ascending" : "descending") : "none"}>
-                    <button type="button" tabIndex={compact ? -1 : 0} className="admin-sort-button" onClick={() => toggleUserSort("role")}>
-                      Роль {sortIndicator("role")}
+                    <button type="button" tabIndex={compact ? -1 : 0} className="admin-sort-button" onClick={() => toggleUserSort("role")}>{translatePage("Роль ")}{sortIndicator("role")}
                     </button>
                   </th>
-                  <th>Действия</th>
+                  <th>{translatePage("Действия")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -322,34 +321,32 @@ export default function AdminPage() {
                       {(userPage.page - 1) * userPage.page_size + index + 1}
                     </td>
                     <td data-label="Пользователь">
-                      <strong>{user.display_name || user.email || "Без имени"}</strong>
-                      <small>{user.email || "Email не указан"}</small>
+                      <strong>{user.display_name || user.email || translatePage("Без имени")}</strong>
+                      <small>{user.email || translatePage("Email не указан")}</small>
                       <details className="admin-user-actions" open={historyUser === user.id}>
-                        <summary onClick={event => { event.preventDefault(); setHistoryUser(historyUser === user.id ? undefined : user.id); }}>Карточка аккаунта</summary>
-                        {historyUser === user.id && <><p>Пользователь #{user.id} · {user.email_verified ? 'Email подтверждён' : 'Email не подтверждён'}</p><AdminAudit userId={user.id} revision={auditRevision} /></>}
+                        <summary onClick={event => { event.preventDefault(); setHistoryUser(historyUser === user.id ? undefined : user.id); }}>{translatePage("Карточка аккаунта")}</summary>
+                        {historyUser === user.id && <><p>{translatePage("Пользователь #")}{user.id} · {user.email_verified ? translatePage("Email подтверждён") : translatePage("Email не подтверждён")}</p><AdminAudit userId={user.id} revision={auditRevision} /></>}
                       </details>
                     </td>
                     <td data-label="Telegram">
-                      {user.telegram_id ? <><strong>{user.telegram_id}</strong><small>{user.telegram_username ? `@${user.telegram_username}` : "username не указан"}</small></> : "—"}
+                      {user.telegram_id ? <><strong>{user.telegram_id}</strong><small>{user.telegram_username ? `@${user.telegram_username}` : translatePage("username не указан")}</small></> : "—"}
                     </td>
                     <td data-label="Регистрация">{formatDate(user.created_at)}</td>
                     <td data-label="Активность">{formatDate(user.last_activity)}</td>
-                    <td data-label="Роль"><span className={`admin-role role-${user.role}`}>{user.role==='superadmin'?'Супер-администратор':user.role==='admin'?'Администратор':'Участник'}</span></td>
+                    <td data-label="Роль"><span className={`admin-role role-${user.role}`}>{user.role==='superadmin'?translatePage("Супер-администратор"):user.role==='admin'?translatePage("Администратор"):translatePage("Участник")}</span></td>
                     <td data-label="Действия">
-                      <details className="admin-user-actions"><summary>Действия<span className="admin-action-user"> · {user.display_name || 'участник'}</span></summary><div className="admin-actions">
+                      <details className="admin-user-actions"><summary>{translatePage("Действия")}<span className="admin-action-user"> · {user.display_name || translatePage("участник")}</span></summary><div className="admin-actions">
                         <button disabled={busy || user.protected} onClick={() => { setEmailError(''); setEditingUser(user); setEmailDraft(user.email || ""); }}>Email</button>
-                        <button disabled={busy || user.protected || !user.telegram_id} onClick={() => unlinkTelegram(user)}>Отвязать Telegram</button>
-                        <button disabled={busy || user.protected || !user.email} onClick={() => sendReset(user)}>Сброс пароля</button>
+                        <button disabled={busy || user.protected || !user.telegram_id} onClick={() => unlinkTelegram(user)}>{translatePage("Отвязать Telegram")}</button>
+                        <button disabled={busy || user.protected || !user.email} onClick={() => sendReset(user)}>{translatePage("Сброс пароля")}</button>
                         <button
                           className="admin-danger-button"
                           disabled={busy || (user.protected && user.id !== identity?.id) || !user.telegram_id}
                           onClick={() => deleteUserGameRecords(user)}
-                        >
-                          Удалить рекорды
-                        </button>
+                        >{translatePage("Удалить рекорды")}</button>
                         {identity?.role === "superadmin" && !user.protected && (
                           <button disabled={busy} onClick={() => changeRole(user, user.role === "admin" ? "user" : "admin")}>
-                            {user.role === "admin" ? "Отозвать admin" : "Назначить admin"}
+                            {user.role === "admin" ? translatePage("Отозвать admin") : translatePage("Назначить admin")}
                           </button>
                         )}
                       </div></details>
@@ -360,38 +357,36 @@ export default function AdminPage() {
             </table>
           </div>
           <footer className="admin-pagination">
-            <button disabled={page <= 1} onClick={() => setPage((value) => value - 1)}>Назад</button>
+            <button disabled={page <= 1} onClick={() => setPage((value) => value - 1)}>{translatePage("Назад")}</button>
             <span>{userPage?.page ?? page} / {userPage?.pages ?? 1}</span>
-            <button disabled={page >= (userPage?.pages ?? 1)} onClick={() => setPage((value) => value + 1)}>Дальше</button>
+            <button disabled={page >= (userPage?.pages ?? 1)} onClick={() => setPage((value) => value + 1)}>{translatePage("Дальше")}</button>
           </footer>
         </section>
       )}
 
       {tab === "games" && (
         <section className="admin-games-card">
-          {!gameRecords && !error && <p role="status">Загружаем результаты игр…</p>}
+          {!gameRecords && !error && <p role="status">{translatePage("Загружаем результаты игр…")}</p>}
           {!gameRecords && error && <button type="button" onClick={() => {
             setError('');
             void loadGameRecords().catch((reason: Error) => setError(reason.message));
-          }}>Повторить загрузку</button>}
+          }}>{translatePage("Повторить загрузку")}</button>}
           {gameRecords && <>
-            <p className="admin-games-overview"><strong>{gameRecords.total_records}</strong> результатов · <strong>{gameRecords.total_players}</strong> игроков</p>
+            <p className="admin-games-overview"><strong>{gameRecords.total_records}</strong>{translatePage(" результатов · ")}<strong>{gameRecords.total_players}</strong>{translatePage(" игроков")}</p>
             <dl className="admin-game-stats">
               {gameRecords.games.map(game => <div key={game.key}>
-                <dt>{game.label}</dt><dd>{game.records} результатов · {game.players} игроков</dd>
+                <dt>{translatePage(game.label)}</dt><dd>{game.records}{translatePage(" результатов · ")}{game.players}{translatePage(" игроков")}</dd>
               </div>)}
             </dl>
             {identity?.role === "superadmin" && <details className="admin-game-moderation">
-              <summary>Модерация рекордов</summary>
-              <label>Какие результаты очистить<SelectField value={gameScope} disabled={busy} onChange={value => setGameScope(value as GameRecordScope)}>
-                <option value="all">Все игры</option>
-                {gameRecords.games.map(game => <option key={game.key} value={game.key}>{game.label}</option>)}
+              <summary>{translatePage("Модерация рекордов")}</summary>
+              <label>{translatePage("Какие результаты очистить")}<SelectField value={gameScope} disabled={busy} onChange={value => setGameScope(value as GameRecordScope)}>
+                <option value="all">{translatePage("Все игры")}</option>
+                {gameRecords.games.map(game => <option key={game.key} value={game.key}>{translatePage(game.label)}</option>)}
               </SelectField></label>
-              <p>Будет удалено записей: <strong>{recordsToRemove ?? 0}</strong>. Аккаунты игроков сохранятся.</p>
+              <p>{translatePage("Будет удалено записей: ")}<strong>{recordsToRemove ?? 0}</strong>{translatePage(". Аккаунты игроков сохранятся.")}</p>
               <button type="button" className="admin-danger-button" disabled={busy || !recordsToRemove}
-                onClick={() => deleteGameRecords(gameScope, gameScope === 'all' ? `все результаты во всех играх (${recordsToRemove} записей)` : `все результаты игры «${gameSelection?.label}» (${recordsToRemove} записей)`)}>
-                Очистить результаты
-              </button>
+                onClick={() => deleteGameRecords(gameScope, gameScope === 'all' ? `все результаты во всех играх (${recordsToRemove} записей)` : `все результаты игры «${gameSelection?.label}» (${recordsToRemove} записей)`)}>{translatePage("Очистить результаты")}</button>
             </details>}
           </>}
         </section>
@@ -402,15 +397,15 @@ export default function AdminPage() {
       {editingUser && (
         <dialog ref={emailDialog} className="admin-modal" aria-labelledby="admin-email-title" onCancel={event => { if (busy) event.preventDefault(); else setEditingUser(null); }}>
           <form onSubmit={event => { event.preventDefault(); void submitEmail(); }} aria-busy={busy}>
-            <p className="admin-modal-user">Пользователь #{editingUser.id}</p>
-            <h2 id="admin-email-title">Изменить email</h2>
+            <p className="admin-modal-user">{translatePage("Пользователь #")}{editingUser.id}</p>
+            <h2 id="admin-email-title">{translatePage("Изменить email")}</h2>
             <label htmlFor="admin-email">Email</label>
             <input id="admin-email" name="email" autoComplete="off" spellCheck={false} type="email" required disabled={busy} aria-invalid={!!emailError} aria-describedby={emailError ? "admin-email-error" : undefined} value={emailDraft} onChange={(event) => setEmailDraft(event.target.value)} autoFocus />
             {emailError && <p id="admin-email-error" className="admin-email-error" role="alert">{emailError}</p>}
-            <p>Изменение выполняется как доверенное действие администратора и попадёт в audit log.</p>
+            <p>{translatePage("Изменение выполняется как доверенное действие администратора и попадёт в audit log.")}</p>
             <div>
-              <button type="button" disabled={busy} onClick={() => setEditingUser(null)}>Отмена</button>
-              <button type="submit" disabled={busy || !emailDraft.trim()}>{busy ? 'Сохраняем…' : 'Сохранить'}</button>
+              <button type="button" disabled={busy} onClick={() => setEditingUser(null)}>{translatePage("Отмена")}</button>
+              <button type="submit" disabled={busy || !emailDraft.trim()}>{busy ? translatePage("Сохраняем…") : translatePage("Сохранить")}</button>
             </div>
           </form>
         </dialog>

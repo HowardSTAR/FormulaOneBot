@@ -1,3 +1,4 @@
+import { useLanguage as usePageLanguage } from '../../helpers/language';
 import { SelectField } from '../../components/CustomSelect';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
@@ -48,33 +49,36 @@ const tabs = [
 ] as const;
 
 function Metric({ label, value, note }: { label: string; value: ReactNode; note: ReactNode }) {
-  return <div className="pa-metric"><dt>{label}</dt><dd>{value}</dd><dd className="pa-metric-note">{note}</dd></div>;
+  const { t: translatePage } = usePageLanguage();
+  return <div className="pa-metric"><dt>{translatePage(label)}</dt><dd>{value}</dd><dd className="pa-metric-note">{translatePage(note)}</dd></div>;
 }
 
 function Funnel({ funnel, first, start }: { funnel: Data['funnel']; first?: number | null; start?: number }) {
+  const { t: translatePage } = usePageLanguage();
   const steps = [
     ['Открыли', funnel.opened],
     ['Начали заполнять', funnel.started],
     ['Впервые сохранили', funnel.saved],
   ] as const;
   return <section className="pa-card pa-funnel-card">
-    <h3>Первое сохранение прогноза</h3>
+    <h3>{translatePage("Первое сохранение прогноза")}</h3>
     {funnel.opened ? <>
-      <p className="pa-funnel-result"><strong>{percent(funnel.saved, funnel.opened)}</strong> от учтённых открытий дошли до первого сохранения</p>
+      <p className="pa-funnel-result"><strong>{percent(funnel.saved, funnel.opened)}</strong>{translatePage(" от учтённых открытий дошли до первого сохранения")}</p>
       <ol className="pa-step-list">{steps.map(([label, count]) => <li key={label}>
-        <span>{label}</span><strong>{numbers.format(count)}</strong>
+        <span>{translatePage(label)}</span><strong>{numbers.format(count)}</strong>
         <span className="pa-step-track" aria-hidden="true"><span style={{ width: 100 * count / funnel.opened + '%' }} /></span>
       </li>)}</ol>
-    </> : <p>За период нет учтённых открытий. Конверсию пока нельзя рассчитать.</p>}
-    {start && first && first > start ? <p className="pa-coverage">Первое доступное открытие — {date(first)} UTC. В начале периода данных нет.</p> : null}
-    <details><summary>Как считается воронка</summary>
-      <p>Единица — аккаунт на одном этапе. Учитываем последовательность «открыли → начали → впервые сохранили» внутри периода. Сохранение подтверждает база, время сравниваем с точностью до секунды.</p>
-      <p>Если открытие или начало не записалось, пара не попадёт в следующие шаги. Правки и пересчёты не считаются новым сохранением. Долю открытий нельзя переносить на всю аудиторию сайта.</p>
+    </> : <p>{translatePage("За период нет учтённых открытий. Конверсию пока нельзя рассчитать.")}</p>}
+    {start && first && first > start ? <p className="pa-coverage">{translatePage("Первое доступное открытие — ")}{date(first)}{translatePage(" UTC. В начале периода данных нет.")}</p> : null}
+    <details><summary>{translatePage("Как считается воронка")}</summary>
+      <p>{translatePage("Единица — аккаунт на одном этапе. Учитываем последовательность «открыли → начали → впервые сохранили» внутри периода. Сохранение подтверждает база, время сравниваем с точностью до секунды.")}</p>
+      <p>{translatePage("Если открытие или начало не записалось, пара не попадёт в следующие шаги. Правки и пересчёты не считаются новым сохранением. Долю открытий нельзя переносить на всю аудиторию сайта.")}</p>
     </details>
   </section>;
 }
 
 function Summary({ data, insights }: { data: Data; insights: Insights }) {
+  const { t: translatePage } = usePageLanguage();
   const current = data.traffic?.current ?? {
     browsers: insights.visitors.unique_browsers, returning: insights.visitors.returning_browsers ?? 0,
   };
@@ -85,16 +89,16 @@ function Summary({ data, insights }: { data: Data; insights: Insights }) {
     : previous ? 'В предыдущем периоде нет базы для расчёта доли' : 'Сравнение пока недоступно';
   return <>
     <section className="pa-card pa-audience">
-      <h3>Аудитория сайта</h3>
+      <h3>{translatePage("Аудитория сайта")}</h3>
       <dl className="pa-overview-metrics">
-        <Metric label="Побывали на сайте" value={numbers.format(current.browsers)} note={<>уникальных браузеров<br />{trafficNote}</>} />
-        <Metric label="Вернулись в другой день" value={percent(current.returning, current.browsers)} note={`${numbers.format(current.returning)} из ${numbers.format(current.browsers)} браузеров`} />
-        <Metric label="Новые регистрации" value={numbers.format(insights.accounts.new_users ?? 0)} note="аккаунтов за выбранный период" />
+        <Metric label={translatePage("Побывали на сайте")} value={numbers.format(current.browsers)} note={<>{translatePage("уникальных браузеров")}<br />{trafficNote}</>} />
+        <Metric label={translatePage("Вернулись в другой день")} value={percent(current.returning, current.browsers)} note={`${numbers.format(current.returning)} из ${numbers.format(current.browsers)} браузеров`} />
+        <Metric label={translatePage("Новые регистрации")} value={numbers.format(insights.accounts.new_users ?? 0)} note="аккаунтов за выбранный период" />
       </dl>
-      <p>Браузеры и аккаунты — разные единицы. Возврат означает визиты в разные дни UTC.</p>
-      <details><summary>Границы сравнения</summary>
-        {data.traffic && <p>Визиты: {date(data.traffic.start)} — {date(data.traffic.end)} UTC. Предыдущий период: {date(data.traffic.previous_start)} — {date(data.traffic.start)} UTC.</p>}
-        <p>Сравнение использует завершённые пятиминутные интервалы. Динамика появится, когда первое сохранённое посещение будет не позже начала предыдущего периода. Архивные аккаунты исключены из числа регистраций.</p>
+      <p>{translatePage("Браузеры и аккаунты — разные единицы. Возврат означает визиты в разные дни UTC.")}</p>
+      <details><summary>{translatePage("Границы сравнения")}</summary>
+        {data.traffic && <p>{translatePage("Визиты: ")}{date(data.traffic.start)} — {date(data.traffic.end)}{translatePage(" UTC. Предыдущий период: ")}{date(data.traffic.previous_start)} — {date(data.traffic.start)} UTC.</p>}
+        <p>{translatePage("Сравнение использует завершённые пятиминутные интервалы. Динамика появится, когда первое сохранённое посещение будет не позже начала предыдущего периода. Архивные аккаунты исключены из числа регистраций.")}</p>
       </details>
     </section>
     <Funnel funnel={data.funnel} first={data.prediction_first} start={data.period?.start} />
@@ -104,76 +108,80 @@ function Summary({ data, insights }: { data: Data; insights: Insights }) {
 const empty = <p className="pa-empty">За этот период событий нет.</p>;
 
 function SiteUsage({ data }: { data: Data }) {
+  const { t: translatePage } = usePageLanguage();
   return <>
-    <section className="pa-card"><h3>Популярные экраны</h3>
-      <p>Открытия показывают частоту, уникальные браузеры — охват отдельного экрана.</p>
+    <section className="pa-card"><h3>{translatePage("Популярные экраны")}</h3>
+      <p>{translatePage("Открытия показывают частоту, уникальные браузеры — охват отдельного экрана.")}</p>
       {data.screens.length ? <div className="pa-table"><table>
-        <thead><tr><th scope="col">Экран</th><th scope="col">Открытия</th><th scope="col">Браузеры</th></tr></thead>
+        <thead><tr><th scope="col">{translatePage("Экран")}</th><th scope="col">{translatePage("Открытия")}</th><th scope="col">{translatePage("Браузеры")}</th></tr></thead>
         <tbody>{data.screens.map(s => <tr key={s.path}><th scope="row">{name(s.path)}</th><td data-label="Открытия">{numbers.format(s.views)}</td><td data-label="Браузеры">{numbers.format(s.browsers)}</td></tr>)}</tbody>
-      </table></div> : empty}
+      </table></div> : translatePage(empty)}
     </section>
-    <details className="pa-card"><summary>Частые действия на сайте</summary>
-      <p>До 30 сочетаний действия и экрана. Нажатие отражает попытку, результат операции учитывается отдельно.</p>
+    <details className="pa-card"><summary>{translatePage("Частые действия на сайте")}</summary>
+      <p>{translatePage("До 30 сочетаний действия и экрана. Нажатие отражает попытку, результат операции учитывается отдельно.")}</p>
       {data.actions.length ? <div className="pa-table"><table>
-        <thead><tr><th scope="col">Действие</th><th scope="col">Экран</th><th scope="col">Нажатия</th><th scope="col">Браузеры</th></tr></thead>
+        <thead><tr><th scope="col">{translatePage("Действие")}</th><th scope="col">{translatePage("Экран")}</th><th scope="col">{translatePage("Нажатия")}</th><th scope="col">{translatePage("Браузеры")}</th></tr></thead>
         <tbody>{data.actions.map(a => <tr key={`${a.path}:${a.action}:${a.destination}`}><th scope="row">{actions[a.action] || a.action}{a.destination && <small>→ {name(a.destination)}</small>}</th><td data-label="Экран">{name(a.path)}</td><td data-label="Нажатия">{numbers.format(a.clicks)}</td><td data-label="Браузеры">{numbers.format(a.browsers)}</td></tr>)}</tbody>
-      </table></div> : empty}
+      </table></div> : translatePage(empty)}
     </details>
   </>;
 }
 
 function BotButtons({ data }: { data: Data }) {
+  const { t: translatePage } = usePageLanguage();
   const report = data.notification_buttons;
-  return <section className="pa-card"><h3>Как используют кнопки</h3>
+  return <section className="pa-card"><h3>{translatePage("Как используют кнопки")}</h3>
     {report ? <>
       <dl className="pa-overview-metrics">
-        <Metric label="Действия в боте" value={numbers.format(report.summary.callbacks)} note="Нажатия и команды меню" />
-        <Metric label="Переходы на сайт" value={numbers.format(report.summary.arrivals)} note="Зафиксированные открытия" />
-        <Metric label="Уникальные идентификаторы" value={numbers.format(report.summary.unique_users)} note="По двум каналам вместе" />
+        <Metric label={translatePage("Действия в боте")} value={numbers.format(report.summary.callbacks)} note="Нажатия и команды меню" />
+        <Metric label={translatePage("Переходы на сайт")} value={numbers.format(report.summary.arrivals)} note="Зафиксированные открытия" />
+        <Metric label={translatePage("Уникальные идентификаторы")} value={numbers.format(report.summary.unique_users)} note="По двум каналам вместе" />
       </dl>
       {report.items.length ? <div className="pa-table"><table>
-        <thead><tr><th scope="col">Кнопка и источник</th><th scope="col">Канал</th><th scope="col">Действия</th><th scope="col">Уникальные</th></tr></thead>
-        <tbody>{report.items.map(item => <tr key={`${item.campaign}:${item.channel}:${item.button}`}><th scope="row">{item.label}<small>{item.caption} · {date(item.sent_at)} UTC</small></th><td data-label="Канал">{item.channel === 'telegram' ? 'Telegram' : 'Веб / push'}</td><td data-label={item.metric === 'callback' ? 'Нажатия' : 'Переходы'}>{numbers.format(item.clicks)}</td><td data-label="Уникальные">{numbers.format(item.unique_users)}</td></tr>)}</tbody>
-      </table></div> : empty}
-      <details><summary>Какие действия видны в отчёте</summary>
-        <p>Telegram передаёт ответы на кнопки бота. Для ссылок внутри F1Hub фиксируем открытие страницы. Нажатия по внешним ссылкам Telegram не передаёт. Совпавшая команда меню засчитывается как действие.</p>
-        <p>Идентификатор — аккаунт или браузер без входа. Один человек может учитываться несколько раз. Первый источник зарегистрирован: {date(report.first_tracked)}{report.first_tracked ? ' UTC' : ''}. В таблице до 200 строк.</p>
+        <thead><tr><th scope="col">{translatePage("Кнопка и источник")}</th><th scope="col">{translatePage("Канал")}</th><th scope="col">{translatePage("Действия")}</th><th scope="col">{translatePage("Уникальные")}</th></tr></thead>
+        <tbody>{report.items.map(item => <tr key={`${item.campaign}:${item.channel}:${item.button}`}><th scope="row">{translatePage(item.label)}<small>{translatePage(item.caption)} · {date(item.sent_at)} UTC</small></th><td data-label="Канал">{item.channel === 'telegram' ? 'Telegram' : translatePage("Веб / push")}</td><td data-label={item.metric === 'callback' ? 'Нажатия' : 'Переходы'}>{numbers.format(item.clicks)}</td><td data-label="Уникальные">{numbers.format(item.unique_users)}</td></tr>)}</tbody>
+      </table></div> : translatePage(empty)}
+      <details><summary>{translatePage("Какие действия видны в отчёте")}</summary>
+        <p>{translatePage("Telegram передаёт ответы на кнопки бота. Для ссылок внутри F1Hub фиксируем открытие страницы. Нажатия по внешним ссылкам Telegram не передаёт. Совпавшая команда меню засчитывается как действие.")}</p>
+        <p>{translatePage("Идентификатор — аккаунт или браузер без входа. Один человек может учитываться несколько раз. Первый источник зарегистрирован: ")}{date(report.first_tracked)}{report.first_tracked ? ' UTC' : ''}{translatePage(". В таблице до 200 строк.")}</p>
       </details>
-    </> : <p>Источник данных о кнопках недоступен.</p>}
+    </> : <p>{translatePage("Источник данных о кнопках недоступен.")}</p>}
   </section>;
 }
 
 function Coverage({ data, insights }: { data: Data; insights: Insights }) {
+  const { t: translatePage } = usePageLanguage();
   const sources = [
     ['Посещения сайта', data.traffic?.first_visit],
     ['Открытия экранов и действия', data.interaction_first],
     ['Открытия прогнозов', data.prediction_first],
   ] as const;
   return <>
-    <section className="pa-card"><h3>Покрытие сбора</h3>
-      <dl className="pa-list">{sources.map(([label, first]) => <div key={label}><dt>{label}</dt><dd>{date(first)}{first ? ' UTC' : ''}</dd></div>)}</dl>
-      <p>Даты показывают первые сохранившиеся события. По ним видно, где период начинается раньше данных. Пропуски внутри периода по этим датам определить нельзя.</p>
-      {data.first_saves !== undefined && <p>В базе {numbers.format(data.first_saves)} первых сохранений за период. Из них {numbers.format(data.funnel.saved)} связаны с последовательностью в воронке. Разница включает пропущенные события и сценарии сохранения вне учтённой последовательности.</p>}
+    <section className="pa-card"><h3>{translatePage("Покрытие сбора")}</h3>
+      <dl className="pa-list">{sources.map(([label, first]) => <div key={label}><dt>{translatePage(label)}</dt><dd>{date(first)}{first ? ' UTC' : ''}</dd></div>)}</dl>
+      <p>{translatePage("Даты показывают первые сохранившиеся события. По ним видно, где период начинается раньше данных. Пропуски внутри периода по этим датам определить нельзя.")}</p>
+      {data.first_saves !== undefined && <p>{translatePage("В базе ")}{numbers.format(data.first_saves)}{translatePage(" первых сохранений за период. Из них ")}{numbers.format(data.funnel.saved)}{translatePage(" связаны с последовательностью в воронке. Разница включает пропущенные события и сценарии сохранения вне учтённой последовательности.")}</p>}
       <p>{data.posthog?.configured
-        ? `PostHog подключён. В очереди ${data.posthog.pending}, с ошибкой ${data.posthog.failed}. Последняя отправка: ${date(data.posthog.last_sent)}${data.posthog.last_sent ? ' UTC' : ''}.`
-        : 'Отчёт использует встроенный сбор сайта. PostHog не подключён.'}</p>
+        ? translatePage("PostHog подключён. В очереди {{0}}, с ошибкой {{1}}. Последняя отправка: {{2}}{{3}}.", [(data.posthog.pending), (data.posthog.failed), (date(data.posthog.last_sent)), (data.posthog.last_sent ? ' UTC' : '')])
+        : translatePage("Отчёт использует встроенный сбор сайта. PostHog не подключён.")}</p>
     </section>
-    <details className="pa-card"><summary>Ошибки запросов</summary>
-      <p>Клиентские сообщения о 5xx и сетевых сбоях. Повторы за пять минут объединяются.</p>
-      {data.errors.length ? data.errors.map(e => <p key={`${e.path}:${e.platform}:${e.error_code}`}>{name(e.path)} · {e.platform} · {e.error_code || 'сеть или таймаут'} · {numbers.format(e.occurrences)}</p>) : empty}
+    <details className="pa-card"><summary>{translatePage("Ошибки запросов")}</summary>
+      <p>{translatePage("Клиентские сообщения о 5xx и сетевых сбоях. Повторы за пять минут объединяются.")}</p>
+      {data.errors.length ? data.errors.map(e => <p key={`${e.path}:${e.platform}:${e.error_code}`}>{name(e.path)} · {e.platform} · {e.error_code || translatePage("сеть или таймаут")} · {numbers.format(e.occurrences)}</p>) : translatePage(empty)}
     </details>
-    <details className="pa-card"><summary>Качество математических прогнозов</summary>
-      {data.quality.length ? data.quality.map(q => <p key={`${q.version}:${q.session}`}>{q.version} · {q.session === 'race' ? 'Гонка' : 'Квалификация'} · проверено {q.sessions}, средняя ошибка позиции {q.mae?.toFixed(2) ?? '—'}, ожидают результатов {q.pending}{q.excluded ? `, исключено неполных ${q.excluded}` : ''}.</p>) : empty}
-      <p>Среднюю ошибку сравнивайте с учётом числа проверенных сессий.</p>
+    <details className="pa-card"><summary>{translatePage("Качество математических прогнозов")}</summary>
+      {data.quality.length ? data.quality.map(q => <p key={`${q.version}:${q.session}`}>{q.version} · {q.session === 'race' ? translatePage("Гонка") : translatePage("Квалификация")}{translatePage(" · проверено ")}{q.sessions}{translatePage(", средняя ошибка позиции ")}{q.mae?.toFixed(2) ?? '—'}{translatePage(", ожидают результатов ")}{q.pending}{q.excluded ? translatePage(", исключено неполных {{0}}", [(q.excluded)]) : ''}.</p>) : translatePage(empty)}
+      <p>{translatePage("Среднюю ошибку сравнивайте с учётом числа проверенных сессий.")}</p>
     </details>
-    <details className="pa-card"><summary>Аккаунты и уведомления</summary>
-      <p>Сейчас: аккаунтов {insights.accounts.total}, получателей сайта {insights.reach.members}, с push {insights.reach.push_users ?? 0}. В очереди {insights.queue.pending ?? 0}, требуют проверки {insights.queue.exhausted ?? 0}.</p>
-      <p>За выбранный период: создано уведомлений {insights.inbox.total}, отмечено прочитанными {insights.inbox.read_count ?? 0}.</p>
+    <details className="pa-card"><summary>{translatePage("Аккаунты и уведомления")}</summary>
+      <p>{translatePage("Сейчас: аккаунтов ")}{insights.accounts.total}{translatePage(", получателей сайта ")}{insights.reach.members}{translatePage(", с push ")}{insights.reach.push_users ?? 0}{translatePage(". В очереди ")}{insights.queue.pending ?? 0}{translatePage(", требуют проверки ")}{insights.queue.exhausted ?? 0}.</p>
+      <p>{translatePage("За выбранный период: создано уведомлений ")}{insights.inbox.total}{translatePage(", отмечено прочитанными ")}{insights.inbox.read_count ?? 0}.</p>
     </details>
   </>;
 }
 
 export function AnalyticsDashboard() {
+  const { t: translatePage } = usePageLanguage();
   const [params, setParams] = useSearchParams();
   const days = [7, 90].includes(Number(params.get('days'))) ? Number(params.get('days')) : 30;
   const tab = tabs.find(([id]) => id === params.get('report'))?.[0] ?? 'overview';
@@ -241,26 +249,26 @@ export function AnalyticsDashboard() {
 
   return <section className="product-analytics">
     <header className="pa-toolbar">
-      <label>Период<SelectField value={days} onChange={value => setFilter('days', value)}>
-        <option value={7}>Последние 7 дней</option>
-        <option value={30}>Последние 30 дней</option>
-        <option value={90}>Последние 90 дней</option>
+      <label>{translatePage("Период")}<SelectField value={days} onChange={value => setFilter('days', value)}>
+        <option value={7}>{translatePage("Последние 7 дней")}</option>
+        <option value={30}>{translatePage("Последние 30 дней")}</option>
+        <option value={90}>{translatePage("Последние 90 дней")}</option>
       </SelectField></label>
-      <button type="button" disabled={!data || !insights} onClick={exportCsv}>Скачать CSV</button>
+      <button type="button" disabled={!data || !insights} onClick={exportCsv}>{translatePage("Скачать CSV")}</button>
       {data?.period && <p>{date(data.period.start)} — {date(data.period.end)} UTC</p>}
     </header>
-    <nav className="pa-tabs" aria-label="Разделы аналитики">{tabs.map(([id, label]) => <button type="button"
-      key={id} aria-pressed={tab === id} onClick={() => setFilter('report', id)}>{label}</button>)}</nav>
+    <nav className="pa-tabs" aria-label={translatePage("Разделы аналитики")}>{tabs.map(([id, label]) => <button type="button"
+      key={id} aria-pressed={tab === id} onClick={() => setFilter('report', id)}>{translatePage(label)}</button>)}</nav>
     {current?.error ? <section className="pa-card">
-      <p role="alert">Не удалось загрузить аналитику.</p><button type="button" onClick={() => setAttempt(v => v + 1)}>Повторить загрузку</button>
-    </section> : !data || !insights ? <p role="status">Загружаем показатели…</p> : <>
+      <p role="alert">{translatePage("Не удалось загрузить аналитику.")}</p><button type="button" onClick={() => setAttempt(v => v + 1)}>{translatePage("Повторить загрузку")}</button>
+    </section> : !data || !insights ? <p role="status">{translatePage("Загружаем показатели…")}</p> : <>
       {tab === 'overview' && <Summary data={data} insights={insights} />}
       {tab === 'usage' && <SiteUsage data={data} />}
       {tab === 'broadcasts' && <BotButtons data={data} />}
-      {tab === 'return' && <section className="pa-card"><h3>Возвращаются ли на следующий этап?</h3>
-        <p>Доля участников этапа, сохранивших прогноз на следующем рассчитанном этапе того же сезона. Показаны до 30 последних пар этапов целиком, независимо от фильтра по дням.</p>
-        {data.retention.length ? <dl className="pa-list">{data.retention.map(r => <div key={`${r.season}:${r.round}`}><dt>{r.season} · этап {r.round} → {r.next_round}</dt><dd>{r.returned} из {r.participants} · {percent(r.returned, r.participants)}</dd></div>)}</dl> : <p>Пока нет подходящих пар этапов.</p>}
-        {data.referrals && <details><summary>Участники по приглашениям</summary><p>Приглашения, учтённые за выбранный период. Пришли: {data.referrals.arrived}. Активировались: {data.referrals.activated}. Вернулись в прогнозы: {data.referrals.returned}.</p></details>}
+      {tab === 'return' && <section className="pa-card"><h3>{translatePage("Возвращаются ли на следующий этап?")}</h3>
+        <p>{translatePage("Доля участников этапа, сохранивших прогноз на следующем рассчитанном этапе того же сезона. Показаны до 30 последних пар этапов целиком, независимо от фильтра по дням.")}</p>
+        {data.retention.length ? <dl className="pa-list">{data.retention.map(r => <div key={`${r.season}:${r.round}`}><dt>{r.season}{translatePage(" · этап ")}{r.round} → {r.next_round}</dt><dd>{r.returned}{translatePage(" из ")}{r.participants} · {percent(r.returned, r.participants)}</dd></div>)}</dl> : <p>{translatePage("Пока нет подходящих пар этапов.")}</p>}
+        {data.referrals && <details><summary>{translatePage("Участники по приглашениям")}</summary><p>{translatePage("Приглашения, учтённые за выбранный период. Пришли: ")}{data.referrals.arrived}{translatePage(". Активировались: ")}{data.referrals.activated}{translatePage(". Вернулись в прогнозы: ")}{data.referrals.returned}.</p></details>}
       </section>}
       {tab === 'quality' && <Coverage data={data} insights={insights} />}
     </>}

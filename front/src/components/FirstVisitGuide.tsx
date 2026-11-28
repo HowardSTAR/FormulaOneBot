@@ -1,3 +1,4 @@
+import { useLanguage as usePageLanguage } from '../helpers/language';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -13,6 +14,7 @@ const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)'
 
 /** A guided workspace: the real page scrolls beside/above the instructions. */
 export function FirstVisitGuide() {
+  const { t: translatePage } = usePageLanguage();
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const { loaded } = useHeroData();
@@ -215,21 +217,21 @@ export function FirstVisitGuide() {
   }, [active, pathname, step, updatePhase]);
 
   return <>
-    {active && createPortal(<aside ref={panel} className="first-visit-guide first-visit-card" tabIndex={-1} aria-label="Знакомство с приложением" aria-describedby="first-visit-description" data-phase={phase}>
-      <div className="first-visit-top"><span>Короткое знакомство</span><span className="first-visit-count">{currentStage + 1} / {steps.length}</span>
-        <button type="button" className="first-visit-close" aria-label="Закрыть знакомство" onClick={() => finish('skipped')}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6" /></svg></button></div>
+    {active && createPortal(<aside ref={panel} className="first-visit-guide first-visit-card" tabIndex={-1} aria-label={translatePage("Знакомство с приложением")} aria-describedby="first-visit-description" data-phase={phase}>
+      <div className="first-visit-top"><span>{translatePage("Короткое знакомство")}</span><span className="first-visit-count">{currentStage + 1} / {steps.length}</span>
+        <button type="button" className="first-visit-close" aria-label={translatePage("Закрыть знакомство")} onClick={() => finish('skipped')}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6" /></svg></button></div>
       <div className="first-visit-progress" aria-hidden="true">{steps.map((item, index) => <i key={`${item.route}:${item.title}`} className={index <= currentStage ? 'is-done' : ''} />)}</div>
       <div className="first-visit-copy" key={`${step.route}:${step.title}`} aria-live="polite" aria-atomic="true">
-        <h2>{step.title}</h2><p id="first-visit-description">{'guestText' in step && !auth.signedIn ? step.guestText : 'desktopText' in step ? <><span className="first-visit-mobile-copy">{step.text}</span><span className="first-visit-desktop-copy">{step.desktopText}</span></> : step.text}</p>
-        {currentStage === 0 && <small className="first-visit-timezone">Время сессий: {timezone}</small>}
+        <h2>{translatePage(step.title)}</h2><p id="first-visit-description">{'guestText' in step && !auth.signedIn ? step.guestText : 'desktopText' in step ? <><span className="first-visit-mobile-copy">{translatePage(step.text)}</span><span className="first-visit-desktop-copy">{step.desktopText}</span></> : translatePage(step.text)}</p>
+        {currentStage === 0 && <small className="first-visit-timezone">{translatePage("Время сессий: ")}{timezone}</small>}
       </div>
       <div className="first-visit-actions">
-        {currentStage > 0 && <button type="button" className="first-visit-secondary" disabled={phase !== 'ready'} aria-label="Назад" onClick={() => goTo(currentStage - 1)}><span className="first-visit-back-icon"><HomeIcon name="chevronRight" /></span></button>}
+        {currentStage > 0 && <button type="button" className="first-visit-secondary" disabled={phase !== 'ready'} aria-label={translatePage("Назад")} onClick={() => goTo(currentStage - 1)}><span className="first-visit-back-icon"><HomeIcon name="chevronRight" /></span></button>}
         <button type="button" className="first-visit-primary" disabled={phase !== 'ready'} onClick={() => currentStage === steps.length - 1 ? finish('completed') : goTo(currentStage + 1)}>
-          {phase === 'leaving' || phase === 'loading' ? 'Открываем…' : currentStage === steps.length - 1 ? 'На главную' : 'Дальше'}<HomeIcon name="chevronRight" />
+          {phase === 'leaving' || phase === 'loading' ? translatePage("Открываем…") : currentStage === steps.length - 1 ? translatePage("На главную") : translatePage("Дальше")}<HomeIcon name="chevronRight" />
         </button>
       </div>
-      <small className="first-visit-note">Страницу можно прокручивать и пробовать её элементы.</small>
+      <small className="first-visit-note">{translatePage("Страницу можно прокручивать и пробовать её элементы.")}</small>
     </aside>, document.body)}
   </>;
 }
