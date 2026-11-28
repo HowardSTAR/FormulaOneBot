@@ -1,3 +1,4 @@
+import { gameText } from './language';
 // Top-layer listbox: the iframe uses the same branded interaction as the site.
 export function trackPicker(trigger: HTMLButtonElement, items: {id: string; name: string}[]) {
   const menu = document.createElement('div')
@@ -5,7 +6,7 @@ export function trackPicker(trigger: HTMLButtonElement, items: {id: string; name
   menu.className = 'track-options'
   menu.setAttribute('popover', 'auto')
   menu.setAttribute('role', 'listbox')
-  menu.setAttribute('aria-label', 'Трассы')
+  menu.setAttribute('aria-label', gameText("Трассы"))
   trigger.setAttribute('aria-controls', menu.id)
   document.body.append(menu)
   const close = () => { menu.hidePopover(); trigger.setAttribute('aria-expanded', 'false'); trigger.focus() }

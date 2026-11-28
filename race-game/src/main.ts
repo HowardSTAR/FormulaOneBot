@@ -1,3 +1,4 @@
+import { gameText, localizeGameMarkup } from './language';
 import Phaser from 'phaser'
 import '../../front/src/assets/design-system.css'
 import './style.css'
@@ -11,6 +12,8 @@ import { tracks, trackColliders, type Track } from './tracks'
 import { drawTrack } from './trackRenderer'
 import { joystickDirection, aimJoystickHeading, type JoystickDirection } from './joystickDirection'
 import { trackPicker } from './trackPicker'
+localizeGameMarkup();
+
 installMenuAccessibility()
 initializeGameTheme()
 
@@ -91,7 +94,7 @@ const touchState: Record<TouchControl, boolean> = {
 
 const $ = <T extends HTMLElement>(selector: string): T => {
   const element = document.querySelector<T>(selector)
-  if (!element) throw new Error(`Не найден элемент интерфейса: ${selector}`)
+  if (!element) throw new Error(gameText("Не найден элемент интерфейса: {{0}}", [(selector)]))
   return element
 }
 
@@ -147,9 +150,9 @@ const picker = trackPicker(ui.trackSelect, tracks)
 const syncTrackControls = (): void => {
   picker.setValue(selectedTrack.id)
   ui.trackName.textContent = selectedTrack.name.toUpperCase()
-  ui.trackFormat.textContent = selectedTrack.format
+  ui.trackFormat.textContent = gameText(selectedTrack.format)
   ui.menuTrackName.textContent = selectedTrack.name
-  ui.trackDescription.textContent = selectedTrack.description
+  ui.trackDescription.textContent = gameText(selectedTrack.description)
   const namespace = 'http://www.w3.org/2000/svg'
   const map = document.createElementNS(namespace, 'svg')
   map.setAttribute('viewBox', '0 0 1536 1024')
@@ -173,7 +176,7 @@ const syncTrackControls = (): void => {
 }
 syncTrackControls()
 ui.start.disabled = true
-ui.start.textContent = 'ЗАГРУЗКА…'
+ui.start.textContent = gameText("ЗАГРУЗКА…")
 ui.introLeaderboard.disabled = true
 ui.menuButton.disabled = true
 
@@ -199,14 +202,14 @@ const syncGhostControls = (ghost: GhostRun | null): void => {
   ui.ghostHudToggle.setAttribute('aria-pressed', pressed)
   ui.ghostMenuToggle.setAttribute('aria-pressed', pressed)
   ui.ghostHudToggle.classList.toggle('is-unavailable', !available)
-  ui.ghostHudToggle.textContent = `Призрак ${ghostEnabled ? 'вкл.' : 'выкл.'}`
+  ui.ghostHudToggle.textContent = gameText("Призрак {{0}}", [(ghostEnabled ? 'вкл.' : 'выкл.')])
   ui.ghostHudToggle.title = available && ghost
-    ? `Призрак: ${ghost.name} · ${formatTime(ghost.time_ms)}`
-    : 'Пока нет записанного пути. Завершите новый заезд с сохранением результата.'
-  ui.ghostMenuLabel.textContent = `Повтор лучшего заезда: ${ghostEnabled ? 'вкл.' : 'выкл.'}`
+    ? gameText("Призрак: {{0}} · {{1}}", [(ghost.name), (formatTime(ghost.time_ms))])
+    : gameText("Пока нет записанного пути. Завершите новый заезд с сохранением результата.")
+  ui.ghostMenuLabel.textContent = gameText("Повтор лучшего заезда: {{0}}", [(ghostEnabled ? 'вкл.' : 'выкл.')])
   ui.ghostMenuCopy.textContent = available && ghost
     ? `${ghost.is_challenge ? 'Вызов друга' : ghost.is_global_best ? '#1' : 'Лучший доступный'} ${ghost.name} · ${formatTime(ghost.time_ms)}`
-    : 'Пока нет записанного пути. Завершите новый заезд с сохранением результата.'
+    : gameText("Пока нет записанного пути. Завершите новый заезд с сохранением результата.")
 }
 
 const formatTime = (milliseconds: number): string => {
@@ -278,16 +281,16 @@ const showMenuView = (view: 'main' | 'leaderboard'): void => {
 
 const renderLeaderboard = (data: LeaderboardResponse): void => {
   ui.leaderboardList.replaceChildren()
-  ui.leaderboardMyPlace.textContent = data.me ? `Ваше место: #${data.me.place}` : 'Нет результата'
+  ui.leaderboardMyPlace.textContent = data.me ? gameText("Ваше место: #{{0}}", [(data.me.place)]) : gameText("Нет результата")
   if (data.progress?.attempts) {
     const progress = document.createElement('div')
     progress.className = 'leaderboard-message'
     const heading = document.createElement('p')
-    heading.textContent = `Ваш прогресс на этой трассе: ${data.progress.attempts} сохранённых заездов · улучшение от первого: ${formatTime(data.progress.improvement_ms ?? 0)}`
+    heading.textContent = gameText("Ваш прогресс на этой трассе: {{0}} сохранённых заездов · улучшение от первого: {{1}}", [(data.progress.attempts), (formatTime(data.progress.improvement_ms ?? 0))])
     progress.append(heading)
     const recent = document.createElement('details')
     const label = document.createElement('summary')
-    label.textContent = 'Последние 10 заездов · только для вас'
+    label.textContent = gameText("Последние 10 заездов · только для вас")
     recent.append(label)
     data.progress.recent.forEach(run => {
       const row = document.createElement('p')
@@ -301,7 +304,7 @@ const renderLeaderboard = (data: LeaderboardResponse): void => {
   if (data.entries.length === 0) {
     const message = document.createElement('div')
     message.className = 'leaderboard-message'
-    message.textContent = 'Пока нет результатов. Станьте первым на трассе!'
+    message.textContent = gameText("Пока нет результатов. Станьте первым на трассе!")
     ui.leaderboardList.append(message)
     return
   }
@@ -332,10 +335,10 @@ let leaderboardTrackId = selectedTrack.id
 const loadLeaderboard = async (trackId = selectedTrack.id): Promise<void> => {
   const version = ++leaderboardRequestVersion
   leaderboardTrackId = trackId
-  ui.leaderboardTrackName.textContent = trackId === 'emerald-loop-v1' ? 'Emerald Loop · архив без столкновений' : selectedTrack.name
+  ui.leaderboardTrackName.textContent = trackId === 'emerald-loop-v1' ? gameText("Emerald Loop · архив без столкновений") : selectedTrack.name
   ui.currentRanking.hidden = trackId !== 'emerald-loop-v1'
   ui.archive.hidden = selectedTrack.id !== 'emerald-loop-v2' || trackId === 'emerald-loop-v1'
-  ui.leaderboardList.innerHTML = '<div class="leaderboard-message">Загрузка результатов…</div>'
+  ui.leaderboardList.innerHTML = gameText("<div class=\"leaderboard-message\">Загрузка результатов…</div>")
   ui.leaderboardMyPlace.textContent = '—'
   try {
     const data = await apiRequest<LeaderboardResponse>(`/api/race-game-leaderboard?track_id=${encodeURIComponent(trackId)}`)
@@ -350,7 +353,7 @@ const loadLeaderboard = async (trackId = selectedTrack.id): Promise<void> => {
     ui.leaderboardList.innerHTML = ''
     const message = document.createElement('div')
     message.className = 'leaderboard-message'
-    message.textContent = error instanceof Error ? error.message : 'Не удалось загрузить таблицу лидеров.'
+    message.textContent = error instanceof Error ? error.message : gameText("Не удалось загрузить таблицу лидеров.")
     ui.leaderboardList.append(message)
   }
 }
@@ -387,7 +390,7 @@ async function submitRaceTime(timeMs: number, telemetry: GhostSample[], trackId:
     return {
       saved: false,
       leaderboard: null,
-      message: error instanceof Error ? error.message : 'Не удалось сохранить результат в таблице лидеров.',
+      message: error instanceof Error ? error.message : gameText("Не удалось сохранить результат в таблице лидеров."),
     }
   }
 }
@@ -568,7 +571,7 @@ class RaceScene extends Phaser.Scene {
       if (this.countdownRemaining <= 0) {
         this.raceState = 'racing'
         this.goFlashRemaining = 720
-        ui.countdown.textContent = 'СТАРТ!'
+        ui.countdown.textContent = gameText("СТАРТ!")
         ui.countdown.classList.add('is-go')
         this.recordTelemetry(true)
         this.updateGhost()
@@ -688,9 +691,9 @@ class RaceScene extends Phaser.Scene {
   togglePause(): void {
     if (this.raceState === 'racing') {
       this.raceState = 'paused'
-      ui.modalTitle.textContent = 'Пауза'
-      ui.modalCopy.textContent = 'Заезд остановлен. Продолжите, когда будете готовы.'
-      ui.start.textContent = 'ПРОДОЛЖИТЬ'
+      ui.modalTitle.textContent = gameText("Пауза")
+      ui.modalCopy.textContent = gameText("Заезд остановлен. Продолжите, когда будете готовы.")
+      ui.start.textContent = gameText("ПРОДОЛЖИТЬ")
       ui.restart.hidden = false
       ui.resultRow.hidden = true
       ui.modal.classList.add('is-visible')
@@ -743,8 +746,8 @@ class RaceScene extends Phaser.Scene {
     ui.time.textContent = formatTime(0)
     ui.speed.textContent = '0'
     ui.modalTitle.textContent = selectedTrack.name
-    ui.modalCopy.textContent = entryNotice || 'Проедьте три круга как можно быстрее.'
-    ui.start.textContent = 'Начать заезд'
+    ui.modalCopy.textContent = entryNotice || gameText("Проедьте три круга как можно быстрее.")
+    ui.start.textContent = gameText("Начать заезд")
     ui.restart.hidden = true
     ui.resultRow.hidden = true
     ui.shareRace.hidden = true
@@ -861,12 +864,12 @@ class RaceScene extends Phaser.Scene {
       try { localStorage.setItem(bestKey, best.toString()) } catch { /* Storage is optional. */ }
     }
 
-    ui.modalTitle.textContent = this.practiceRun ? 'Тренировка завершена' : previousBest > this.elapsedTime ? 'Новый рекорд!' : 'Финиш'
-    ui.modalCopy.textContent = this.practiceRun ? 'Вы использовали возврат на трассу. Время не записано в рекорды; начните новый заезд для участия в рейтинге.' : 'Три круга завершены. Результат сохранён в этом браузере.'
+    ui.modalTitle.textContent = this.practiceRun ? gameText("Тренировка завершена") : previousBest > this.elapsedTime ? gameText("Новый рекорд!") : gameText("Финиш")
+    ui.modalCopy.textContent = this.practiceRun ? gameText("Вы использовали возврат на трассу. Время не записано в рекорды; начните новый заезд для участия в рейтинге.") : gameText("Три круга завершены. Результат сохранён в этом браузере.")
     ui.resultTime.textContent = formatTime(this.elapsedTime)
     ui.bestTime.textContent = this.practiceRun ? Number.isFinite(previousBest) ? formatTime(previousBest) : '—' : formatTime(best)
     ui.resultRow.hidden = false
-    ui.start.textContent = 'ЕЩЁ ОДИН ЗАЕЗД'
+    ui.start.textContent = gameText("ЕЩЁ ОДИН ЗАЕЗД")
     ui.restart.hidden = true
     ui.modal.classList.add('is-visible')
     this.clearTouchState()
@@ -890,18 +893,18 @@ class RaceScene extends Phaser.Scene {
           void Promise.all([loadLeaderboard(), loadGhost()])
         }
         if (this.raceState === 'finished' && this.elapsedTime === finishedTime) {
-          ui.modalCopy.textContent = 'Три круга завершены. Результат сохранён в браузере и таблице лидеров.'
+          ui.modalCopy.textContent = gameText("Три круга завершены. Результат сохранён в браузере и таблице лидеров.")
           ui.shareRace.hidden = false
           if (result.challenge?.difference_ms !== undefined) {
             const difference = result.challenge.difference_ms
-            ui.challengeCopy.textContent = difference < 0 ? `Вы быстрее друга на ${formatTime(-difference)}!` : difference === 0 ? 'Точное совпадение времени!' : `До времени друга — ${formatTime(difference)}.`
+            ui.challengeCopy.textContent = difference < 0 ? gameText("Вы быстрее друга на {{0}}!", [(formatTime(-difference))]) : difference === 0 ? gameText("Точное совпадение времени!") : gameText("До времени друга — {{0}}.", [(formatTime(difference))])
             void refreshChallenge()
           } else if (result.challenge?.error) ui.challengeCopy.textContent = result.challenge.error
         }
       } else if (this.raceState === 'finished' && this.elapsedTime === finishedTime) {
         ui.modalCopy.textContent = result.message
-          ? `Результат сохранён только в браузере. ${result.message}`
-          : 'Результат сохранён только в браузере. Включите участие в общей таблице лидеров.'
+          ? gameText("Результат сохранён только в браузере. {{0}}", [(result.message)])
+          : gameText("Результат сохранён только в браузере. Включите участие в общей таблице лидеров.")
       }
     })
   }
@@ -1028,7 +1031,7 @@ ui.start.addEventListener('click', () => {
     void root.requestFullscreen().catch(() => {})
   }
   if (!activeScene) return
-  if (ui.modalTitle.textContent === 'Пауза') activeScene.togglePause()
+  if (ui.modalTitle.textContent === gameText("Пауза")) activeScene.togglePause()
   else activeScene.startRace()
 })
 ui.reset.addEventListener('click', () => activeScene?.resetToTrack())
@@ -1091,30 +1094,30 @@ ui.shareRace.addEventListener('click', () => {
 async function bootGame(): Promise<void> {
   if (challengeToken) {
     ui.challengePanel.hidden = false
-    ui.challengeTitle.textContent = 'Открываем вызов…'
+    ui.challengeTitle.textContent = gameText("Открываем вызов…")
     try {
       const response = await fetch(`/api/engagement/challenges/${challengeToken}`, {signal: AbortSignal.timeout(15000), cache: 'no-store'})
-      if (!response.ok) throw new Error('Вызов недоступен')
+      if (!response.ok) throw new Error(gameText("Вызов недоступен"))
       const data = await response.json() as NonNullable<typeof challengeRun>
       const track = tracks.find(track => track.id === data.track_id)
-      if (!track) throw new Error('Версия трассы недоступна')
+      if (!track) throw new Error(gameText("Версия трассы недоступна"))
       challengeRun = data
       activateTrack(track); syncTrackControls()
-      ui.challengeTitle.textContent = `Вызов: ${data.name}`
-      ui.challengeCopy.textContent = `Цель — быстрее ${formatTime(data.time_ms)}. Призрак повторяет заезд друга; условия трассы одинаковы.`
+      ui.challengeTitle.textContent = gameText("Вызов: {{0}}", [(data.name)])
+      ui.challengeCopy.textContent = gameText("Цель — быстрее {{0}}. Призрак повторяет заезд друга; условия трассы одинаковы.", [(formatTime(data.time_ms))])
       void refreshChallenge()
     } catch {
       challengeToken = ''
-      ui.challengeTitle.textContent = 'Вызов истёк или отозван'
-      ui.challengeCopy.textContent = 'Можно проехать обычный заезд и поделиться своим результатом.'
+      ui.challengeTitle.textContent = gameText("Вызов истёк или отозван")
+      ui.challengeCopy.textContent = gameText("Можно проехать обычный заезд и поделиться своим результатом.")
     }
   } else if (entryParams.get('weekly') === '1') {
     try {
       const response = await fetch('/api/engagement/weekly', {signal: AbortSignal.timeout(15000), cache: 'no-store'})
-      if (!response.ok) throw new Error('Трасса недели недоступна')
+      if (!response.ok) throw new Error(gameText("Трасса недели недоступна"))
       const data = await response.json() as {track_id: string; end: string}
       const track = tracks.find(track => track.id === data.track_id)
-      if (!track) throw new Error('Версия трассы недоступна')
+      if (!track) throw new Error(gameText("Версия трассы недоступна"))
       activateTrack(track); syncTrackControls()
     } catch {
       entryNotice = 'Не удалось загрузить трассу. Можно проехать обычный заезд.'
