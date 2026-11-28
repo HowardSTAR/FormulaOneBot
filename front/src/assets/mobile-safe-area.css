@@ -11,8 +11,9 @@
   padding: 0 !important; box-sizing: border-box; flex-shrink: 0;
 }
 #root .btn-back .back-button-arrow { display: block; margin: 0; font: 26px/1 system-ui, sans-serif; }
-/* Native mobile Telegram can be fullscreen in landscape and on tablets too. */
-html[data-telegram-mobile="true"] #root .root {
+/* Let the mobile glass layout override the root padding because it already
+   applies safe-area insets to its content. */
+:where(html[data-telegram-mobile="true"]) #root .root {
   padding-top: calc(var(--page-gutter) + var(--app-safe-top));
   padding-left: calc(var(--page-gutter) + var(--app-safe-left));
   padding-right: calc(var(--page-gutter) + var(--app-safe-right));
