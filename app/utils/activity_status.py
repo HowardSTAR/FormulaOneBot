@@ -9,6 +9,8 @@ from contextlib import suppress
 
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 
+from app.utils.localized_text import bot_text
+
 _active_statuses = {}
 
 
@@ -48,7 +50,7 @@ class ActivityStatus:
         self.work = asyncio.current_task()
         if isinstance(self.message, Message) and self.message.chat.type == "private":
             self.keyboard = InlineKeyboardMarkup(inline_keyboard=[[
-                InlineKeyboardButton(text="Остановить загрузку", callback_data=f"activity:stop:{self.token}")
+                InlineKeyboardButton(text=bot_text("Остановить загрузку"), callback_data=f"activity:stop:{self.token}")
             ]])
         # A cosmetic loading failure must not prevent delivery of the actual answer.
         with suppress(Exception):
@@ -77,7 +79,7 @@ class ActivityStatus:
     async def _keep_waiting(self):
         # No draft/typing heartbeat can reappear after the result has been sent.
         await asyncio.sleep(16)
-        await self.update(self.text + "\nЗагрузка ещё продолжается. Повторять запрос не нужно.")
+        await self.update(self.text + bot_text("\nЗагрузка ещё продолжается. Повторять запрос не нужно."))
 
     async def __aexit__(self, exc_type, *_):
         self.closed = True

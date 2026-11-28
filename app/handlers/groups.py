@@ -1,6 +1,7 @@
 """
 Обработчики для групповых чатов: добавление/удаление бота, команды без избранного.
 """
+from app.utils.localized_text import bot_text
 import logging
 
 from aiogram import Bot, Router, F
@@ -33,13 +34,13 @@ async def bot_added_to_group(event: ChatMemberUpdated, bot: Bot):
     logger.info(f"Bot added to group {chat_id}, subscribed to notifications.")
     await bot.send_message(
         chat_id,
-        "🏎 <b>TurboTears</b> в чате!\n\n"
+        bot_text("🏎 <b>TurboTears</b> в чате!\n\n"
         "Используйте команды:\n"
         "• <code>/drivers</code> — личный зачёт\n"
         "• <code>/teams</code> — кубок конструкторов\n"
         "• <code>/next_race</code> — следующая гонка\n"
         "• <code>/races</code> — календарь сезона\n\n"
-        "Уведомления о квалификации и гонках приходят автоматически.",
+        "Уведомления о квалификации и гонках приходят автоматически."),
         parse_mode="HTML",
     )
 
@@ -58,11 +59,11 @@ async def bot_removed_from_group(event: ChatMemberUpdated):
 async def cmd_f1_help_group(message: Message):
     """Справка по командам бота в группе."""
     await message.answer(
-        "🏎 <b>Команды TurboTears</b>\n\n"
+        bot_text("🏎 <b>Команды TurboTears</b>\n\n"
         "<code>/drivers</code> [год] — личный зачёт пилотов\n"
         "<code>/teams</code> [год] — кубок конструкторов\n"
         "<code>/next_race</code> — следующая гонка\n"
         "<code>/races</code> [год] — календарь сезона\n\n"
-        "Уведомления о квалификации и гонках приходят автоматически.",
+        "Уведомления о квалификации и гонках приходят автоматически."),
         parse_mode="HTML",
     )

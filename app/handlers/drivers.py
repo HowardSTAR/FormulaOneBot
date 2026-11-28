@@ -1,3 +1,4 @@
+from app.utils.localized_text import bot_text
 import asyncio
 import math
 from datetime import datetime
@@ -41,13 +42,13 @@ async def _send_drivers_for_year(message: Message, season: int, telegram_id: int
             df = await get_driver_standings_async(season)
         except Exception:
             await message.answer(
-                "❌ Не удалось получить таблицу пилотов.\n"
-                "Возможно, сейчас недоступен источник данных. Попробуй ещё раз позже."
+                bot_text("❌ Не удалось получить таблицу пилотов.\n"
+                "Возможно, сейчас недоступен источник данных. Попробуй ещё раз позже.")
             )
             return
 
         if df.empty:
-            await message.answer(f"❌ Нет данных о пилотах за сезон {season}.")
+            await message.answer(bot_text('❌ Нет данных о пилотах за сезон {{0}}.', f'{season}'))
             return
 
         df = sort_standings_zero_last(df)
@@ -101,7 +102,7 @@ async def _send_drivers_for_year(message: Message, season: int, telegram_id: int
 
         if not rows:
             await message.answer(
-                f"Не удалось отобразить пилотов за {season} год (нет корректных данных)."
+                bot_text('Не удалось отобразить пилотов за {{0}} год (нет корректных данных).', f'{season}')
             )
             return
 
@@ -116,7 +117,7 @@ async def _send_drivers_for_year(message: Message, season: int, telegram_id: int
                 create_driver_standings_image, title, subtitle, rows, season=season
             )
         except Exception:
-            await message.answer("Не удалось сформировать изображение таблицы.")
+            await message.answer(bot_text("Не удалось сформировать изображение таблицы."))
             return
 
         # Завершающий статус
@@ -132,7 +133,7 @@ async def _send_drivers_for_year(message: Message, season: int, telegram_id: int
             # Картинка отправится, и только после этого лоадер сам себя удалит!
             await message.answer_photo(
                 photo=photo,
-                caption=f"🏁 Личный зачёт пилотов {season}",
+                caption=bot_text('🏁 Личный зачёт пилотов {{0}}', f'{season}'),
             )
         except TelegramNetworkError:
             return
@@ -151,14 +152,14 @@ async def btn_drivers_ask_year(message: Message, state: FSMContext) -> None:
 
     kb = InlineKeyboardMarkup(
         inline_keyboard=[
-            [InlineKeyboardButton(text=f"Текущий сезон ({current_year})", callback_data=f"drivers_current_{current_year}",)],
-            [InlineKeyboardButton(text="❌ Закрыть", callback_data="close_menu")]
+            [InlineKeyboardButton(text=bot_text('Текущий сезон ({{0}})', f'{current_year}'), callback_data=f"drivers_current_{current_year}",)],
+            [InlineKeyboardButton(text=bot_text("❌ Закрыть"), callback_data="close_menu")]
         ]
     )
 
     await message.answer(
-        "🏁 За какой год показать личный зачет?\n"
-        "Напиши год цифрами или нажми кнопку ниже для текущего сезона.",
+        bot_text("🏁 За какой год показать личный зачет?\n"
+        "Напиши год цифрами или нажми кнопку ниже для текущего сезона."),
         reply_markup=kb,
     )
     await state.set_state(DriversYearState.year)
@@ -167,7 +168,7 @@ async def btn_drivers_ask_year(message: Message, state: FSMContext) -> None:
 @router.message(DriversYearState.year)
 async def drivers_year_from_text(message: Message, state: FSMContext):
     if not message.text.isdigit():
-        await message.answer("Пожалуйста, введите год числом (например, 2007).")
+        await message.answer(bot_text("Пожалуйста, введите год числом (например, 2007)."))
         return
 
     year = int(message.text)
@@ -187,7 +188,7 @@ async def drivers_year_from_text(message: Message, state: FSMContext):
 @router.callback_query(F.data.startswith("drivers_current_"))
 async def drivers_year_current(callback: CallbackQuery, state: FSMContext) -> None:
     if (await state.get_state() or "").startswith("CompareState:"):
-        await safe_answer_callback(callback, "Это старая кнопка личного зачёта. В сравнении выберите сезон под новым сообщением.", show_alert=True)
+        await safe_answer_callback(callback, bot_text("Это старая кнопка личного зачёта. В сравнении выберите сезон под новым сообщением."), show_alert=True)
         return
     await state.clear()
     await safe_answer_callback(callback)

@@ -432,6 +432,10 @@ class AccountLinkService:
                 (target_id, source_id),
             )
 
+        await conn.execute(
+            "UPDATE users SET language = COALESCE(language, (SELECT language FROM users WHERE id = ?)) WHERE id = ?",
+            (source_id, target_id),
+        )
         await conn.execute("DELETE FROM users WHERE id = ?", (source_id,))
         if strategy == "keep_web":
             await conn.execute(

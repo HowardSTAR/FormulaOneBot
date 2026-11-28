@@ -41,6 +41,7 @@ CREATE TABLE IF NOT EXISTS users (
     notifications_enabled INTEGER NOT NULL DEFAULT 0 CHECK (notifications_enabled IN (0, 1)),
     reminder_sessions INTEGER NOT NULL DEFAULT 31 CHECK (reminder_sessions BETWEEN 0 AND 31),
     results_spoiler INTEGER NOT NULL DEFAULT 0 CHECK (results_spoiler IN (0, 1)),
+    language TEXT CHECK (language IN ('ru', 'en')),
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     archived_at TEXT,
@@ -82,7 +83,7 @@ async def _rebuild_users(conn: aiosqlite.Connection) -> None:
             INSERT INTO users_auth_migration (
                 id, email, password_hash, telegram_id, display_name,
                 telegram_username, role, email_verified,
-                timezone, notify_before, notify_before_mask, notifications_enabled, reminder_sessions, results_spoiler,
+                timezone, notify_before, notify_before_mask, notifications_enabled, reminder_sessions, results_spoiler, language,
                 created_at, updated_at, archived_at
             )
             SELECT
@@ -100,6 +101,7 @@ async def _rebuild_users(conn: aiosqlite.Connection) -> None:
                 COALESCE({old_or_default('notifications_enabled', '0')}, 0),
                 COALESCE({old_or_default('reminder_sessions', '31')}, 31),
                 COALESCE({old_or_default('results_spoiler', '0')}, 0),
+                {old_or_default('language', 'NULL')},
                 COALESCE({old_or_default('created_at', 'CURRENT_TIMESTAMP')}, CURRENT_TIMESTAMP),
                 COALESCE({old_or_default('updated_at', old_or_default('created_at', 'CURRENT_TIMESTAMP'))}, CURRENT_TIMESTAMP),
                 {old_or_default('archived_at', 'NULL')}

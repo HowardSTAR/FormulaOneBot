@@ -59,7 +59,8 @@ async def test_start_menu_is_compact_and_secondary_actions_remain_discoverable(m
     from app.utils.bot_menu import SECTIONS
     msg, _ = message()
     msg.from_user = SimpleNamespace(id=123)
-    monkeypatch.setattr(start, 'get_or_create_user', AsyncMock())
+    monkeypatch.setattr(start, 'get_or_create_user', AsyncMock(return_value=1))
+    monkeypatch.setattr(start, 'get_language', AsyncMock(return_value='ru'))
     await start.cmd_start(msg, SimpleNamespace(clear=AsyncMock()))
     keyboard = msg.answer.call_args.kwargs['reply_markup']
     labels = [button.text for row in keyboard.keyboard for button in row]

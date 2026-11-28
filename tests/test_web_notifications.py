@@ -39,7 +39,7 @@ async def store(tmp_path, monkeypatch):
     monkeypatch.setattr(service, "db", SimpleNamespace(db_path=tmp_path/"notifications.db"))
     monkeypatch.setattr('app.services.telegram_outbox.db', service.db)
     async with service.connection() as conn:
-        await conn.executescript("""CREATE TABLE users(id INTEGER PRIMARY KEY,archived_at TEXT,role TEXT DEFAULT 'user',timezone TEXT DEFAULT 'UTC',notify_before INTEGER DEFAULT 60,notify_before_mask INTEGER,reminder_sessions INTEGER DEFAULT 31);
+        await conn.executescript("""CREATE TABLE users(id INTEGER PRIMARY KEY,archived_at TEXT,role TEXT DEFAULT 'user',timezone TEXT DEFAULT 'UTC',notify_before INTEGER DEFAULT 60,notify_before_mask INTEGER,reminder_sessions INTEGER DEFAULT 31,language TEXT);
         INSERT INTO users(id,archived_at) VALUES(1,NULL),(2,NULL);
         CREATE TABLE favorite_drivers(user_id INTEGER,driver_code TEXT);
         CREATE TABLE favorite_teams(user_id INTEGER,constructor_name TEXT);
@@ -123,7 +123,7 @@ async def test_web_multiple_intervals_independent_deduplicated_and_empty(store, 
         await store.poll_web_notifications(not_before=baseline-10)
         await store.poll_web_notifications(not_before=baseline-10)
     async with store.connection() as conn:
-        rows = await (await conn.execute('SELECT user_id,event_key FROM web_notifications ORDER BY id')).fetchall()
+        rows = await (await conn.execute('SELECT user_id,event_key,title,body FROM web_notifications ORDER BY id')).fetchall()
     assert [(row['user_id'], int(row['event_key'].split(':')[4])) for row in rows] == [(1,1440),(1,60),(1,15)]
 
 
@@ -145,7 +145,7 @@ async def test_session_reminders_filter_and_no_backfill(store, monkeypatch):
     import app.f1_data as f1
     now = time.time()
     async with store.connection() as conn:
-        await conn.execute("UPDATE users SET reminder_sessions=CASE id WHEN 1 THEN 1 ELSE 0 END")
+        await conn.execute("UPDATE users SET reminder_sessions=CASE id WHEN 1 THEN 1 ELSE 0 END, language='en'")
         await conn.execute("UPDATE web_notification_members SET joined_at=?", (now-600,))
         await conn.commit()
     start = datetime.fromtimestamp(now+3600-10, timezone.utc).isoformat()
@@ -156,9 +156,11 @@ async def test_session_reminders_filter_and_no_backfill(store, monkeypatch):
     await store.poll_web_notifications(not_before=now-60)
     await store.poll_web_notifications(not_before=now-60)
     async with store.connection() as conn:
-        rows = await (await conn.execute("SELECT user_id,event_key FROM web_notifications")).fetchall()
+        rows = await (await conn.execute("SELECT user_id,event_key,title,body FROM web_notifications")).fetchall()
     assert len(rows) == 1
     assert rows[0][0] == 1 and ":practice1:" in rows[0][1]
+    assert rows[0]["title"] == "Session starting soon"
+    assert "Free Practice 1 starting soon" in rows[0]["body"]
 
 
 @pytest.mark.asyncio

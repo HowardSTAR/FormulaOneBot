@@ -79,7 +79,7 @@ async def _queue_status_edits(event, season, kind, now, batch_size, *, predictio
         key_sql = "'reminder-state:' || d.event_key"
     async with connection() as conn:
         rows = await (await conn.execute(
-            'SELECT d.event_key,d.telegram_id,d.message_id,d.timezone,u.timezone AS user_timezone '
+            'SELECT d.event_key,d.telegram_id,d.message_id,d.timezone,u.timezone AS user_timezone,u.language '
             'FROM telegram_deliveries d JOIN telegram_delivery_batches b USING(event_key) '
             'LEFT JOIN users u ON u.telegram_id=d.telegram_id '
             f"WHERE {predicate} AND d.status='sent' AND d.message_id IS NOT NULL "
@@ -92,7 +92,7 @@ async def _queue_status_edits(event, season, kind, now, batch_size, *, predictio
         tz_name = 'UTC' if row['telegram_id'] < 0 else row['user_timezone'] or row['timezone']
         metadata = {'source_key': row['event_key'], 'event': event, 'kind': kind,
                     'timezone': tz_name, 'for_group': row['telegram_id'] < 0,
-                    'prediction_closing': prediction}
+                    'prediction_closing': prediction, 'language': row['language'] or 'ru'}
         action = {'method': 'edit_message_text', 'kwargs': encode({
             'message_id': row['message_id'], '_reminder': metadata})}
         key_base = (f"prediction-state:{row['event_key']}:{row['telegram_id']}" if prediction
@@ -176,7 +176,7 @@ async def dispatch_reminder_edit(bot, row, kwargs):
     else:
         text = get_notification_text(event, metadata['timezone'], (start-now).total_seconds()/60,
                                      event_kind=kind, for_group=metadata['for_group'],
-                                     phase=phase, estimated=estimated)
+                                     phase=phase, estimated=estimated, language=metadata.get('language', 'ru'))
     try:
         await bot.edit_message_text(chat_id=row['telegram_id'], message_id=message_id,
                                     text=text, parse_mode='HTML', **edit_kwargs)

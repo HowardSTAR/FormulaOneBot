@@ -1,5 +1,6 @@
 """Bot API 10.3 presentation, with an explicit, privacy-preserving text fallback."""
 import os
+from app.utils.localized_text import bot_text
 from html import escape
 
 from aiogram.exceptions import TelegramBadRequest
@@ -22,8 +23,8 @@ def disabled_button(label: str):
 def personal_buttons(season: int, round_num: int, keyboard=None):
     rows = list(keyboard.inline_keyboard) if keyboard else []
     rows.append([
-        InlineKeyboardButton(text="Мой разбор", callback_data=f"personal:review:{season}:{round_num}", style="primary"),
-        InlineKeyboardButton(text="Мои лиги", callback_data=f"personal:leagues:{season}:{round_num}"),
+        InlineKeyboardButton(text=bot_text("Мой разбор"), callback_data=f"personal:review:{season}:{round_num}", style="primary"),
+        InlineKeyboardButton(text=bot_text("Мои лиги"), callback_data=f"personal:leagues:{season}:{round_num}"),
     ])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
@@ -46,20 +47,20 @@ def race_card(event_name, season, round_num, rows, recap, *, photo=None, favorit
             media=photo, parse_mode=None, show_caption_above_media=False,
         )))
     elif cells:
-        blocks.append(table(["Место", "Пилот", "Очки"], cells[:5]))
-        blocks.append(InputRichBlockDetails(summary="Полная классификация", blocks=[table(["Место", "Пилот", "Очки"], cells)]))
+        blocks.append(table([bot_text("Место"), bot_text("Пилот"), bot_text("Очки")], cells[:5]))
+        blocks.append(InputRichBlockDetails(summary=bot_text("Полная классификация"), blocks=[table([bot_text("Место"), bot_text("Пилот"), bot_text("Очки")], cells)]))
     else:
-        blocks.append(InputRichBlockParagraph(text=recap.get("note") or "Ждём подтверждённую классификацию."))
+        blocks.append(InputRichBlockParagraph(text=recap.get("note") or bot_text("Ждём подтверждённую классификацию.")))
     if favorites:
         blocks.append(InputRichBlockParagraph(text=RichTextSpoiler(text=favorites)))
     for item in recap.get("items", [])[:3]:
         blocks.extend([InputRichBlockSectionHeading(text=item["title"], size=5), InputRichBlockParagraph(text=item["text"])])
     if recap.get("chronicle"):
-        blocks.append(InputRichBlockSectionHeading(text="Интересные моменты гонки", size=4))
+        blocks.append(InputRichBlockSectionHeading(text=bot_text("Интересные моменты гонки"), size=4))
         for item in recap["chronicle"][:4]:
             blocks.append(InputRichBlockParagraph(text=item["title"]))
-    blocks.append(InputRichBlockParagraph(text="Изменения чемпионата — за весь уик-энд." + (
-        " Часть данных ещё не подтверждена." if recap.get("status") == "partial" else "")))
+    blocks.append(InputRichBlockParagraph(text=bot_text("Изменения чемпионата — за весь уик-энд.") + (
+        bot_text(" Часть данных ещё не подтверждена.") if recap.get("status") == "partial" else "")))
     return InputRichMessage(blocks=blocks)
 
 
@@ -73,21 +74,21 @@ def race_fallback(event_name, season, round_num, rows, recap, *, favorites=""):
 
 
 def review_card(review):
-    points = "Расчёт ещё не завершён" if review["points"] is None else f"Ваш результат: {review['points']}/{review['max_points']}"
+    points = bot_text("Расчёт ещё не завершён") if review["points"] is None else bot_text("Ваш результат: {{0}}/{{1}}", str(review["points"]), str(review["max_points"]))
     blocks = [InputRichBlockSectionHeading(text=review["event_name"], size=3), InputRichBlockParagraph(text=points)]
     rows, explanations = [], []
     for item in review["items"]:
         def value(v):
             if v is None:
-                return "Нет данных"
+                return bot_text("Нет данных")
             if item["key"] == "safety_car":
-                return "Да" if v else "Нет"
+                return bot_text("Да") if v else bot_text("Нет")
             return ", ".join(map(str, v)) if isinstance(v, list) else str(v)
-        award = "Ожидаем данные" if item["status"] == "unavailable" else "Нет разбивки" if item["points"] is None else f"{item['points']}/{item['maximum']}"
+        award = bot_text("Ожидаем данные") if item["status"] == "unavailable" else bot_text("Нет разбивки") if item["points"] is None else f"{item['points']}/{item['maximum']}"
         rows.append([item["label"], value(item["predicted"]), value(item["actual"]), award])
         explanations.append(InputRichBlockParagraph(text=f"{item['label']}: {item['reason']}"))
-    blocks.append(table(["Пункт", "Ваш выбор", "Результат", "Баллы"], rows))
-    blocks.append(InputRichBlockDetails(summary="Как начислены баллы", blocks=explanations))
+    blocks.append(table([bot_text("Пункт"), bot_text("Ваш выбор"), bot_text("Результат"), bot_text("Баллы")], rows))
+    blocks.append(InputRichBlockDetails(summary=bot_text("Как начислены баллы"), blocks=explanations))
     fallback = f"<b>{escape(review['event_name'])}</b>\n{escape(points)}\n\n" + "\n\n".join(
         escape(" · ".join(map(str, row))) for row in rows)
     return InputRichMessage(blocks=blocks), fallback

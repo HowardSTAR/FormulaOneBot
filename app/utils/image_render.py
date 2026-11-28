@@ -13,6 +13,7 @@ import matplotlib
 import pandas as pd
 from PIL import Image, ImageDraw, ImageFont
 from matplotlib import pyplot as plt, ticker
+from app.utils.localized_text import bot_text
 from app.utils.default import DRIVER_CODE_TO_FILE
 
 matplotlib.use('Agg')
@@ -431,9 +432,9 @@ def create_comparison_image(driver1_data: dict, driver2_data: dict, labels: List
     FigureCanvasAgg(figure)
     figure.text(.05, .966, "TURBOTEARS  /  RACE INTELLIGENCE", color="#989aa5", fontsize=14, fontproperties=bold)
     figure.text(.95, .966, str(driver1_data.get("season") or ""), color="#989aa5", fontsize=14, ha="right", fontproperties=bold)
-    heading = "СРАВНЕНИЕ КОМАНД" if driver1_data.get("kind") == "teams" else "СРАВНЕНИЕ ПИЛОТОВ"
+    heading = bot_text("СРАВНЕНИЕ КОМАНД") if driver1_data.get("kind") == "teams" else bot_text("СРАВНЕНИЕ ПИЛОТОВ")
     figure.text(.05, .916, heading, color="#f5f5f7", fontsize=32, fontproperties=bold)
-    figure.text(.05, .878, "Полный зачёт, включая спринты и корректировки", color="#989aa5", fontsize=15, fontproperties=regular)
+    figure.text(.05, .878, bot_text("Полный зачёт, включая спринты и корректировки"), color="#989aa5", fontsize=15, fontproperties=regular)
     axes = figure.subplots(2, 1, gridspec_kw={"height_ratios": [1.5, 1]})
     figure.subplots_adjust(left=.085, right=.955, top=.69, bottom=.16, hspace=.35)
     colors = [driver1_data.get("color", "#ff625d"), driver2_data.get("color", "#00d2be")]
@@ -458,11 +459,11 @@ def create_comparison_image(driver1_data: dict, driver2_data: dict, labels: List
         figure.text(x + .012, .802, label, color=colors[index], fontsize=max(12, 18 - max(0, len(label) - 18) // 3), fontproperties=bold)
         total = data.get("total_points", history[-1])
         score = "—" if total is None or not math.isfinite(float(total)) else f"{float(total):g}"
-        figure.text(x + .012, .765, f"{score} очков в опубликованном зачёте", color="#f5f5f7", fontsize=14, fontproperties=regular)
+        figure.text(x + .012, .765, bot_text("{{0}} очков в опубликованном зачёте", str(score)), color="#f5f5f7", fontsize=14, fontproperties=regular)
         axes[0].plot(range(n), history, color=colors[index], marker="o", markersize=4, linewidth=2.7, label=label)
         deltas = [value - (history[i - 1] if i else 0) for i, value in enumerate(history)]
         axes[1].bar([i + (-.19 if index == 0 else .19) for i in range(n)], deltas, width=.36, color=colors[index])
-    for ax, title in zip(axes, ["ОЧКИ ПОСЛЕ КАЖДОГО ЭТАПА", "ИЗМЕНЕНИЕ ОЧКОВ ЗА УИК-ЭНД"]):
+    for ax, title in zip(axes, [bot_text("ОЧКИ ПОСЛЕ КАЖДОГО ЭТАПА"), bot_text("ИЗМЕНЕНИЕ ОЧКОВ ЗА УИК-ЭНД")]):
         ax.set_facecolor("#0b0c10")
         ax.set_title(title, loc="left", pad=16, color="#f5f5f7", fontsize=16, fontproperties=bold)
         ax.grid(axis="y", color="#34343d", linewidth=.6, alpha=.7)
@@ -478,10 +479,10 @@ def create_comparison_image(driver1_data: dict, driver2_data: dict, labels: List
     axes[0].set_xticklabels([str(value) for value in driver1_data.get("rounds", range(1, n + 1))][:n])
     axes[1].set_xticklabels([str(label)[:17] for label in labels[:n]], rotation=48, ha="right", fontsize=9, fontproperties=regular)
     axes[1].axhline(0, color="#989aa5", linewidth=.6)
-    figure.text(.05, .069, "Пропуск данных не означает 0 очков. Изменение включает штрафы и пересчёты.",
+    figure.text(.05, .069, bot_text("Пропуск данных не означает 0 очков. Изменение включает штрафы и пересчёты."),
                 color="#989aa5", fontsize=11, fontproperties=regular)
     figure.text(.05, .026, "F1HUB.RU", color="#ff625d", fontsize=13, fontproperties=bold)
-    figure.text(.95, .026, "ОФИЦИАЛЬНЫЙ ЗАЧЁТ", color="#989aa5", fontsize=12, ha="right", fontproperties=regular)
+    figure.text(.95, .026, bot_text("ОФИЦИАЛЬНЫЙ ЗАЧЁТ"), color="#989aa5", fontsize=12, ha="right", fontproperties=regular)
     output = BytesIO()
     figure.savefig(output, format="png", facecolor=figure.get_facecolor())
     output.seek(0)
@@ -503,7 +504,7 @@ def create_results_image(
         for r in rows:
             safe_rows.append((str(r[0]), str(r[1] or ""), str(r[2] or "Unknown"), str(r[3])))
     else:
-        safe_rows = [("—", "", "Нет данных", "")]
+        safe_rows = [("—", "", bot_text("Нет данных"), "")]
 
     padding = 30
     header_gap = 50
@@ -726,7 +727,7 @@ def create_f1_style_classification_image(
 def create_season_image(season: int, races: list[dict]) -> BytesIO:
     safe_races = races if races else []
     if not safe_races: safe_races = [
-        {"round": 0, "event_name": "Нет данных", "country": "", "date": date.today().isoformat()}]
+        {"round": 0, "event_name": bot_text("Нет данных"), "country": "", "date": date.today().isoformat()}]
 
     races_with_dates = []
     today = date.today()
@@ -739,7 +740,7 @@ def create_season_image(season: int, races: list[dict]) -> BytesIO:
 
     temp_img = Image.new("RGB", (100, 100))
     draw_tmp = ImageDraw.Draw(temp_img)
-    title = f"Календарь сезона {season}"
+    title = bot_text("Календарь сезона {{0}}", str(season))
     title_w, title_h = _text_size(draw_tmp, title, FONT_TITLE)
 
     img_width = 1800

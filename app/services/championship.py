@@ -392,7 +392,18 @@ def normalize_answers(payload, context):
     return answers
 
 
-def scenario_text(candidate, scenario):
+def scenario_text(candidate, scenario, *, language='ru'):
+    if language == 'en':
+        own = f"{candidate['name']}: score {scenario['points']:g} points"
+        limits = []
+        for rival in scenario['rivals']:
+            cap, tie = rival['max_points'], rival['tie_points']
+            limit = f"{rival['name']} — at most {cap:g} points" if cap >= 0 else f"{rival['name']} — only a points tie won on countback"
+            if tie is not None and cap >= 0:
+                limit += f"; {tie:g} points with a countback advantage"
+            limits.append(limit)
+        return own + ('; ' + '; '.join(limits) if limits else ' — regardless of rivals’ scores')
+
     own = f"{candidate['name']}: набрать {scenario['points']:g} очк."
     limits = []
     for rival in scenario['rivals']:
@@ -404,19 +415,26 @@ def scenario_text(candidate, scenario):
     return own + ('; ' + '; '.join(limits) if limits else ' — независимо от очков соперников')
 
 
-def notification_text(context):
+def notification_text(context, *, language='ru'):
     if context.get('status') != 'ok':
         return ''
     lines = []
-    for kind, label in [('drivers', 'Чемпион мира'), ('constructors', 'Кубок конструкторов')]:
+    english = language == 'en'
+    labels = ('Drivers’ champion', 'Constructors’ champion') if english else ('Чемпион мира', 'Кубок конструкторов')
+    points = 'pts' if english else 'очк.'
+    for kind, label in zip(('drivers', 'constructors'), labels):
         for candidate in context.get(kind) or []:
-            lines.append(f"{label}: {candidate['name']} ({candidate['points']:g} очк.).")
+            lines.append(f"{label}: {candidate['name']} ({candidate['points']:g} {points}).")
             # One concrete scenario; complete point/finish variants stay in the app.
-            scenario = scenario_text(candidate, candidate['scenarios'][0])
+            scenario = scenario_text(candidate, candidate['scenarios'][0], language=language)
             if len(html.escape('\n'.join(lines + [scenario]))) <= 2500:
                 lines.append(scenario)
     if not lines:
         return ''
+    if english:
+        return ('\n🏆 A title could be decided this weekend\n'
+                '<tg-spoiler>' + html.escape('\n'.join(lines)) + '</tg-spoiler>\n'
+                'See all scenarios under Title scenarios in Predictions.\n')
     return ('\n🏆 Титул может решиться на этом этапе\n'
             '<tg-spoiler>' + html.escape('\n'.join(lines)) + '</tg-spoiler>\n'
             'Все варианты — в прогнозе, раздел «Условия титула».\n')

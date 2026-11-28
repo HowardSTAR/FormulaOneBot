@@ -87,7 +87,15 @@ def is_quiet_hours(tz_name: str) -> bool:
     return False
 
 
-def format_time_left(minutes_left: int) -> str:
+def format_time_left(minutes_left: int, language: str = "ru") -> str:
+    if language == "en":
+        if minutes_left <= 0:
+            return "Already underway"
+        if minutes_left >= 20 * 60:
+            return "Tomorrow"
+        hours, minutes = divmod(int(minutes_left), 60)
+        parts = [value for value in (f"{hours} h" if hours else "", f"{minutes} min" if minutes else "") if value]
+        return f"In {' '.join(parts)}" if parts else "In less than a minute"
     if minutes_left <= 0: return "УЖЕ ИДЁТ"
     if minutes_left >= 20 * 60: return "Уже завтра"
     hours = minutes_left // 60
@@ -125,11 +133,13 @@ def get_notification_text(
     for_group: bool = False,
     phase: str | None = None,
     estimated: bool = False,
+    language: str = "ru",
 ) -> str:
     """Reminder and in-place lifecycle text; groups omit the absolute time line."""
     if event_kind is None:
         event_kind = "quali" if for_quali else "race"
-    event_name = html.escape(str(race.get('event_name') or 'Гран-при'))
+    english = language == "en"
+    event_name = html.escape(str(race.get('event_name') or ('Grand Prix' if english else 'Гран-при')))
     dt_key_map = {
         "race": "race_start_utc",
         "quali": "quali_start_utc",
@@ -147,10 +157,10 @@ def get_notification_text(
         user_tz = ZoneInfo(user_tz_name)
         local_dt = dt_utc.astimezone(user_tz)
         start_time_str = local_dt.strftime("%H:%M")
-        start_date_str = local_dt.strftime("%d.%m.%Y")
+        start_date_str = local_dt.strftime("%Y-%m-%d" if english else "%d.%m.%Y")
     except Exception:
         start_time_str = "??:??"
-        start_date_str = "??.??.????"
+        start_date_str = "TBC" if english else "??.??.????"
 
     if phase is None:
         from app.services.reminder_status import session_phase, parse_utc
@@ -166,34 +176,45 @@ def get_notification_text(
         "sprint": ("⚡", "Спринт", "Скоро спринт"),
         **{f"practice{i}": ("🏎", f"Свободные заезды — FP{i}", f"Скоро свободные заезды — FP{i}") for i in (1, 2, 3)},
     }
+    if english:
+        titles = {
+            "race": ("🏎", "Race", "Race starting soon"),
+            "quali": ("⏱", "Qualifying", "Qualifying starting soon"),
+            "sprint_quali": ("⏱", "Sprint Qualifying", "Sprint Qualifying starting soon"),
+            "sprint": ("⚡", "Sprint", "Sprint starting soon"),
+            **{f"practice{i}": ("🏎", f"Free Practice {i}", f"Free Practice {i} starting soon") for i in (1, 2, 3)},
+        }
     emoji, title, upcoming_title = titles.get(event_kind, titles["race"])
-    time_suffix = " (UTC)" if user_tz_name == "UTC" else " (по вашему времени)"
-    local_time = telegram_time(dt_str, user_tz_name, fallback=start_time_str + time_suffix)
+    time_suffix = " (UTC)" if user_tz_name == "UTC" else (" (your local time)" if english else " (по вашему времени)")
+    local_time = "TBC" if english and not dt_str else telegram_time(dt_str, user_tz_name, fallback=start_time_str + time_suffix)
     if phase == "before":
         heading = f"{emoji} {upcoming_title}!"
-        countdown = telegram_time(dt_str, user_tz_name, relative=True, fallback=format_time_left(minutes_left))
-        event_line = f"{countdown} старт: {event_name}" + (" 🏁" if event_kind == "race" else "")
-        time_label = "Начало в"
+        countdown = telegram_time(dt_str, user_tz_name, relative=True, fallback=format_time_left(minutes_left, language))
+        event_line = (f"{event_name} · {countdown}" if english else f"{countdown} старт: {event_name}") + (" 🏁" if event_kind == "race" else "")
+        time_label = "Starts at" if english else "Начало в"
     elif phase == "finished":
         heading = f"{emoji} {title}"
-        label = "Этап прошёл" if event_kind == "race" else "Сессия прошла"
+        label = ("Race complete" if event_kind == "race" else "Session complete") if english else ("Этап прошёл" if event_kind == "race" else "Сессия прошла")
         event_line = f"🏁 {label}: {event_name}"
-        time_label = "Начало было в"
+        time_label = "Started at" if english else "Начало было в"
     elif phase == "cancelled":
-        heading = f"{emoji} {title} — отмена"
-        event_line = f"Сессия отменена: {event_name}"
-        time_label = "Планировалось начало в"
+        heading = f"{emoji} {title} — " + ("canceled" if english else "отмена")
+        event_line = f"Session canceled: {event_name}" if english else f"Сессия отменена: {event_name}"
+        time_label = "Scheduled start" if english else "Планировалось начало в"
     else:
-        heading = f"{emoji} {title} — УЖЕ ИДЁТ" if phase == "live" else f"{emoji} {title}"
+        heading = f"{emoji} {title}"
+        if phase == "live":
+            heading += " — LIVE" if english else " — УЖЕ ИДЁТ"
         event_line = event_name
-        time_label = "Начало было в"
+        time_label = "Started at" if english else "Начало было в"
     time_line = "" if for_group else f"⏰ {time_label} {local_time}\n"
-    schedule_note = "Статус по расписанию.\n" if estimated else ""
+    schedule_note = ("Status based on the schedule.\n" if english else "Статус по расписанию.\n") if estimated else ""
     from app.services.championship import notification_text
-    title_note = notification_text(race.get('championship') or {}) if phase == 'before' and event_kind in {'race', 'sprint'} else ''
+    title_note = notification_text(race.get('championship') or {}, language=language) if phase == 'before' and event_kind in {'race', 'sprint'} else ''
+    track_label, date_label = ("Circuit", "Date") if english else ("Трасса", "Дата")
     return (f"{heading}\n\n{event_line}\n"
-            f"📍 Трасса: {html.escape(str(race.get('location') or ''))}\n"
-            f"📅 Дата: {start_date_str}\n{time_line}{schedule_note}{title_note}")
+            f"📍 {track_label}: {html.escape(str(race.get('location') or ''))}\n"
+            f"📅 {date_label}: {start_date_str}\n{time_line}{schedule_note}{title_note}")
 
 
 async def get_users_with_settings(notifications_only: bool = False):
@@ -204,7 +225,7 @@ async def get_users_with_settings(notifications_only: bool = False):
     if not db.conn: await db.connect()
     try:
         q = (
-            "SELECT telegram_id, timezone, notify_before, notifications_enabled, reminder_sessions, results_spoiler, notify_before_mask "
+            "SELECT telegram_id, timezone, notify_before, notifications_enabled, reminder_sessions, results_spoiler, notify_before_mask, language "
             "FROM users WHERE telegram_id IS NOT NULL AND archived_at IS NULL"
         )
         async with db.conn.execute(q) as cursor:
@@ -274,6 +295,7 @@ async def check_and_send_notifications(bot: Bot):
         try:
             tg_id = user[0]
             tz = user[1] or "Europe/Moscow"
+            language = (user[7] or "ru") if len(user) > 7 else "ru"
             intervals = reminder_intervals(user[6] if len(user) > 6 else None, user[2])
 
             for race, event_kind, start, mins, replaced_by_closing in upcoming_events:
@@ -298,13 +320,16 @@ async def check_and_send_notifications(bot: Bot):
                         f"📍 Трасса: {race.get('location')}\n"
                         f"Не забудьте следить за результатами!"
                     )
+                    if language == "en":
+                        text = (f"🧪 Pre-season testing!\n\nTomorrow: {html.escape(str(race.get('event_name') or ''))}\n"
+                                f"📍 Circuit: {html.escape(str(race.get('location') or ''))}\nFollow the results in F1Hub.")
                 else:
-                    text = get_notification_text(race, tz, mins, event_kind=event_kind)
+                    text = get_notification_text(race, tz, mins, event_kind=event_kind, language=language)
 
                 quiet = is_quiet_hours(tz)
                 extra = {}
                 if race.get('championship', {}).get('drivers') or race.get('championship', {}).get('constructors'):
-                    extra['reply_markup'] = await mini_app_button(bot, '🏆 Все условия титула', '/predictions', tab='form', championship=1)
+                    extra['reply_markup'] = await mini_app_button(bot, '🏆 Title scenarios' if language == 'en' else '🏆 Все условия титула', '/predictions', tab='form', championship=1)
                 if await _queue_reminder(bot, tg_id, text, photos, parse_mode="HTML", disable_notification=quiet, delivery_key=f'reminder:{season}:{round_num}:{event_kind}:{notify_min}', expires=start.timestamp(), **extra):
                     sent_count += 1
                     if round_num is not None:

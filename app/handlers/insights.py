@@ -1,4 +1,5 @@
 """The same archive, driver introductions and recap inside Telegram."""
+from app.utils.localized_text import bot_text
 import asyncio
 import math
 from datetime import datetime, timezone
@@ -27,14 +28,14 @@ DRIVERS_PER_PAGE = 6
 @router.message(Command("history"))
 @router.message(F.text == "📈 История сезонов")
 async def history(message: Message):
-    async with ActivityStatus(message, "Открываю историю и сравнение сезонов…"):
+    async with ActivityStatus(message, bot_text("Открываю историю и сравнение сезонов…")):
         keyboard = await _web_button(message, "📈 Открыть историю и сравнение", "/history")
         rows = keyboard.inline_keyboard if keyboard else []
-        keyboard = InlineKeyboardMarkup(inline_keyboard=[*rows, [InlineKeyboardButton(text="🏎 Справка о пилоте", callback_data="insights:drivers")]])
-        await message.answer("📈 <b>История чемпионата</b>\n\nЛичный зачёт с 1950 года, Кубок конструкторов с 1958. "
+        keyboard = InlineKeyboardMarkup(inline_keyboard=[*rows, [InlineKeyboardButton(text=bot_text("🏎 Справка о пилоте"), callback_data="insights:drivers")]])
+        await message.answer(bot_text("📈 <b>История чемпионата</b>\n\nЛичный зачёт с 1950 года, Кубок конструкторов с 1958. "
                          "На сайте можно сравнить до трёх пилотов или команд по сезонам.\n\n"
                          "Нажмите «Открыть историю и сравнение», выберите участников и годы, затем «Показать сравнение».\n"
-                         "Познакомиться с пилотом можно по кнопке ниже.",
+                         "Познакомиться с пилотом можно по кнопке ниже."),
                          parse_mode="HTML", reply_markup=keyboard)
 
 
@@ -49,7 +50,7 @@ async def _web_button(message: Message, label: str, path: str, **params):
 
 @router.message(F.text == "🏎 Справка о пилоте")
 async def choose_driver(message: Message):
-    async with ActivityStatus(message, "Загружаю список пилотов…"):
+    async with ActivityStatus(message, bot_text("Загружаю список пилотов…")):
         await _driver_picker(message)
 
 
@@ -58,12 +59,12 @@ async def _driver_picker(message: Message, page: int = 0, edit: bool = False):
     try:
         frame = await asyncio.wait_for(get_driver_standings_async(season), timeout=30)
     except Exception:
-        await message.answer("Не удалось загрузить пилотов. Попробуйте кнопку «Справка о пилоте» позже.")
+        await message.answer(bot_text("Не удалось загрузить пилотов. Попробуйте кнопку «Справка о пилоте» позже."))
         return
     buttons = [InlineKeyboardButton(text=f"{row['givenName']} {row['familyName']}", callback_data=f"insights:driver:{season}:{row['driverCode']}")
                for _, row in frame.iterrows() if row.get('driverCode')]
     if not buttons:
-        await message.answer("Список пилотов пока недоступен. Попробуйте позже.")
+        await message.answer(bot_text("Список пилотов пока недоступен. Попробуйте позже."))
         return
     pages = math.ceil(len(buttons) / DRIVERS_PER_PAGE)
     page = max(0, min(page, pages - 1))
@@ -71,17 +72,17 @@ async def _driver_picker(message: Message, page: int = 0, edit: bool = False):
     rows = [selected[i:i + 2] for i in range(0, len(selected), 2)]
     navigation = []
     if page > 0:
-        navigation.append(InlineKeyboardButton(text="← Назад", callback_data=f"insights:drivers:page:{page - 1}"))
+        navigation.append(InlineKeyboardButton(text=bot_text("← Назад"), callback_data=f"insights:drivers:page:{page - 1}"))
     else:
-        navigation.append(disabled_button("← Назад"))
+        navigation.append(disabled_button(bot_text("← Назад")))
     if page + 1 < pages:
-        navigation.append(InlineKeyboardButton(text="Далее →", callback_data=f"insights:drivers:page:{page + 1}"))
+        navigation.append(InlineKeyboardButton(text=bot_text("Далее →"), callback_data=f"insights:drivers:page:{page + 1}"))
     else:
-        navigation.append(disabled_button("Далее →"))
+        navigation.append(disabled_button(bot_text("Далее →")))
     if navigation:
         rows.append(navigation)
-    rows.append([InlineKeyboardButton(text="← Справочник", callback_data="nav:section:guides")])
-    text = f"🏎 О каком пилоте рассказать? Выберите имя.\nСтраница {page + 1} из {pages}."
+    rows.append([InlineKeyboardButton(text=bot_text("← Справочник"), callback_data="nav:section:guides")])
+    text = bot_text('🏎 О каком пилоте рассказать? Выберите имя.\nСтраница {{0}} из {{1}}.', f'{page + 1}', f'{pages}')
     keyboard = InlineKeyboardMarkup(inline_keyboard=rows)
     if edit:
         from aiogram.exceptions import TelegramBadRequest
@@ -99,11 +100,11 @@ async def driver_page_callback(callback: CallbackQuery):
     from app.utils.safe_send import safe_answer_callback
     page = (callback.data or "").removeprefix("insights:drivers:page:")
     if not page.isdigit() or len(page) > 2:
-        await safe_answer_callback(callback, "Откройте список пилотов снова.")
+        await safe_answer_callback(callback, bot_text("Откройте список пилотов снова."))
         return
     await safe_answer_callback(callback)
     if isinstance(callback.message, Message):
-        async with ActivityStatus(callback.message, "Обновляю список пилотов…"):
+        async with ActivityStatus(callback.message, bot_text("Обновляю список пилотов…")):
             await _driver_picker(callback.message, int(page), edit=True)
 
 
@@ -121,9 +122,9 @@ async def driver_callback(callback: CallbackQuery):
         return
     parts = (callback.data or '').split(':')
     if len(parts) != 4 or not parts[2].isdigit() or not 1950 <= int(parts[2]) <= datetime.now(timezone.utc).year:
-        await callback.message.answer("Выбор устарел. Откройте список пилотов снова.")
+        await callback.message.answer(bot_text("Выбор устарел. Откройте список пилотов снова."))
         return
-    async with ActivityStatus(callback.message, "Готовлю справку о пилоте…"):
+    async with ActivityStatus(callback.message, bot_text("Готовлю справку о пилоте…")):
         await _show_driver(callback.message, parts[3], int(parts[2]))
 
 
@@ -134,16 +135,16 @@ async def driver(message: Message, command: CommandObject):
         await choose_driver(message)
         return
     if len(arguments) not in (1, 2):
-        await message.answer("Пример: /driver ALO или /driver HAM 2008. Код пилота берётся из личного зачёта.")
+        await message.answer(bot_text("Пример: /driver ALO или /driver HAM 2008. Код пилота берётся из личного зачёта."))
         return
     try:
         season = int(arguments[1]) if len(arguments) == 2 else datetime.now(timezone.utc).year
         if not 1950 <= season <= datetime.now(timezone.utc).year:
             raise ValueError
     except ValueError:
-        await message.answer("Укажите год от 1950 до текущего.")
+        await message.answer(bot_text("Укажите год от 1950 до текущего."))
         return
-    async with ActivityStatus(message, "Готовлю справку о пилоте…"):
+    async with ActivityStatus(message, bot_text("Готовлю справку о пилоте…")):
         await _show_driver(message, arguments[0], season)
 
 
@@ -151,33 +152,33 @@ async def _show_driver(message: Message, code: str, season: int):
     try:
         frame = await asyncio.wait_for(get_driver_standings_async(season), timeout=30)
     except Exception:
-        await message.answer("Зачёт временно недоступен. Попробуйте позже.")
+        await message.answer(bot_text("Зачёт временно недоступен. Попробуйте позже."))
         return
     matches = frame[frame["driverCode"].str.upper() == code.upper()] if "driverCode" in frame else frame.iloc[0:0]
     if len(matches) != 1:
-        await message.answer("Не удалось однозначно найти пилота. Проверьте код и сезон в /drivers.")
+        await message.answer(bot_text("Не удалось однозначно найти пилота. Проверьте код и сезон в /drivers."))
         return
     row = matches.iloc[0]
     identifier = str(row.get("driverId", ""))
     guide = get_driver_guide(identifier)
     text = f"🏎 <b>{escape(str(row['givenName']) + ' ' + str(row['familyName']))}</b>\n"
-    text += f"Сезон {season}: P{row['position']}, {row['points']:g} очк.\n\n"
+    text += bot_text('Сезон {{0}}: P{{1}}, {{2}} очк.\n\n', f'{season}', f"{row['position']}", f"{row['points']:g}")
     if guide:
-        text += f"{escape(guide['intro'])}\n\n<b>Характер выступлений</b>\n{escape(guide['character'])}\n\n"
-        text += f"<b>На что смотреть</b>\n{escape(guide['watch'])}\n\n<a href=\"{guide['source']}\">Официальная биография F1</a>"
-        text += "\nПодсказка — редакционная; не оценка телеметрии. Биография описывает карьеру, а не только выбранный сезон."
+        text += bot_text('{{0}}\n\n<b>Характер выступлений</b>\n{{1}}\n\n', f"{escape(bot_text(guide['intro']))}", f"{escape(bot_text(guide['character']))}")
+        text += bot_text('<b>На что смотреть</b>\n{{0}}\n\n<a href="{{1}}">Официальная биография F1</a>', f"{escape(bot_text(guide['watch']))}", f"{guide['source']}")
+        text += bot_text("\nПодсказка — редакционная; не оценка телеметрии. Биография описывает карьеру, а не только выбранный сезон.")
     else:
-        text += "Подробная биография и статистика доступны в карточке на сайте. Неподтверждённый стиль пилотирования не описываем."
+        text += bot_text("Подробная биография и статистика доступны в карточке на сайте. Неподтверждённый стиль пилотирования не описываем.")
     keyboard = await _web_button(message, "Карточка и история пилота", "/driver-details", driverId=identifier, season=season)
     rows = keyboard.inline_keyboard if keyboard else []
-    keyboard = InlineKeyboardMarkup(inline_keyboard=[*rows, [InlineKeyboardButton(text="Выбрать другого пилота", callback_data="insights:drivers")]])
+    keyboard = InlineKeyboardMarkup(inline_keyboard=[*rows, [InlineKeyboardButton(text=bot_text("Выбрать другого пилота"), callback_data="insights:drivers")]])
     await message.answer(text, parse_mode="HTML", reply_markup=keyboard, link_preview_options=LinkPreviewOptions(is_disabled=True))
 
 
 @router.message(Command("recap"))
 @router.message(F.text == "📰 Рекап гонки")
 async def recap(message: Message, command: CommandObject | None = None):
-    async with ActivityStatus(message, "Готовлю главное после гонки…"):
+    async with ActivityStatus(message, bot_text("Готовлю главное после гонки…")):
         await _show_recap(message, command)
 
 
@@ -194,7 +195,7 @@ async def _show_recap(message: Message, command: CommandObject | None = None):
         else:
             season, round_num = now.year, None
     except ValueError:
-        await message.answer("Пример: /recap или /recap 2025 10.")
+        await message.answer(bot_text("Пример: /recap или /recap 2025 10."))
         return
     try:
         schedule = await asyncio.wait_for(get_season_schedule_short_async(season), timeout=25)
@@ -209,7 +210,7 @@ async def _show_recap(message: Message, command: CommandObject | None = None):
                 eligible.append(race)
         event = next((r for r in eligible if r["round"] == round_num), None) if round_num else max(eligible, key=lambda r: r["round"], default=None)
         if not event:
-            await message.answer("Для этого сезона или этапа гонка ещё не началась по расписанию.")
+            await message.answer(bot_text("Для этого сезона или этапа гонка ещё не началась по расписанию."))
             return
         round_num = event["round"]
         result = await asyncio.wait_for(get_race_recap(season, round_num), timeout=45)
@@ -220,7 +221,7 @@ async def _show_recap(message: Message, command: CommandObject | None = None):
         except Exception:
             rows = []
     except Exception:
-        await message.answer("Источники временно недоступны. Рекап можно запросить позже — результаты не меняются.")
+        await message.answer(bot_text("Источники временно недоступны. Рекап можно запросить позже — результаты не меняются."))
         return
     body = format_recap_telegram(result) or escape(result["note"])
     title = escape(event.get("event_name", f"Этап {round_num}"))

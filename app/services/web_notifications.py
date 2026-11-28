@@ -164,7 +164,7 @@ async def poll_web_notifications(*, not_before: float):
     season = datetime.now(timezone.utc).year
     schedule = await get_season_schedule_short_async(season) or []
     async with connection() as conn:
-        members = await (await conn.execute("SELECT u.id,u.timezone,u.notify_before,u.notify_before_mask,u.reminder_sessions,m.joined_at FROM web_notification_members m JOIN users u ON u.id=m.user_id WHERE u.archived_at IS NULL")).fetchall()
+        members = await (await conn.execute("SELECT u.id,u.timezone,u.notify_before,u.notify_before_mask,u.reminder_sessions,u.language,m.joined_at FROM web_notification_members m JOIN users u ON u.id=m.user_id WHERE u.archived_at IS NULL")).fetchall()
     for event in schedule:
         if event.get("is_cancelled") or not event.get("round"):
             continue
@@ -192,6 +192,7 @@ async def poll_web_notifications(*, not_before: float):
                     if kind in {'race', 'sprint'}:
                         from app.services.championship import enrich_event
                         display_event = await enrich_event(event, season, phase='race' if kind == 'race' else 'weekend', schedule=schedule)
-                    text = get_notification_text(display_event,user["timezone"] or "Europe/Moscow",(start.timestamp()-now)/60,event_kind=kind)
-                    await publish_safely(f"reminder:{season}:{event['round']}:{kind}:{minutes}", "Скоро сессия", text,
+                    language = user["language"] or "ru"
+                    text = get_notification_text(display_event,user["timezone"] or "Europe/Moscow",(start.timestamp()-now)/60,event_kind=kind,language=language)
+                    await publish_safely(f"reminder:{season}:{event['round']}:{kind}:{minutes}", "Session starting soon" if language == "en" else "Скоро сессия", text,
                         f"/race-details?season={season}&round={event['round']}", user_id=user["id"], expires=start.timestamp())

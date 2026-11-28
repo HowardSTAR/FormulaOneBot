@@ -1,3 +1,4 @@
+from app.utils.localized_text import bot_text
 import asyncio
 import logging
 import math
@@ -43,13 +44,13 @@ async def _send_teams_for_year(message: Message, season: int, telegram_id: int |
             df = await get_constructor_standings_async(season)
         except Exception:
             await message.answer(
-                "❌ Не удалось получить таблицу команд.\n"
-                "Попробуй ещё раз чуть позже."
+                bot_text("❌ Не удалось получить таблицу команд.\n"
+                "Попробуй ещё раз чуть позже.")
             )
             return
 
         if df.empty:
-            await message.answer(f"Пока нет данных по кубку конструкторов за {season} год.")
+            await message.answer(bot_text('Пока нет данных по кубку конструкторов за {{0}} год.', f'{season}'))
             return
 
         df = sort_standings_zero_last(df)
@@ -131,7 +132,7 @@ async def _send_teams_for_year(message: Message, season: int, telegram_id: int |
                                    "favorite": team_name in favorite_teams or constructor_code in favorite_teams})
 
         if not lines:
-            await message.answer(f"Не удалось отобразить команды за {season} год (нет корректных данных).")
+            await message.answer(bot_text('Не удалось отобразить команды за {{0}} год (нет корректных данных).', f'{season}'))
             return
 
         try:
@@ -151,7 +152,7 @@ async def _send_teams_for_year(message: Message, season: int, telegram_id: int |
 
             await message.answer_photo(
                 photo=photo,
-                caption=f"🏎 Кубок конструкторов {season}",
+                caption=bot_text('🏎 Кубок конструкторов {{0}}', f'{season}'),
             )
         except Exception as exc:
             logging.exception(
@@ -159,7 +160,7 @@ async def _send_teams_for_year(message: Message, season: int, telegram_id: int |
                 exc,
             )
             text = (
-                f"🏎 Кубок конструкторов {season}:\n\n"
+                bot_text('🏎 Кубок конструкторов {{0}}:\n\n', f'{season}')
                 + "\n".join(lines[:30])
             )
             try:
@@ -188,14 +189,14 @@ async def btn_teams_ask_year(message: Message, state: FSMContext) -> None:
 
     kb = InlineKeyboardMarkup(
         inline_keyboard=[
-            [InlineKeyboardButton(text=f"Текущий сезон ({current_year})", callback_data=f"teams_current_{current_year}",)],
-            [InlineKeyboardButton(text="❌ Закрыть", callback_data="close_menu")]
+            [InlineKeyboardButton(text=bot_text('Текущий сезон ({{0}})', f'{current_year}'), callback_data=f"teams_current_{current_year}",)],
+            [InlineKeyboardButton(text=bot_text("❌ Закрыть"), callback_data="close_menu")]
         ]
     )
 
     await message.answer(
-        "🏎 За какой год показать кубок конструкторов?\n"
-        "Напиши год цифрами или нажми кнопку ниже для текущего сезона.",
+        bot_text("🏎 За какой год показать кубок конструкторов?\n"
+        "Напиши год цифрами или нажми кнопку ниже для текущего сезона."),
         reply_markup=kb,
     )
     await state.set_state(TeamsYearState.year)
@@ -207,8 +208,8 @@ async def teams_year_from_text(message: Message, state: FSMContext) -> None:
     Пользователь ответил годом текстом.
     """
     if not message.text.isdigit():
-        await message.answer("🏎 За какой год показать кубок конструкторов?\n"
-        "Напиши год цифрами или нажми кнопку ниже для текущего сезона.")
+        await message.answer(bot_text("🏎 За какой год показать кубок конструкторов?\n"
+        "Напиши год цифрами или нажми кнопку ниже для текущего сезона."))
         return
 
     year = int(message.text)

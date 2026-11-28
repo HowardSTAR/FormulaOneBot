@@ -1,6 +1,8 @@
 import random
 from datetime import datetime
 
+from app.utils.localized_text import BOT_LANGUAGE
+
 
 def parse_command_season(text: str | None) -> int:
     """Read a command's year argument, defaulting to the current season."""
@@ -32,6 +34,8 @@ def validate_f1_year(year: int) -> str | None:
     или None, если всё ок.
     """
     current_year = datetime.now().year
+    if BOT_LANGUAGE.get() == "en" and not 1950 <= year <= current_year:
+        return f"Choose a Formula 1 season from 1950 to {current_year}."
 
     # Формула 1 началась в 1950 году
     if year < 1950:

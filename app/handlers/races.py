@@ -1,3 +1,4 @@
+from app.utils.localized_text import bot_text
 import asyncio
 
 import pandas as pd
@@ -60,34 +61,30 @@ async def _send_next_race_message(message: Message, user_id: int, season: int | 
     payload = await build_next_race_payload(season, user_id)
 
     if payload["status"] != "ok":
-        text = f"Сезон {payload['season']} завершен или нет данных."
+        text = bot_text('Сезон {{0}} завершен или нет данных.', f"{payload['season']}")
         if is_edit:
             await message.edit_text(text)
         else:
             await message.answer(text)
         return
 
-    time_block = (f"\n⏰ Старт гонки: {telegram_time(payload['race_start_utc'], fallback=payload['local'])}\n"
-                  f"До старта: {telegram_time(payload['race_start_utc'], relative=True)}") if payload['local'] else f"📅 {payload['date']}"
+    time_block = (bot_text("\n⏰ Старт гонки: {{0}}\n", telegram_time(payload['race_start_utc'], fallback=payload['local']))
+                  + bot_text("До старта: {{0}}", telegram_time(payload['race_start_utc'], relative=True))) if payload['local'] else f"📅 {payload['date']}"
 
     text = (
-        f"🗓 Ближайший этап сезона {payload['season']}:\n\n"
-        f"{payload['round']:02d}. {payload['event_name']}\n"
-        f"📍 {payload['country']}, {payload['location']}\n"
-        f"{time_block}\n\n"
-        f"Уведомлю о результатах после финиша."
+        bot_text('🗓 Ближайший этап сезона {{0}}:\n\n{{1}}. {{2}}\n📍 {{3}}, {{4}}\n{{5}}\n\nУведомлю о результатах после финиша.', f"{payload['season']}", f"{payload['round']:02d}", f"{payload['event_name']}", f"{payload['country']}", f"{payload['location']}", f'{time_block}')
     )
 
     is_group = message.chat.type in (ChatType.GROUP, ChatType.SUPERGROUP)
     keyboard = [
-        [InlineKeyboardButton(text="📅 Расписание уикенда",
+        [InlineKeyboardButton(text=bot_text("📅 Расписание уикенда"),
                               callback_data=f"weekend_{payload['season']}_{payload['round']}", style="primary")],
-        [InlineKeyboardButton(text="⏱ Квалификация", callback_data=f"quali_{payload['season']}_{payload['round']}"),
-         InlineKeyboardButton(text="🏁 Гонка", callback_data=f"race_{payload['season']}_{payload['round']}")],
-        [InlineKeyboardButton(text="❌ Закрыть", callback_data="close_menu")],
+        [InlineKeyboardButton(text=bot_text("⏱ Квалификация"), callback_data=f"quali_{payload['season']}_{payload['round']}"),
+         InlineKeyboardButton(text=bot_text("🏁 Гонка"), callback_data=f"race_{payload['season']}_{payload['round']}")],
+        [InlineKeyboardButton(text=bot_text("❌ Закрыть"), callback_data="close_menu")],
     ]
     if not is_group:
-        keyboard[-1].append(InlineKeyboardButton(text="⚙️ Настройки", callback_data=f"settings_race_{payload['season']}"))
+        keyboard[-1].append(InlineKeyboardButton(text=bot_text("⚙️ Настройки"), callback_data=f"settings_race_{payload['season']}"))
     kb = InlineKeyboardMarkup(inline_keyboard=keyboard)
 
     if is_edit:
@@ -133,7 +130,7 @@ async def weekend_schedule(callback: CallbackQuery):
         parts = callback.data.split("_")
         season, round_num = int(parts[1]), int(parts[2])
     except:
-        await safe_answer_callback(callback, "Ошибка данных")
+        await safe_answer_callback(callback, bot_text("Ошибка данных"))
         return
 
     sessions = get_weekend_schedule(season, round_num)
@@ -148,14 +145,14 @@ async def weekend_schedule(callback: CallbackQuery):
         ru_name = SESSION_NAME_RU.get(s["name"], s["name"])
         # Для расписания в боте используем format_race_time (UTC+X)
         time_str = telegram_time(s.get("utc_iso"), user_tz)
-        lines.append(f"• {ru_name}\n  {time_str}")
+        lines.append(f"• {bot_text(ru_name)}\n  {time_str}")
 
-    text = f"📅 Расписание уикенда (Сезон {season}, Этап {round_num}):\n\n" + "\n\n".join(lines)
+    text = bot_text('📅 Расписание уикенда (Сезон {{0}}, Этап {{1}}):\n\n', f'{season}', f'{round_num}') + "\n\n".join(lines)
 
     is_group = callback.message.chat.type in (ChatType.GROUP, ChatType.SUPERGROUP)
-    kb_rows = [[InlineKeyboardButton(text="🔙 Вернуться", callback_data=f"back_to_race_{season}")]]
+    kb_rows = [[InlineKeyboardButton(text=bot_text("🔙 Вернуться"), callback_data=f"back_to_race_{season}")]]
     if not is_group:
-        kb_rows.insert(0, [InlineKeyboardButton(text="⚙️ Настройки", callback_data=f"settings_race_{season}")])
+        kb_rows.insert(0, [InlineKeyboardButton(text=bot_text("⚙️ Настройки"), callback_data=f"settings_race_{season}")])
     kb = InlineKeyboardMarkup(inline_keyboard=kb_rows)
 
     await callback.message.edit_text(text, parse_mode="HTML", reply_markup=kb)
@@ -251,12 +248,12 @@ async def quali_callback(callback: CallbackQuery) -> None:
             pass
 
         kb = InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text="🔙 Вернуться", callback_data=f"back_to_race_{season}")]
+            [InlineKeyboardButton(text=bot_text("🔙 Вернуться"), callback_data=f"back_to_race_{season}")]
         ])
 
         await callback.message.answer_photo(
             photo=photo,
-            caption=f"⏱ Результаты квалификации. Сезон {season}, этап {latest_round}.",
+            caption=bot_text('⏱ Результаты квалификации. Сезон {{0}}, этап {{1}}.', f'{season}', f'{latest_round}'),
             reply_markup=kb
         )
     await safe_answer_callback(callback)
@@ -397,7 +394,7 @@ async def race_callback(callback: CallbackQuery) -> None:
 
         if not rows_for_image:
             if callback.message:
-                await callback.message.answer("Пока нет данных по результатам гонки 🤔")
+                await callback.message.answer(bot_text("Пока нет данных по результатам гонки 🤔"))
             await safe_answer_callback(callback)
             return
 
@@ -547,7 +544,7 @@ async def race_callback(callback: CallbackQuery) -> None:
             teams_block = "──────────\n\n" + "".join(fav_lines)
             fav_block = (fav_block + "\n\n" + teams_block) if fav_block else teams_block
 
-    caption = "🏁 Результаты последней гонки (таблица на картинке)."
+    caption = bot_text("🏁 Результаты последней гонки (таблица на картинке).")
     if fav_block:
         caption += "\n\n" + fav_block
 
@@ -557,7 +554,7 @@ async def race_callback(callback: CallbackQuery) -> None:
         except Exception:
             pass
         kb = InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text="🔙 Вернуться", callback_data=f"back_to_race_{season}")]
+            [InlineKeyboardButton(text=bot_text("🔙 Вернуться"), callback_data=f"back_to_race_{season}")]
         ])
         user_settings = await get_user_settings(callback.from_user.id)
         await callback.message.answer_photo(
@@ -575,17 +572,17 @@ async def _send_races_for_year(message: Message, season: int) -> None:
         races = await get_season_schedule_short_async(season)
 
         if not races:
-            await message.answer(f"Нет данных по календарю сезона {season}.")
+            await message.answer(bot_text('Нет данных по календарю сезона {{0}}.', f'{season}'))
             return
 
         try:
             img_buf = await asyncio.to_thread(create_season_image, season, races)
         except Exception:
-            await message.answer("Не удалось сгенерировать календарь.")
+            await message.answer(bot_text("Не удалось сгенерировать календарь."))
             return
 
         photo = BufferedInputFile(img_buf.getvalue(), filename=f"season_{season}.png")
-        caption = f"📅 Календарь сезона {season}\n\n🟥 — гонка уже прошла\n🟩 — предстоящие гонки"
+        caption = bot_text('📅 Календарь сезона {{0}}\n\n🟥 — гонка уже прошла\n🟩 — предстоящие гонки', f'{season}')
 
         await message.answer_photo(photo=photo, caption=caption, parse_mode="HTML")
 
@@ -602,10 +599,10 @@ async def btn_races_ask_year(message: Message, state: FSMContext) -> None:
     kb = (InlineKeyboardMarkup
         (inline_keyboard=
     [
-        [InlineKeyboardButton(text=f"Текущий сезон ({current_year})", callback_data=f"races_current_{current_year}")],
-        [InlineKeyboardButton(text="❌ Закрыть", callback_data="close_calendar")]
+        [InlineKeyboardButton(text=bot_text('Текущий сезон ({{0}})', f'{current_year}'), callback_data=f"races_current_{current_year}")],
+        [InlineKeyboardButton(text=bot_text("❌ Закрыть"), callback_data="close_calendar")]
     ]))
-    await message.answer("🗓 Какой год тебя интересует?", reply_markup=kb)
+    await message.answer(bot_text("🗓 Какой год тебя интересует?"), reply_markup=kb)
     await state.set_state(RacesYearState.year)
 
 
@@ -621,7 +618,7 @@ async def btn_close_calendar(callback: CallbackQuery, state: FSMContext):
 @router.message(RacesYearState.year)
 async def races_year_from_text(message: Message, state: FSMContext):
     if not message.text.isdigit():
-        await message.answer("Пожалуйста, введите год числом.")
+        await message.answer(bot_text("Пожалуйста, введите год числом."))
         return
 
     year = int(message.text)

@@ -1,3 +1,4 @@
+from app.utils.localized_text import bot_text
 from datetime import datetime
 from aiogram import Router, F
 from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton, CallbackQuery, Message
@@ -39,7 +40,7 @@ async def _build_drivers_keyboard(telegram_id: int) -> tuple[InlineKeyboardMarku
 
     if df.empty:
         return InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text="🔙 Назад", callback_data="fav_main")]
+            [InlineKeyboardButton(text=bot_text("🔙 Назад"), callback_data="fav_main")]
         ]), "❌ Данные недоступны."
 
     if "position" in df.columns:
@@ -73,8 +74,8 @@ async def _build_drivers_keyboard(telegram_id: int) -> tuple[InlineKeyboardMarku
 
     # Кнопки управления
     builder.row(
-        InlineKeyboardButton(text="🗑 Очистить всё", callback_data="ask_clear_drivers"),
-        InlineKeyboardButton(text="🔙 Назад", callback_data="fav_main")
+        InlineKeyboardButton(text=bot_text("🗑 Очистить всё"), callback_data="ask_clear_drivers"),
+        InlineKeyboardButton(text=bot_text("🔙 Назад"), callback_data="fav_main")
     )
 
     return builder.as_markup(), info_text
@@ -102,7 +103,7 @@ async def _build_teams_keyboard(telegram_id: int) -> tuple[InlineKeyboardMarkup,
 
     if df.empty:
         return InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text="🔙 Назад", callback_data="fav_main")]
+            [InlineKeyboardButton(text=bot_text("🔙 Назад"), callback_data="fav_main")]
         ]), "❌ Данные недоступны."
 
     favorites = await get_favorite_teams(telegram_id)
@@ -123,8 +124,8 @@ async def _build_teams_keyboard(telegram_id: int) -> tuple[InlineKeyboardMarkup,
     builder.adjust(2)
 
     builder.row(
-        InlineKeyboardButton(text="🗑 Очистить всё", callback_data="ask_clear_teams"),
-        InlineKeyboardButton(text="🔙 Назад", callback_data="fav_main")
+        InlineKeyboardButton(text=bot_text("🗑 Очистить всё"), callback_data="ask_clear_teams"),
+        InlineKeyboardButton(text=bot_text("🔙 Назад"), callback_data="fav_main")
     )
 
     return builder.as_markup(), info_text
@@ -137,21 +138,21 @@ async def _build_teams_keyboard(telegram_id: int) -> tuple[InlineKeyboardMarkup,
 @router.message(Command("favorites"))
 async def cmd_favorites(message: Message):
     kb = InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="👤 Пилоты", callback_data="fav_drivers")],
-        [InlineKeyboardButton(text="🏎 Команды", callback_data="fav_teams")],
-        [InlineKeyboardButton(text="❌ Закрыть", callback_data="close_menu")]
+        [InlineKeyboardButton(text=bot_text("👤 Пилоты"), callback_data="fav_drivers")],
+        [InlineKeyboardButton(text=bot_text("🏎 Команды"), callback_data="fav_teams")],
+        [InlineKeyboardButton(text=bot_text("❌ Закрыть"), callback_data="close_menu")]
     ])
-    await message.answer("⭐ Избранное\nВыбери категорию:", reply_markup=kb, parse_mode="Markdown")
+    await message.answer(bot_text("⭐ Избранное\nВыбери категорию:"), reply_markup=kb, parse_mode="Markdown")
 
 
 @router.callback_query(F.data == "fav_main")
 async def cb_fav_main(call: CallbackQuery):
     kb = InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="👤 Пилоты", callback_data="fav_drivers")],
-        [InlineKeyboardButton(text="🏎 Команды", callback_data="fav_teams")],
-        [InlineKeyboardButton(text="❌ Закрыть", callback_data="close_menu")]
+        [InlineKeyboardButton(text=bot_text("👤 Пилоты"), callback_data="fav_drivers")],
+        [InlineKeyboardButton(text=bot_text("🏎 Команды"), callback_data="fav_teams")],
+        [InlineKeyboardButton(text=bot_text("❌ Закрыть"), callback_data="close_menu")]
     ])
-    await call.message.edit_text("⭐ <b>Избранное</b>\nВыбери категорию:", reply_markup=kb, parse_mode="HTML")
+    await call.message.edit_text(bot_text("⭐ <b>Избранное</b>\nВыбери категорию:"), reply_markup=kb, parse_mode="HTML")
 
 
 @router.callback_query(F.data == "fav_drivers")
@@ -209,11 +210,11 @@ async def cb_toggle_team(call: CallbackQuery):
 async def ask_clear_drivers(call: CallbackQuery):
     kb = InlineKeyboardMarkup(inline_keyboard=[
         [
-            InlineKeyboardButton(text="✅ Да, удалить", callback_data="confirm_clear_drivers", style="danger"),
-            InlineKeyboardButton(text="❌ Нет, назад", callback_data="fav_drivers")
+            InlineKeyboardButton(text=bot_text("✅ Да, удалить"), callback_data="confirm_clear_drivers", style="danger"),
+            InlineKeyboardButton(text=bot_text("❌ Нет, назад"), callback_data="fav_drivers")
         ]
     ])
-    await call.message.edit_text("❓ <b>Вы уверены?</b>\nЭто удалит всех пилотов из вашего списка избранного.",
+    await call.message.edit_text(bot_text("❓ <b>Вы уверены?</b>\nЭто удалит всех пилотов из вашего списка избранного."),
                                  reply_markup=kb, parse_mode="HTML")
 
 
@@ -227,7 +228,7 @@ async def confirm_clear_drivers(call: CallbackQuery):
 
     markup, text = await _build_drivers_keyboard(user_id)
     await call.message.edit_text(text=text, reply_markup=markup, parse_mode="Markdown")
-    await call.answer("Список пилотов очищен")
+    await call.answer(bot_text("Список пилотов очищен"))
 
 
 # 3. Спрашиваем про команды
@@ -235,11 +236,11 @@ async def confirm_clear_drivers(call: CallbackQuery):
 async def ask_clear_teams(call: CallbackQuery):
     kb = InlineKeyboardMarkup(inline_keyboard=[
         [
-            InlineKeyboardButton(text="✅ Да, удалить", callback_data="confirm_clear_teams", style="danger"),
-            InlineKeyboardButton(text="❌ Нет, назад", callback_data="fav_teams")
+            InlineKeyboardButton(text=bot_text("✅ Да, удалить"), callback_data="confirm_clear_teams", style="danger"),
+            InlineKeyboardButton(text=bot_text("❌ Нет, назад"), callback_data="fav_teams")
         ]
     ])
-    await call.message.edit_text("❓ <b>Вы уверены?</b>\nЭто удалит все команды из вашего списка избранного.",
+    await call.message.edit_text(bot_text("❓ <b>Вы уверены?</b>\nЭто удалит все команды из вашего списка избранного."),
                                  reply_markup=kb, parse_mode="HTML")
 
 
@@ -253,7 +254,7 @@ async def confirm_clear_teams(call: CallbackQuery):
 
     markup, text = await _build_teams_keyboard(user_id)
     await call.message.edit_text(text=text, reply_markup=markup, parse_mode="Markdown")
-    await call.answer("Список команд очищен")
+    await call.answer(bot_text("Список команд очищен"))
 
 
 @router.callback_query(F.data == "close_menu")

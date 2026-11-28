@@ -16,6 +16,7 @@ from app.db import db
 from app.f1_data import init_redis_cache, close_redis_cache
 from app.handlers import account_link, menu, start, races, drivers, teams, favorites, secret, settings, compare, feedback, groups, insights, telegram_features, guest
 from app.middlewares.error_logging import ErrorLoggingMiddleware
+from app.middlewares.language import LanguageMiddleware
 
 
 # --- НАСТРОЙКА ЛОГИРОВАНИЯ ---
@@ -98,6 +99,7 @@ async def main():
 
     # 2. Регистрируем мидлвари
     dp.update.outer_middleware(ErrorLoggingMiddleware())
+    dp.update.outer_middleware(LanguageMiddleware())
 
     # 3. Регистрируем все роутеры
     dp.include_routers(

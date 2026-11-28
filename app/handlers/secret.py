@@ -1,3 +1,4 @@
+from app.utils.localized_text import bot_text
 import asyncio
 import logging
 import re
@@ -130,15 +131,15 @@ async def cmd_check_broadcast(message: Message):
     """
     if not _is_primary_admin(message.from_user.id): return
 
-    status_msg = await message.answer("🕵️‍♂️ Симуляция рассылки...")
+    status_msg = await message.answer(bot_text("🕵️‍♂️ Симуляция рассылки..."))
 
     try:
         users = await get_users_with_settings()
         if not users:
-            await status_msg.edit_text("❌ В базе данных нет пользователей.")
+            await status_msg.edit_text(bot_text("❌ В базе данных нет пользователей."))
             return
     except Exception as e:
-        await status_msg.edit_text(f"❌ Ошибка БД: {e}")
+        await status_msg.edit_text(bot_text('❌ Ошибка БД: {{0}}', f'{e}'))
         return
 
     season = datetime.now().year
@@ -161,7 +162,7 @@ async def cmd_check_broadcast(message: Message):
         example_race = schedule[-1]
 
     if not example_race:
-        await status_msg.edit_text("❌ Гонки не найдены.")
+        await status_msg.edit_text(bot_text("❌ Гонки не найдены."))
         return
 
     report = [f"📊 <b>Результат симуляции</b>\nВсего пользователей: {len(users)}\n"]
@@ -188,7 +189,7 @@ async def cmd_check_broadcast(message: Message):
 
     final_text = "\n".join(report)
     if len(final_text) > 4000:
-        final_text = final_text[:4000] + "\n...(обрезано)..."
+        final_text = final_text[:4000] + bot_text("\n...(обрезано)...")
 
     await status_msg.delete()
     await message.answer(final_text)
@@ -201,7 +202,7 @@ async def cmd_check_results(message: Message):
     """
     if not _is_primary_admin(message.from_user.id): return
 
-    status = await message.answer("🏁 Ищу результаты последней завершенной гонки...")
+    status = await message.answer(bot_text("🏁 Ищу результаты последней завершенной гонки..."))
 
     # Для теста берем прошлый сезон, если сейчас нет гонок
     season = 2024
@@ -236,7 +237,7 @@ async def cmd_check_results(message: Message):
             break
 
     if not last_race:
-        await status.edit_text(f"❌ Не нашел завершенных гонок с результатами в сезоне {season}.")
+        await status.edit_text(bot_text('❌ Не нашел завершенных гонок с результатами в сезоне {{0}}.', f'{season}'))
         return
 
     # Мапа результатов
@@ -250,7 +251,7 @@ async def cmd_check_results(message: Message):
     my_favs = await get_favorite_drivers(message.from_user.id)
 
     if not my_favs:
-        await message.answer("⚠️ У вас нет избранного. Использую топ-3 пилотов гонки.")
+        await message.answer(bot_text("⚠️ У вас нет избранного. Использую топ-3 пилотов гонки."))
         my_favs = [str(x).upper() for x in results_df.head(3)['Abbreviation'].tolist()]
 
     user_results = []
@@ -271,14 +272,14 @@ async def cmd_check_results(message: Message):
     text = build_results_text(last_race['event_name'], user_results)
 
     await status.delete()
-    await message.answer(f"ℹ️ Тест по гонке: <b>{last_race['event_name']} ({season})</b>")
+    await message.answer(bot_text('ℹ️ Тест по гонке: <b>{{0}} ({{1}})</b>', f"{last_race['event_name']}", f'{season}'))
     await message.answer(text)
 
 
 @router.message(Command("force_notify_all"))
 async def cmd_force_notify(message: Message, bot):
     if not _is_primary_admin(message.from_user.id): return
-    await message.answer("🚀 Запускаю боевую рассылку...")
+    await message.answer(bot_text("🚀 Запускаю боевую рассылку..."))
     await check_and_send_notifications(bot)
 
 
@@ -294,9 +295,9 @@ async def cmd_force_race_results(message: Message, bot):
     prev = await get_last_notified_round(season)
     if prev is not None and prev > 0:
         await set_last_notified_round(season, prev - 1)
-    await message.answer("🚀 Запускаю принудительную рассылку результатов гонки...")
+    await message.answer(bot_text("🚀 Запускаю принудительную рассылку результатов гонки..."))
     await check_and_send_results(bot)
-    await message.answer("✅ Готово. Если результаты гонки доступны, они отправлены пользователям с включенными уведомлениями.")
+    await message.answer(bot_text("✅ Готово. Если результаты гонки доступны, они отправлены пользователям с включенными уведомлениями."))
 
 
 @router.message(Command("force_quali_results"))
@@ -311,9 +312,9 @@ async def cmd_force_quali_results(message: Message, bot):
     prev = await get_last_notified_quali_round(season)
     if prev is not None and prev > 0:
         await set_last_notified_quali_round(season, prev - 1)
-    await message.answer("🚀 Запускаю принудительную рассылку результатов квалификации...")
+    await message.answer(bot_text("🚀 Запускаю принудительную рассылку результатов квалификации..."))
     await check_and_notify_quali(bot)
-    await message.answer("✅ Готово. Если результаты квалификации доступны, они отправлены пользователям с включенными уведомлениями.")
+    await message.answer(bot_text("✅ Готово. Если результаты квалификации доступны, они отправлены пользователям с включенными уведомлениями."))
 
 
 @router.message(Command("test_notify"))
@@ -330,8 +331,8 @@ async def cmd_test_notify(message: Message, command: CommandObject, bot):
     args = (command.args or "").strip().split()
     if len(args) < 2:
         await message.answer(
-            "⚠️ Использование: <code>/test_notify 2025 5</code>\n"
-            "Укажите сезон и номер этапа. Рассылка пойдёт всем пользователям.",
+            bot_text("⚠️ Использование: <code>/test_notify 2025 5</code>\n"
+            "Укажите сезон и номер этапа. Рассылка пойдёт всем пользователям."),
             parse_mode="HTML",
         )
         return
@@ -340,26 +341,26 @@ async def cmd_test_notify(message: Message, command: CommandObject, bot):
         season = int(args[0])
         round_num = int(args[1])
     except ValueError:
-        await message.answer("❌ Сезон и этап должны быть числами.")
+        await message.answer(bot_text("❌ Сезон и этап должны быть числами."))
         return
 
     users = await get_users_with_settings()
     if not users:
-        await message.answer("❌ В базе нет пользователей.")
+        await message.answer(bot_text("❌ В базе нет пользователей."))
         return
 
     tz_map = {u[0]: (u[1] or "Europe/Moscow") for u in users}
     spoiler_map = {u[0]: bool(u[5]) for u in users}
-    status = await message.answer(f"🔄 Рассылаю 4 уведомления {len(users)} пользователям...")
+    status = await message.answer(bot_text('🔄 Рассылаю 4 уведомления {{0}} пользователям...', f'{len(users)}'))
 
     schedule = await get_season_schedule_short_async(season)
     event = next((r for r in (schedule or []) if r.get("round") == round_num), None)
     if not event:
-        await status.edit_text(f"❌ Этап {round_num} сезона {season} не найден.")
+        await status.edit_text(bot_text('❌ Этап {{0}} сезона {{1}} не найден.', f'{round_num}', f'{season}'))
         return
 
     event_name = event.get("event_name", "Гран-при")
-    prefix = "🧪 Тест: "
+    prefix = bot_text("🧪 Тест: ")
 
     # 1) Перед квалификацией
     sent_1 = 0
@@ -371,7 +372,7 @@ async def cmd_test_notify(message: Message, command: CommandObject, bot):
         ):
             sent_1 += 1
         await asyncio.sleep(0.05)
-    await status.edit_text(f"✅ 1/4 отправлено ({sent_1}/{len(users)}). Готовлю 2/4...")
+    await status.edit_text(bot_text('✅ 1/4 отправлено ({{0}}/{{1}}). Готовлю 2/4...', f'{sent_1}', f'{len(users)}'))
 
     # 2) После квалификации — картинка + все пилоты под спойлером
     quali_results = await _get_quali_async(season, round_num)
@@ -431,12 +432,12 @@ async def cmd_test_notify(message: Message, command: CommandObject, bot):
         for tg_id in tz_map:
             if await safe_send_message(
                 bot, tg_id,
-                prefix + f"⚠️ Нет данных квалификации для этапа {round_num}.",
+                prefix + bot_text('⚠️ Нет данных квалификации для этапа {{0}}.', f'{round_num}'),
                 disable_notification=is_quiet_hours(tz_map[tg_id]),
             ):
                 sent_2 += 1
             await asyncio.sleep(0.05)
-    await status.edit_text(f"✅ 2/4 отправлено ({sent_2}/{len(users)}). Готовлю 3/4...")
+    await status.edit_text(bot_text('✅ 2/4 отправлено ({{0}}/{{1}}). Готовлю 3/4...', f'{sent_2}', f'{len(users)}'))
 
     # 3) Перед гонкой
     sent_3 = 0
@@ -448,7 +449,7 @@ async def cmd_test_notify(message: Message, command: CommandObject, bot):
         ):
             sent_3 += 1
         await asyncio.sleep(0.05)
-    await status.edit_text(f"✅ 3/4 отправлено ({sent_3}/{len(users)}). Готовлю 4/4...")
+    await status.edit_text(bot_text('✅ 3/4 отправлено ({{0}}/{{1}}). Готовлю 4/4...', f'{sent_3}', f'{len(users)}'))
 
     # 4) После гонки — картинка + все пилоты и команды под спойлером
     results_df = await get_race_results_async(season, round_num)
@@ -571,7 +572,7 @@ async def cmd_test_notify(message: Message, command: CommandObject, bot):
         for tg_id in tz_map:
             if await safe_send_message(
                 bot, tg_id,
-                prefix + f"⚠️ Подтверждённых результатов гонки для этапа {round_num} пока нет.",
+                prefix + bot_text('⚠️ Подтверждённых результатов гонки для этапа {{0}} пока нет.', f'{round_num}'),
                 disable_notification=is_quiet_hours(tz_map[tg_id]),
             ):
                 sent_4 += 1
@@ -579,8 +580,7 @@ async def cmd_test_notify(message: Message, command: CommandObject, bot):
 
     await status.delete()
     await message.answer(
-        f"✅ Тест завершён.\n"
-        f"1/4: {sent_1}/{len(users)}\n2/4: {sent_2}/{len(users)}\n3/4: {sent_3}/{len(users)}\n4/4: {sent_4}/{len(users)}"
+        bot_text('✅ Тест завершён.\n1/4: {{0}}/{{1}}\n2/4: {{2}}/{{3}}\n3/4: {{4}}/{{5}}\n4/4: {{6}}/{{7}}', f'{sent_1}', f'{len(users)}', f'{sent_2}', f'{len(users)}', f'{sent_3}', f'{len(users)}', f'{sent_4}', f'{len(users)}')
     )
 
 
@@ -596,7 +596,7 @@ async def cmd_test_voting_results(message: Message, command: CommandObject, bot)
     args = (command.args or "").strip().split()
     if len(args) < 2:
         await message.answer(
-            "⚠️ Использование: <code>/test_voting_results 2025 1</code>",
+            bot_text("⚠️ Использование: <code>/test_voting_results 2025 1</code>"),
             parse_mode="HTML",
         )
         return
@@ -605,26 +605,26 @@ async def cmd_test_voting_results(message: Message, command: CommandObject, bot)
         season = int(args[0])
         round_num = int(args[1])
     except ValueError:
-        await message.answer("❌ Сезон и этап должны быть числами.")
+        await message.answer(bot_text("❌ Сезон и этап должны быть числами."))
         return
 
     users = await get_users_with_settings()
     if not users:
-        await message.answer("❌ В базе нет пользователей.")
+        await message.answer(bot_text("❌ В базе нет пользователей."))
         return
 
     tz_map = {u[0]: (u[1] or "Europe/Moscow") for u in users}
-    status = await message.answer(f"🔄 Рассылаю итоги голосования {len(users)} пользователям...")
+    status = await message.answer(bot_text('🔄 Рассылаю итоги голосования {{0}} пользователям...', f'{len(users)}'))
 
     schedule = await get_season_schedule_short_async(season)
     event = next((r for r in (schedule or []) if r.get("round") == round_num), None)
     if not event:
-        await status.edit_text(f"❌ Этап {round_num} сезона {season} не найден.")
+        await status.edit_text(bot_text('❌ Этап {{0}} сезона {{1}} не найден.', f'{round_num}', f'{season}'))
         return
 
     results_df = await get_race_results_async(season, round_num)
     if results_df.empty:
-        await status.edit_text(f"❌ Нет результатов гонки для этапа {round_num}.")
+        await status.edit_text(bot_text('❌ Нет результатов гонки для этапа {{0}}.', f'{round_num}'))
         return
 
     event_name = event.get("event_name", "Гран-при")
@@ -639,11 +639,7 @@ async def cmd_test_voting_results(message: Message, command: CommandObject, bot)
     rating_str = f"{avg_rating:.1f} ★" if avg_rating is not None and race_count > 0 else "—"
 
     text = (
-        "🧪 Тест: "
-        f"🗳 <b>Итоги голосования</b>\n\n"
-        f"🏁 {event_name} (этап {round_num})\n\n"
-        f"По мнению нашего сообщества этап оценили на: <b>{rating_str}</b>\n"
-        f"Лучшим пилотом стал: <b>{driver_str}</b>"
+        bot_text('🧪 Тест: 🗳 <b>Итоги голосования</b>\n\n🏁 {{0}} (этап {{1}})\n\nПо мнению нашего сообщества этап оценили на: <b>{{2}}</b>\nЛучшим пилотом стал: <b>{{3}}</b>', f'{event_name}', f'{round_num}', f'{rating_str}', f'{driver_str}')
     )
 
     sent = 0
@@ -657,7 +653,7 @@ async def cmd_test_voting_results(message: Message, command: CommandObject, bot)
         await asyncio.sleep(0.05)
 
     await status.delete()
-    await message.answer(f"✅ Итоги голосования отправлены: {sent}/{len(users)}")
+    await message.answer(bot_text('✅ Итоги голосования отправлены: {{0}}/{{1}}', f'{sent}', f'{len(users)}'))
 
 
 @router.message(Command("broadcast"))
@@ -672,7 +668,7 @@ async def admin_silent_broadcast(message: Message, command: CommandObject):
         return
 
     if message.chat.type != "private":
-        await message.answer("Подготовьте рассылку в личном чате с ботом: кнопка Mini App предназначена для личных сообщений.")
+        await message.answer(bot_text("Подготовьте рассылку в личном чате с ботом: кнопка Mini App предназначена для личных сообщений."))
         return
 
     # Текст/подпись: из аргумента команды, из caption (если есть фото) или из ответа на сообщение с фото
@@ -705,7 +701,7 @@ async def admin_silent_broadcast(message: Message, command: CommandObject):
 
     if not photo_file_ids and not text_to_send:
         await message.answer(
-            "⚠️ Использование:\n"
+            bot_text("⚠️ Использование:\n"
             "• <code>/broadcast Ваш текст</code> — предпросмотр перед рассылкой.\n"
             "• Прикрепите одно или несколько фото к <code>/broadcast текст</code> — фото или альбом с подписью.\n"
             "• Можно ответить командой на одиночное фото.\n\n"
@@ -717,7 +713,7 @@ async def admin_silent_broadcast(message: Message, command: CommandObject):
             "Путь /… открывает раздел внутри Mini App; полная ссылка https://… — внешнюю страницу.\n"
             "bot:feedback открывает связь с админом прямо в Telegram: можно отправить текст, фото или видео.\n"
             "После подтверждения сообщение уходит <b>всем</b> активным пользователям. "
-            "С 21:00 до 10:00 по времени получателя — в тихом режиме (без звука).",
+            "С 21:00 до 10:00 по времени получателя — в тихом режиме (без звука)."),
             parse_mode="HTML"
         )
         return
@@ -731,11 +727,11 @@ async def admin_silent_broadcast(message: Message, command: CommandObject):
     if buttons:
         keyboard = await destination_buttons(message.bot, buttons)
         if keyboard is None:
-            await message.answer("Кнопки не созданы: настройте MINI_APP_URL с публичным HTTPS-адресом. Рассылка не подготовлена.")
+            await message.answer(bot_text("Кнопки не созданы: настройте MINI_APP_URL с публичным HTTPS-адресом. Рассылка не подготовлена."))
             return
     users = await get_users_with_settings(notifications_only=False)
     if not users:
-        await message.answer("В базе нет получателей.")
+        await message.answer(bot_text("В базе нет получателей."))
         return
     # New preview invalidates the author's previous unconfirmed draft.
     for key, draft in list(_broadcast_drafts.items()):
@@ -744,24 +740,22 @@ async def admin_silent_broadcast(message: Message, command: CommandObject):
     draft = dict(owner=message.from_user.id, chat_id=message.chat.id,
                  text=text_to_send, plain=plain_text_to_send, photos=photo_file_ids,
                  keyboard=keyboard, targets={u[0] for u in users}, expires=time.monotonic()+600)
-    await message.answer("👁 Предпросмотр — пока только вам. Проверьте текст и переходы по кнопкам.")
+    await message.answer(bot_text("👁 Предпросмотр — пока только вам. Проверьте текст и переходы по кнопкам."))
     try:
         ok = await _deliver_broadcast(message.bot, message.chat.id, draft, quiet=True)
     except Exception:
         logger.exception("Broadcast preview failed")
         ok = False
     if not ok:
-        await message.answer("Предпросмотр не доставлен. Рассылка не создана; повторите подготовку.")
+        await message.answer(bot_text("Предпросмотр не доставлен. Рассылка не создана; повторите подготовку."))
         return
     token = secrets.token_hex(12)
     _broadcast_drafts[token] = draft
     await message.answer(
-        f"Получателей: {len(draft['targets'])}. Отправка всем активным пользователям бота. "
-        "С 21:00 до 10:00 по времени получателя — без звука.\n"
-        "Подтверждение действует 10 минут. После перезапуска бота создайте предпросмотр заново.",
+        bot_text('Получателей: {{0}}. Отправка всем активным пользователям бота. С 21:00 до 10:00 по времени получателя — без звука.\nПодтверждение действует 10 минут. После перезапуска бота создайте предпросмотр заново.', f"{len(draft['targets'])}"),
         reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
-            InlineKeyboardButton(text="✅ Отправить всем", callback_data=f"bc:send:{token}", style="danger"),
-            InlineKeyboardButton(text="Отмена", callback_data=f"bc:cancel:{token}"),
+            InlineKeyboardButton(text=bot_text("✅ Отправить всем"), callback_data=f"bc:send:{token}", style="danger"),
+            InlineKeyboardButton(text=bot_text("Отмена"), callback_data=f"bc:cancel:{token}"),
         ]]),
     )
 
@@ -793,29 +787,29 @@ async def _deliver_broadcast(bot, chat_id: int, draft: dict, *, quiet: bool) -> 
 @router.callback_query(F.data.startswith("bc:"))
 async def confirm_broadcast(callback: CallbackQuery):
     if callback.from_user.id not in get_settings().admin_ids:
-        await callback.answer("Нет доступа", show_alert=True)
+        await callback.answer(bot_text("Нет доступа"), show_alert=True)
         return
     parts = (callback.data or "").split(":")
     if len(parts) != 3 or parts[1] not in {"send", "cancel"}:
-        await callback.answer("Некорректная команда", show_alert=True)
+        await callback.answer(bot_text("Некорректная команда"), show_alert=True)
         return
     token = parts[2]
     draft = _broadcast_drafts.get(token)
     if (not draft or draft["owner"] != callback.from_user.id or not callback.message
             or callback.message.chat.id != draft["chat_id"]):
-        await callback.answer("Подтверждение недоступно или уже использовано", show_alert=True)
+        await callback.answer(bot_text("Подтверждение недоступно или уже использовано"), show_alert=True)
         return
     # Claim synchronously before the first await: concurrent double clicks
     # cannot send twice. Restart drops pending drafts, never auto-replays them.
     _broadcast_drafts.pop(token, None)
     if draft["expires"] < time.monotonic():
-        await callback.answer("Предпросмотр устарел. Создайте новый.", show_alert=True)
+        await callback.answer(bot_text("Предпросмотр устарел. Создайте новый."), show_alert=True)
         return
     if parts[1] == "cancel":
-        await callback.answer("Отменено")
-        await callback.message.edit_text("Рассылка отменена.")
+        await callback.answer(bot_text("Отменено"))
+        await callback.message.edit_text(bot_text("Рассылка отменена."))
         return
-    await callback.answer("Рассылка запускается")
+    await callback.answer(bot_text("Рассылка запускается"))
     try:
         await callback.message.edit_reply_markup(reply_markup=None)
     except Exception:
@@ -824,18 +818,16 @@ async def confirm_broadcast(callback: CallbackQuery):
     attempted = 0
     try:
         users = [u for u in await get_users_with_settings(notifications_only=False) if u[0] in draft["targets"]]
-        await callback.message.answer(f"🏁 Начинаю рассылку: {len(users)} получателей.")
+        await callback.message.answer(bot_text('🏁 Начинаю рассылку: {{0}} получателей.', f'{len(users)}'))
         from app.services.delivery_adapters import capture, queue_actions
         with capture() as actions:
             await _deliver_broadcast(callback.bot, draft['owner'], draft, quiet=False)
         await queue_actions(f'broadcast:{token}', actions, users, time.time()+86400)
         count = len(users)
-        await callback.message.answer(f"✅ В очередь добавлено: {count} получателей. "
-            "Статусы доставки доступны в админке. Не создавайте ту же рассылку повторно.")
+        await callback.message.answer(bot_text('✅ В очередь добавлено: {{0}} получателей. Статусы доставки доступны в админке. Не создавайте ту же рассылку повторно.', f'{count}'))
     except Exception:
         logger.exception("Confirmed broadcast interrupted owner=%s successful=%s attempted=%s", draft["owner"], count, attempted)
-        await callback.message.answer(f"Рассылка прервана. Успешно: {count}, попыток: {attempted}. "
-            "Не запускайте заново вслепую — возможны дубликаты.")
+        await callback.message.answer(bot_text('Рассылка прервана. Успешно: {{0}}, попыток: {{1}}. Не запускайте заново вслепую — возможны дубликаты.', f'{count}', f'{attempted}'))
 
 
 @router.message(F.media_group_id)

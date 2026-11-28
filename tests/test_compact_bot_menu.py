@@ -40,7 +40,7 @@ class LocalSession(BaseSession):
 
 
 @pytest.fixture
-def navigation(monkeypatch):
+def navigation(monkeypatch, db_session):
     monkeypatch.setenv("MINI_APP_URL", "https://example.test/?source=telegram")
     monkeypatch.setattr(menu, "get_prediction_context", AsyncMock(return_value={"status": "unavailable"}))
     session = LocalSession()
@@ -239,6 +239,7 @@ async def test_start_is_one_short_message_and_does_not_change_preferences(naviga
     bot, _, state, session = navigation
     create_user = AsyncMock(return_value=1)
     monkeypatch.setattr(start, "get_or_create_user", create_user)
+    monkeypatch.setattr(start, "get_language", AsyncMock(return_value="ru"))
     await state.set_state("OldState:year")
     await start.cmd_start(user_message(bot, "/start"), state)
     create_user.assert_awaited_once_with(ACTOR.id)
@@ -328,3 +329,49 @@ async def test_driver_page_acknowledges_before_loading_and_rejects_invalid_input
     picker.reset_mock()
     await insights.driver_page_callback(clicked(bot, "insights:drivers:page:bad"))
     picker.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_first_start_offers_both_languages_and_remembers_choice(navigation):
+    bot, dispatcher, state, session = navigation
+    await start.cmd_start(user_message(bot, "/start"), state)
+    welcome = session.methods[-1]
+    assert "Добро пожаловать" in welcome.text and "Welcome" in welcome.text
+    buttons = welcome.reply_markup.inline_keyboard[0]
+    assert [button.text for button in buttons] == ["RU", "EN"]
+
+    await dispatcher.feed_update(bot, Update(update_id=1, callback_query=clicked(bot, buttons[1].callback_data)))
+    assert await menu.telegram_language(ACTOR.id) == "en"
+    assert isinstance(session.methods[-1], SendMessage)
+    assert session.methods[-1].reply_markup.keyboard[0][0].text == "🏁 Race weekend"
+    await dispatcher.feed_update(bot, Update(update_id=2, message=user_message(bot, "🏁 Race weekend")))
+    assert "Next race, weekend schedule" in session.methods[-1].text
+
+    await start.cmd_start(user_message(bot, "/start"), state)
+    assert isinstance(session.methods[-1].reply_markup, ReplyKeyboardMarkup)
+    await dispatcher.feed_update(bot, Update(update_id=3, callback_query=clicked(bot, "language:open")))
+    buttons = session.methods[-1].reply_markup.inline_keyboard[0]
+    await dispatcher.feed_update(bot, Update(update_id=4, callback_query=clicked(bot, buttons[0].callback_data)))
+    assert await menu.telegram_language(ACTOR.id) == "ru"
+    assert session.methods[-1].reply_markup.keyboard[0][0].text == "🏁 Уик-энд"
+
+
+@pytest.mark.asyncio
+async def test_english_command_uses_saved_language_without_changing_callback_ids(navigation):
+    from app.handlers import compare, guest
+    from app.middlewares.language import LanguageMiddleware
+    from app.utils.localized_text import BOT_LANGUAGE
+
+    bot, dispatcher, state, session = navigation
+    dispatcher.update.outer_middleware(LanguageMiddleware())
+    dispatcher.include_router(compare.router)
+    account_id = await menu.get_or_create_user(ACTOR.id)
+    await menu.set_language(account_id, "en")
+    command = user_message(bot, "/compare")
+    await dispatcher.feed_update(bot, Update(update_id=42, message=command))
+    result = session.methods[-1]
+    assert "Choose drivers or teams" in result.text
+    buttons = result.reply_markup.inline_keyboard[0]
+    assert [button.callback_data.split(":")[-1] for button in buttons] == ["drivers", "teams"]
+    assert BOT_LANGUAGE.get() == "ru"
+    assert guest.parse_query("@F1HubBot next race", "F1HubBot") == ("next", [])

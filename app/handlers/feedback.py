@@ -1,3 +1,4 @@
+from app.utils.localized_text import bot_text
 import logging
 
 from aiogram import Router, types, F, Bot
@@ -23,13 +24,13 @@ async def cmd_feedback(message: Message, state: FSMContext):
 
     # Кнопка отмены (inline)
     cancel_kb = InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="❌ Отмена", callback_data="cancel_feedback")]
+        [InlineKeyboardButton(text=bot_text("❌ Отмена"), callback_data="cancel_feedback")]
     ])
 
     await message.answer(
-        "✍️ <b>Напишите ваше сообщение, вопрос или предложение.</b>\n\n"
+        bot_text("✍️ <b>Напишите ваше сообщение, вопрос или предложение.</b>\n\n"
         "Вы можете прикрепить <b>фото</b> или <b>видео</b>.\n"
-        "Я перешлю это администратору.",
+        "Я перешлю это администратору."),
         reply_markup=cancel_kb, parse_mode="HTML"
     )
     await state.set_state(FeedbackState.waiting_for_message)
@@ -44,7 +45,7 @@ async def cancel_feedback(callback: types.CallbackQuery, state: FSMContext):
         return
 
     await state.clear()
-    await callback.message.edit_text("🚫 Отправка сообщения отменена.")
+    await callback.message.edit_text(bot_text("🚫 Отправка сообщения отменена."))
     await safe_answer_callback(callback)
 
 
@@ -53,7 +54,7 @@ async def cancel_feedback(callback: types.CallbackQuery, state: FSMContext):
 async def process_feedback_message(message: Message, state: FSMContext, bot: Bot):
     # Проверяем, что это поддерживаемый тип контента
     if not (message.text or message.photo or message.video or message.caption):
-        await message.answer("Пожалуйста, отправьте текст, фото или видео.")
+        await message.answer(bot_text("Пожалуйста, отправьте текст, фото или видео."))
         return
 
     try:
@@ -62,9 +63,7 @@ async def process_feedback_message(message: Message, state: FSMContext, bot: Bot
             raise RuntimeError("ADMIN_TELEGRAM_ID не настроен")
         # Формируем информацию о пользователе
         user_info = (
-            f"📨 <b>Новое сообщение от пользователя!</b>\n"
-            f"👤 Имя: {message.from_user.full_name}\n"
-            f"🔗 Username: @{message.from_user.username if message.from_user.username else 'Нет'}"
+            bot_text('📨 <b>Новое сообщение от пользователя!</b>\n👤 Имя: {{0}}\n🔗 Username: @{{1}}', f'{message.from_user.full_name}', f"{(message.from_user.username if message.from_user.username else 'Нет')}")
         )
 
         # 1. Сначала отправляем админу "карточку" пользователя
@@ -75,11 +74,11 @@ async def process_feedback_message(message: Message, state: FSMContext, bot: Bot
         await message.send_copy(chat_id=admin_id)
 
         # Подтверждение пользователю
-        await message.answer("✅ <b>Ваше сообщение отправлено администратору!</b>\nСпасибо за обратную связь.")
+        await message.answer(bot_text("✅ <b>Ваше сообщение отправлено администратору!</b>\nСпасибо за обратную связь."))
 
     except Exception as e:
         logger.error(f"Failed to send feedback: {e}")
-        await message.answer("❌ Произошла ошибка при отправке. Попробуйте позже.")
+        await message.answer(bot_text("❌ Произошла ошибка при отправке. Попробуйте позже."))
 
     finally:
         # Выходим из состояния ожидания

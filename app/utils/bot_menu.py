@@ -1,12 +1,16 @@
 """Small persistent keyboard; secondary actions live under the bot's messages."""
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, KeyboardButton, ReplyKeyboardMarkup
 
+from app.utils.bot_menu_english import menu_text
+
 MAIN_BUTTONS = {
     "🏁 Уик-энд": "weekend",
     "🔮 Прогнозы": "predictions",
     "📚 Разделы": "sections",
     "👤 Моё": "personal",
 }
+
+ALL_MAIN_BUTTONS = {**MAIN_BUTTONS, **{menu_text(label, "en"): section for label, section in MAIN_BUTTONS.items()}}
 
 # (heading, hint, rows of (label, callback_data)). No personal/admin mutations here.
 SECTIONS = {
@@ -58,19 +62,19 @@ WEB_DESTINATIONS = {
 }
 
 
-def main_keyboard() -> ReplyKeyboardMarkup:
-    labels = list(MAIN_BUTTONS)
+def main_keyboard(language: str = "ru") -> ReplyKeyboardMarkup:
+    labels = [menu_text(label, language) for label in MAIN_BUTTONS]
     return ReplyKeyboardMarkup(
         keyboard=[[KeyboardButton(text=label) for label in labels[i:i + 2]] for i in (0, 2)],
         resize_keyboard=True,
         is_persistent=True,
         one_time_keyboard=False,
-        input_field_placeholder="Выберите раздел",
+        input_field_placeholder=menu_text("Выберите раздел", language),
     )
 
 
-def section_keyboard(section: str, web: InlineKeyboardMarkup | None = None) -> InlineKeyboardMarkup | None:
-    rows = [[InlineKeyboardButton(text=label, callback_data=data) for label, data in row]
+def section_keyboard(section: str, web: InlineKeyboardMarkup | None = None, language: str = "ru") -> InlineKeyboardMarkup | None:
+    rows = [[InlineKeyboardButton(text=menu_text(label, language), callback_data=data) for label, data in row]
             for row in SECTIONS[section][2]]
     for row in rows:
         for button in row:

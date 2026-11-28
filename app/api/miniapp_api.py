@@ -39,6 +39,7 @@ from app.db import (
     ensure_race_game_profile, save_race_game_score, get_race_game_leaderboard,
     save_reflex_grid_score, get_reflex_grid_leaderboard,
 )
+from app.services.language import Language, get_language, set_language
 from app.api.auth_api import (
     get_optional_hybrid_telegram_id as get_optional_user_id,
     require_hybrid_telegram_id as get_current_user_id,
@@ -270,6 +271,22 @@ class AdminFeedbackRequest(BaseModel):
 
 
 # --- ЭНДПОИНТЫ ---
+
+class LanguagePreference(BaseModel):
+    language: Language
+
+
+@web_app.get("/api/account/language")
+async def account_language(response: Response, user_id: int | None = Depends(get_optional_voter_id)):
+    response.headers["Cache-Control"] = "private, no-store"
+    return {"language": await get_language(user_id) if user_id is not None else None}
+
+
+@web_app.post("/api/account/language")
+async def save_account_language(preference: LanguagePreference, user_id: int = Depends(get_prediction_user_id)):
+    await set_language(user_id, preference.language)
+    return preference
+
 
 @web_app.get("/api/settings")
 async def api_get_settings(user_id: Optional[int] = Depends(get_optional_user_id)):

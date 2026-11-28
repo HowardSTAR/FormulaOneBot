@@ -1,4 +1,5 @@
 """Private group views and cancellation. No mutations or public personal fallback."""
+from app.utils.localized_text import bot_text
 import asyncio
 import re
 
@@ -20,7 +21,7 @@ router = Router(name="telegram_features")
 @router.callback_query(F.data.startswith("activity:stop:"))
 async def cancel_activity(callback: CallbackQuery):
     stopped = stop_activity(callback.bot.id, callback)
-    await safe_answer_callback(callback, "Останавливаю загрузку…" if stopped else "Загрузка уже завершена.")
+    await safe_answer_callback(callback, bot_text("Останавливаю загрузку…") if stopped else bot_text("Загрузка уже завершена."))
 
 
 async def linked_user_id(telegram_id):
@@ -36,12 +37,12 @@ async def linked_user_id(telegram_id):
 async def personal_view(callback: CallbackQuery):
     match = re.fullmatch(r"personal:(review|leagues):(\d{4}):(\d{1,2})(?::(\d{1,6}))?", callback.data or "")
     if not match or not isinstance(callback.message, Message) or callback.message.chat.type not in {"private", "group", "supergroup"}:
-        await safe_answer_callback(callback, "Откройте итоги этапа снова.")
+        await safe_answer_callback(callback, bot_text("Откройте итоги этапа снова."))
         return
     kind, season, round_num = match.group(1), int(match.group(2)), int(match.group(3))
     if (not 1950 <= season <= 2100 or not 1 <= round_num <= 30 or callback.from_user.is_bot
             or (kind != 'leagues' and match.group(4) is not None)):
-        await safe_answer_callback(callback, "Некорректный этап.")
+        await safe_answer_callback(callback, bot_text("Некорректный этап."))
         return
     private = callback.message.chat.type == "private"
     if private and callback.message.chat.id != callback.from_user.id:
@@ -67,7 +68,7 @@ async def personal_view(callback: CallbackQuery):
                 if review:
                     card, text = review_card(review)
                 else:
-                    text = "У вас нет сохранённого прогноза на этот этап."
+                    text = bot_text("У вас нет сохранённого прогноза на этот этап.")
             elif uid is not None:
                 view = await personal_league_summaries(uid, season, int(match.group(4) or 0))
                 card, text = leagues_card(view, uid)
@@ -75,7 +76,7 @@ async def personal_view(callback: CallbackQuery):
                 for league in view['leagues']:
                     supporter = league['id'] == 'supporters'
                     keyboard = await mini_app_button(
-                        callback.bot, f"🏆 {league['name'][:70]} · Полная таблица",
+                        callback.bot, bot_text('🏆 {{0}} · Полная таблица', f"{league['name'][:70]}"),
                         '/profile' if supporter else '/predictions',
                         **({'league': 'supporters', 'season': league['season']} if supporter else
                            {'tab': 'leagues', 'league': league['id'], 'season': league['season']}),
@@ -101,4 +102,4 @@ async def personal_view(callback: CallbackQuery):
             else:
                 await callback.bot.send_message(chat_id=callback.message.chat.id, text=text, parse_mode="HTML", **kwargs)
     except (TimeoutError, TelegramAPIError):
-        await safe_answer_callback(callback, "Не удалось открыть личный ответ. Попробуйте в личном чате с ботом.", show_alert=True, request_timeout=2)
+        await safe_answer_callback(callback, bot_text("Не удалось открыть личный ответ. Попробуйте в личном чате с ботом."), show_alert=True, request_timeout=2)

@@ -8,6 +8,7 @@ from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from app.db import get_user_settings, update_user_setting, toggle_notification_interval
 from app.db import db
+from app.utils.bot_language import telegram_language
 from app.session_reminders import SESSION_OPTIONS
 from app.utils.safe_send import safe_answer_callback
 
@@ -133,8 +134,31 @@ async def _show_main_settings(message_or_callback, state: FSMContext, user_id: i
     kb.button(text=f"Результаты: {'спойлер' if results_spoiler else 'видны'}", callback_data="toggle_results_spoiler")
     kb.button(text=f"⏰ Напоминать за ({notify_str})", callback_data="change_notify")
     kb.button(text=f"🌍 Часовой пояс ({tz_label})", callback_data="change_tz")
+    kb.button(text="Язык / Language", callback_data="language:open")
     kb.button(text="❌ Закрыть", callback_data="close_settings")
     kb.button(text="🏁 Выбрать сессии для напоминаний", callback_data="change_sessions")
+    if await telegram_language(user_id) == "en":
+        sound = "🔔 On" if notifications_enabled else "🔕 Silent"
+        results = "photos hidden behind spoilers" if results_spoiler else "shown immediately"
+        reminder_times = ", ".join(f"{minutes} min" for minutes in intervals)
+        reminders = f"⏰ <b>Remind me:</b> {reminder_times} before selected sessions" if intervals else "⏰ <b>Session reminders:</b> off"
+        text = (
+            "⚙️ <b>TurboTears settings</b>\n\n"
+            f"🌍 <b>Time zone:</b> {tz}\n"
+            f"{reminders}\n"
+            f"<b>Telegram message sound:</b> {sound}\n"
+            f"<b>Results:</b> {results}\n\n"
+            "Messages still arrive in silent mode. Notifications are silent from 21:00 to 10:00 in your time zone.\n\n"
+            "<i>Choose a setting to change.</i>"
+        )
+        kb = InlineKeyboardBuilder()
+        kb.button(text=f"Sound: {sound}", callback_data="toggle_notifications")
+        kb.button(text="Results: spoilers on" if results_spoiler else "Results: visible", callback_data="toggle_results_spoiler")
+        kb.button(text="⏰ Reminder intervals", callback_data="change_notify")
+        kb.button(text=f"🌍 Time zone ({tz})", callback_data="change_tz")
+        kb.button(text="Language / Язык", callback_data="language:open")
+        kb.button(text="❌ Close", callback_data="close_settings")
+        kb.button(text="🏁 Select sessions for reminders", callback_data="change_sessions")
     kb.adjust(1)  # Кнопки в один столбец
 
     await state.update_data(settings=user_settings)
@@ -150,23 +174,25 @@ async def _show_main_settings(message_or_callback, state: FSMContext, user_id: i
     await state.set_state(SettingsSG.main_menu)
 
 
-def get_tz_keyboard():
+def get_tz_keyboard(language: str = "ru"):
     kb = InlineKeyboardBuilder()
     for label, tz_key in UTC_ZONES.items():
-        kb.button(text=label, callback_data=f"set_tz:{tz_key}")
-    kb.button(text="Europe/Moscow (Москва, Минск, Стамбул)", callback_data="set_tz:Europe/Moscow")
-    kb.button(text="« Назад", callback_data="back_to_settings")
+        display = label.split(" (", 1)[0] if language == "en" else label
+        kb.button(text=display, callback_data=f"set_tz:{tz_key}")
+    kb.button(text="Europe/Moscow" if language == "en" else "Europe/Moscow (Москва, Минск, Стамбул)", callback_data="set_tz:Europe/Moscow")
+    kb.button(text="« Back" if language == "en" else "« Назад", callback_data="back_to_settings")
     kb.adjust(2)
     return kb.as_markup()
 
 
-def get_notify_keyboard(current_val: int | list[int]):
+def get_notify_keyboard(current_val: int | list[int], language: str = "ru"):
     selected = {current_val} if isinstance(current_val, int) else set(current_val)
     kb = InlineKeyboardBuilder()
     for label, val in NOTIFY_OPTIONS.items():
         mark = "✅ " if val in selected else ""
-        kb.button(text=f"{mark}{label}", callback_data=f"set_not:{val}", style="success" if val in selected else None)
-    kb.button(text="Готово", callback_data="back_to_settings", style="primary")
+        display = f"{val} min" if language == "en" else label
+        kb.button(text=f"{mark}{display}", callback_data=f"set_not:{val}", style="success" if val in selected else None)
+    kb.button(text="Done" if language == "en" else "Готово", callback_data="back_to_settings", style="primary")
     kb.adjust(2)
     return kb.as_markup()
 
@@ -174,25 +200,47 @@ def get_notify_keyboard(current_val: int | list[int]):
 async def show_notify_settings(callback, state):
     settings = await get_user_settings(callback.from_user.id)
     selected = settings["notify_before_minutes"]
+    language = await telegram_language(callback.from_user.id) or "ru"
     summary = ", ".join(format_notify_time(value) for value in selected) if selected else "напоминания о старте выключены"
-    await callback.message.edit_text(
+    text = (
         "⏰ <b>Когда напоминать о выбранных сессиях?</b>\n\n"
         "Можно выбрать несколько интервалов. Нажмите ещё раз, чтобы снять отметку. Изменения сохраняются сразу.\n\n"
-        f"Выбрано: {summary}.", reply_markup=get_notify_keyboard(selected), parse_mode="HTML")
+        f"Выбрано: {summary}."
+    )
+    if language == "en":
+        summary = ", ".join(f"{value} min" for value in selected) if selected else "reminders are off"
+        text = (
+            "⏰ <b>How early should we remind you?</b>\n\n"
+            "Choose one or more intervals. Tap again to deselect. Changes are saved immediately.\n\n"
+            f"Selected: {summary}."
+        )
+    await callback.message.edit_text(text, reply_markup=get_notify_keyboard(selected, language), parse_mode="HTML")
     await state.set_state(SettingsSG.choosing_notify)
 
 
 async def show_session_settings(callback, state):
     settings = await get_user_settings(callback.from_user.id)
     mask = settings["reminder_sessions"]
+    english = await telegram_language(callback.from_user.id) == "en"
+    labels = {1: "Free practice", 2: "Qualifying", 4: "Race", 8: "Sprint Qualifying", 16: "Sprint"}
     kb = InlineKeyboardBuilder()
     for bit, label in SESSION_OPTIONS:
+        if english:
+            label = labels[bit]
         kb.button(text=f"{'✅' if mask & bit else '⬜'} {label}", callback_data=f"session_toggle:{bit}", style="success" if mask & bit else None)
-    kb.button(text="« Назад", callback_data="back_to_settings")
+    kb.button(text="« Back" if english else "« Назад", callback_data="back_to_settings")
     kb.adjust(1)
-    await callback.message.edit_text(
+    text = (
         "🏁 Напоминания о сессиях\n\nВыберите нужные сессии. Изменения сохраняются сразу и действуют в боте и на сайте.\n"
-        "По умолчанию выбраны все. Push включается отдельно на странице уведомлений.", reply_markup=kb.as_markup())
+        "По умолчанию выбраны все. Push включается отдельно на странице уведомлений."
+    )
+    if english:
+        text = (
+            "🏁 Session reminders\n\n"
+            "Choose the sessions you want reminders for. Changes are saved immediately and apply to the bot and the website.\n"
+            "All sessions are selected by default. You can enable push separately on the Notifications page."
+        )
+    await callback.message.edit_text(text, reply_markup=kb.as_markup())
     await state.set_state(SettingsSG.choosing_sessions)
 
 
@@ -216,7 +264,7 @@ async def cb_toggle_session(callback: types.CallbackQuery, state: FSMContext):
     await show_session_settings(callback, state)
 
 
-@settings_router.message(F.text == "⚙️ Настройки")
+@settings_router.message(F.text.in_({"⚙️ Настройки", "⚙️ Settings"}))
 @settings_router.message(Command("settings"))
 async def cmd_settings(message: Message, state: FSMContext):
     await _show_main_settings(message, state, message.from_user.id, is_edit=False)
@@ -259,7 +307,10 @@ async def cb_toggle_results_spoiler(callback: types.CallbackQuery, state: FSMCon
 @settings_router.callback_query(F.data == "change_tz", SettingsSG.main_menu)
 async def cb_change_tz(callback: types.CallbackQuery, state: FSMContext):
     text = "🌍 <b>Выбери свой часовой пояс:</b>\n<i>Это нужно, чтобы расписание гонок отображалось корректно.</i>"
-    await callback.message.edit_text(text, reply_markup=get_tz_keyboard(), parse_mode="HTML")
+    language = await telegram_language(callback.from_user.id) or "ru"
+    if language == "en":
+        text = "🌍 <b>Choose your time zone</b>\n<i>This keeps race schedule times accurate.</i>"
+    await callback.message.edit_text(text, reply_markup=get_tz_keyboard(language), parse_mode="HTML")
     await state.set_state(SettingsSG.choosing_timezone)
 
 
