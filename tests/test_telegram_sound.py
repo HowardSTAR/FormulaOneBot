@@ -1,37 +1,28 @@
 from unittest.mock import AsyncMock
 
-import aiosqlite
 import pytest
 from aiogram.types import InputMediaPhoto
 
 
 @pytest.fixture
-async def sound_db(monkeypatch):
-    from app.db import db
-    async with aiosqlite.connect(':memory:') as conn:
-        conn.row_factory = aiosqlite.Row
-        await conn.executescript('''
-            CREATE TABLE users(id INTEGER, telegram_id INTEGER, timezone TEXT,
-                notify_before INTEGER, notifications_enabled INTEGER,
-                reminder_sessions INTEGER, results_spoiler INTEGER, archived_at TEXT, notify_before_mask INTEGER);
-            INSERT INTO users VALUES(1,101,'UTC',60,0,31,0,NULL,NULL);
-            INSERT INTO users VALUES(2,102,'UTC',60,1,31,1,NULL,NULL);
-            INSERT INTO users VALUES(3,103,'UTC',60,0,31,0,'archived',NULL);
-            CREATE TABLE favorite_drivers(user_id INTEGER, driver_code TEXT);
-            CREATE TABLE favorite_teams(user_id INTEGER, constructor_name TEXT);
-            INSERT INTO favorite_drivers VALUES(1,'STR');
-            INSERT INTO favorite_drivers VALUES(3,'VER');
-        ''')
-        monkeypatch.setattr(db, 'conn', conn)
-        yield conn
+async def sound_db(db_session):
+    conn = db_session.conn
+    await conn.executemany(
+        "INSERT INTO users(id, telegram_id, timezone, notifications_enabled, results_spoiler, archived_at, language) "
+        "VALUES(?, ?, 'UTC', ?, ?, ?, ?)",
+        [(1, 101, 0, 0, None, 'en'), (2, 102, 1, 1, None, None), (3, 103, 0, 0, 'archived', 'ru')],
+    )
+    await conn.executemany("INSERT INTO favorite_drivers(user_id, driver_code) VALUES(?, ?)", [(1, 'STR'), (3, 'VER')])
+    await conn.commit()
+    return conn
 
 
 @pytest.mark.asyncio
 async def test_silent_users_remain_recipients(sound_db):
     from app.utils.notifications import get_users_with_settings
     from app.db import get_users_favorites_for_notifications
-    assert {u[0] for u in await get_users_with_settings(True)} == {101, 102}
-    assert {u[0]: u[5] for u in await get_users_with_settings(True)} == {101: 0, 102: 1}
+    recipients = await get_users_with_settings(True)
+    assert {u[0]: (u[5], u[7]) for u in recipients} == {101: (0, 'en'), 102: (1, None)}
     assert set(await get_users_favorites_for_notifications(True)) == {101}
 
 
