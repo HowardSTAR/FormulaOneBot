@@ -4,6 +4,7 @@ This renderer does not fetch standings or send notifications. It consumes the
 same verified title scenarios as the forecast form, so scores and opponents
 can be replaced without regenerating or retouching any design asset.
 """
+from app.utils.localized_text import bot_text
 from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
@@ -219,7 +220,7 @@ def _header(image, model, *, compact=False):
 
 
 def _footer(image, y):
-    _text(image, (540, y), 'ВСЕ ЗЕЛЁНЫЕ УСЛОВИЯ ВМЕСТЕ · КРАСНОГО ДОСТАТОЧНО ОДНОГО',
+    _text(image, (540, y), bot_text('ВСЕ ЗЕЛЁНЫЕ УСЛОВИЯ ВМЕСТЕ · КРАСНОГО ДОСТАТОЧНО ОДНОГО'),
           16, MUTED, width=980)
 
 
@@ -235,20 +236,20 @@ def _name(image, entrant, center, y, width, *, leader=False):
 
 def rival_labels(model, rival):
     """Plain-language bounds; weekend totals must never become race places."""
-    green = ('ЛЮБОЙ РЕЗУЛЬТАТ', '')
+    green = (bot_text('ЛЮБОЙ РЕЗУЛЬТАТ'), '')
     if rival.maximum is not None:
-        green = ('НЕТ ВАРИАНТА', '') if rival.maximum < 0 else (
-            'НЕ БОЛЬШЕ', number(rival.maximum) + ' очков')
-    red = ('НЕ ПОМЕШАЕТ', '') if rival.blocks_from is None else (
-        'ОТ ' + number(rival.blocks_from) + ' ОЧКОВ', '')
+        green = (bot_text('НЕТ ВАРИАНТА'), '') if rival.maximum < 0 else (
+            bot_text('НЕ БОЛЬШЕ'), number(rival.maximum) + bot_text(' очков'))
+    red = (bot_text('НЕ ПОМЕШАЕТ'), '') if rival.blocks_from is None else (
+        bot_text('ОТ ') + number(rival.blocks_from) + bot_text(' ОЧКОВ'), '')
     if model.kind == 'drivers' and not model.sprint:
         from app.services.championship import RACE
         if rival.maximum is not None and 0 <= rival.maximum < RACE[0]:
             place = next((p for p, score in enumerate(RACE, 1) if score <= rival.maximum), len(RACE) + 1)
-            green = (f'{place}-е ИЛИ НИЖЕ', 'не больше ' + number(rival.maximum) + ' очков')
+            green = (bot_text('{{0}}-е ИЛИ НИЖЕ', str(place)), bot_text('не больше ') + number(rival.maximum) + bot_text(' очков'))
         if rival.blocks_from is not None and 0 < rival.blocks_from <= RACE[0]:
             place = max(p for p, score in enumerate(RACE, 1) if score >= rival.blocks_from)
-            red = (f'{place}-е ИЛИ ВЫШЕ', 'от ' + number(rival.blocks_from) + ' очков')
+            red = (bot_text('{{0}}-е ИЛИ ВЫШЕ', str(place)), bot_text('от ') + number(rival.blocks_from) + bot_text(' очков'))
     return green, red
 
 
@@ -262,14 +263,14 @@ def _condition(image, center, y, heading, lines, color, width, compact):
 
 def _rival_metrics(image, model, rival, center, y, width=290, *, compact=False):
     green, red = rival_labels(model, rival)
-    _condition(image, center, y, 'ДЛЯ ТИТУЛА', green, GREEN, width, compact)
+    _condition(image, center, y, bot_text('ДЛЯ ТИТУЛА'), green, GREEN, width, compact)
     if rival.blocks_from is not None:
-        _condition(image, center, y+(117 if compact else 150), 'ОТЛОЖИТ ТИТУЛ', red, RED, width, compact)
+        _condition(image, center, y+(117 if compact else 150), bot_text('ОТЛОЖИТ ТИТУЛ'), red, RED, width, compact)
     else:
         _text(image, (center, y+(144 if compact else 181)), red[0],
               24 if compact else 27, MUTED, width=width)
     if rival.tie_points is not None:
-        _text(image, (center, y+(217 if compact else 277)), number(rival.tie_points) + ' очков: доп. условия',
+        _text(image, (center, y+(217 if compact else 277)), number(rival.tie_points) + bot_text(' очков: доп. условия'),
               17 if compact else 20, GOLD, width=width)
 
 
@@ -292,7 +293,7 @@ def _rival_tile(image, model, rival, x, y, loader):
         _contain(image, loader(model, rival.entrant, 'cars'), (x+7, y+235, 142, 60))
     _text(image, (x+22, y+18), rival.entrant.name.upper(), 26, width=width-44, anchor='lt')
     _text(image, (x+75, y+52), number(rival.entrant.points), 39, GOLD, width=125)
-    _text(image, (x+75, y+99), 'ОЧКОВ', 13, MUTED, width=125)
+    _text(image, (x+75, y+99), bot_text('ОЧКОВ'), 13, MUTED, width=125)
     _rival_metrics(image, model, rival, x+315, y+65, width=300, compact=True)
 
 
@@ -312,12 +313,12 @@ def _render_crowded(model, style, loader):
     draw.line((54, 916, 1026, 916), fill='#64502c', width=1)
     places = _places(model.race)
     if model.sprint:
-        places += ' / СПРИНТ ' + _places(model.sprint)
-    _text(image, (225, 830), 'РЕЗУЛЬТАТ ЛИДЕРА', 16, MUTED, width=300)
+        places += bot_text(' / СПРИНТ ') + _places(model.sprint)
+    _text(image, (225, 830), bot_text('РЕЗУЛЬТАТ ЛИДЕРА'), 16, MUTED, width=300)
     _text(image, (225, 858), places, 36, width=300)
     _arrow(draw, 455, 867, GREEN, size=15)
     _text(image, (555, 839), '+'+number(model.gain), 57, GREEN, width=200)
-    _text(image, (855, 830), 'СТАНЕТ ОЧКОВ', 16, MUTED, width=260)
+    _text(image, (855, 830), bot_text('СТАНЕТ ОЧКОВ'), 16, MUTED, width=260)
     _text(image, (855, 858), number(model.leader.points+model.gain), 36, GOLD, width=260)
     for index, rival in enumerate(model.rivals):
         row, column = divmod(index, 2)
@@ -374,14 +375,14 @@ def render_championship_card(model, *, style='aura', artwork_loader=None):
     for rival, center in zip(main_rivals, centers):
         _name(image, rival.entrant, center, 943, 300)
         _rival_metrics(image, model, rival, center, 1065)
-    _text(image, (540, 1065), 'РЕЗУЛЬТАТ ЛИДЕРА', 18, MUTED, width=310)
+    _text(image, (540, 1065), bot_text('РЕЗУЛЬТАТ ЛИДЕРА'), 18, MUTED, width=310)
     _text(image, (540, 1096), _places(model.race), 48, WHITE, width=310)
     draw = ImageDraw.Draw(image)
     _arrow(draw, 435, 1197, GREEN, size=20)
     _text(image, (560, 1157), '+'+number(model.gain), 80, GREEN, width=225)
-    _text(image, (540, 1260), 'СТАНЕТ ОЧКОВ', 18, MUTED, width=310)
+    _text(image, (540, 1260), bot_text('СТАНЕТ ОЧКОВ'), 18, MUTED, width=310)
     _text(image, (540, 1290), number(model.leader.points+model.gain), 43, GOLD, width=310)
     if model.sprint:
-        _text(image, (540, 1348), 'СПРИНТ: ' + _places(model.sprint), 21, GOLD, width=300)
+        _text(image, (540, 1348), bot_text('СПРИНТ: ') + _places(model.sprint), 21, GOLD, width=300)
     _footer(image, 1386)
     return _png(image)

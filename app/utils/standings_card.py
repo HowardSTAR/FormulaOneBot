@@ -1,4 +1,5 @@
 """Season standings in the same visual system as the race classification."""
+from app.utils.localized_text import bot_text
 from io import BytesIO
 
 from PIL import Image, ImageDraw, ImageOps
@@ -32,7 +33,7 @@ def _paste_art(image, source, box, *, portrait=False):
 
 def render_standings(title, subtitle, rows, season, category, artwork_loader):
     drivers = category == "drivers"
-    rows = list(rows) or [{"pos": "—", "code": "", "name": "Нет данных", "points": "—", "team": ""}]
+    rows = list(rows) or [{"pos": "—", "code": "", "name": bot_text('Нет данных'), "points": "—", "team": ""}]
     height = max(1080, 368 + len(rows) * 68)
     image = Image.new("RGB", (1080, height), BACKGROUND)
     draw = ImageDraw.Draw(image)
@@ -40,14 +41,14 @@ def render_standings(title, subtitle, rows, season, category, artwork_loader):
     draw.rectangle((48, 43, 92, 49), fill=RED)
     _text(draw, (108, 35), "TURBOTEARS  /  RACE INTELLIGENCE", 22, 720, MUTED, True)
     _text(draw, (1032, 35), season, 22, 120, MUTED, True, "rt")
-    _text(draw, (48, 90), "ЛИЧНЫЙ ЗАЧЁТ" if drivers else "КУБОК КОНСТРУКТОРОВ", 58, 984, bold=True)
-    scope = "ВКЛЮЧАЯ СПРИНТЫ" if season >= 2021 else "ОФИЦИАЛЬНЫЙ ЗАЧЁТ"
-    _text(draw, (48, 172), f"СЕЗОН {season}  /  {scope}", 29, 984)
+    _text(draw, (48, 90), bot_text('ЛИЧНЫЙ ЗАЧЁТ') if drivers else bot_text('КУБОК КОНСТРУКТОРОВ'), 58, 984, bold=True)
+    scope = bot_text('ВКЛЮЧАЯ СПРИНТЫ') if season >= 2021 else bot_text('ОФИЦИАЛЬНЫЙ ЗАЧЁТ')
+    _text(draw, (48, 172), bot_text('СЕЗОН {{0}}  /  {{1}}', str(season), str(scope)), 29, 984)
     draw.line((48, 232, 1032, 232), fill="#34343d", width=2)
-    _text(draw, (48, 258), "ПОЗ.", 19, 65, MUTED)
-    _text(draw, (128, 258), "ПИЛОТ / КОМАНДА" if drivers else "КОМАНДА", 19, 390, MUTED)
-    _text(draw, (720, 258), "ОЧКИ", 19, 140, MUTED, anchor="rt")
-    _text(draw, (786, 258), "ЛИДЕРЫ ЧЕМПИОНАТА", 18, 246, MUTED)
+    _text(draw, (48, 258), bot_text('ПОЗ.'), 19, 65, MUTED)
+    _text(draw, (128, 258), bot_text('ПИЛОТ / КОМАНДА') if drivers else bot_text('КОМАНДА'), 19, 390, MUTED)
+    _text(draw, (720, 258), bot_text('ОЧКИ'), 19, 140, MUTED, anchor="rt")
+    _text(draw, (786, 258), bot_text('ЛИДЕРЫ ЧЕМПИОНАТА'), 18, 246, MUTED)
     art = [_artwork(artwork_loader, row, season) for row in rows]
     for index, row in enumerate(rows):
         y = 296 + index * 68
@@ -66,7 +67,7 @@ def render_standings(title, subtitle, rows, season, category, artwork_loader):
             given, family = name.rsplit(" ", 1)
             name = f"{given} {family.upper()}"
         _text(draw, (202, y + 5), name, 27, 332, bold=True)
-        _text(draw, (202, y + 37), row.get("team") or (row["code"] if drivers else "КУБОК КОМАНД"), 16, 332, MUTED)
+        _text(draw, (202, y + 37), row.get("team") or (row["code"] if drivers else bot_text('КУБОК КОМАНД')), 16, 332, MUTED)
         _text(draw, (720, y + 15), row["points"], 29, 165, "#ff625d" if index == 0 else WHITE, True, "rt")
     tile_height = (height - 390) // 3
     for index, row in enumerate(rows[:3]):
@@ -80,15 +81,15 @@ def render_standings(title, subtitle, rows, season, category, artwork_loader):
                 source = source.crop((0, 0, source.width, min(source.height, int(source.width * 1.6))))
             _paste_art(tile, source, (14, 48, 238, tile_height - 116))
         else:
-            _text(td, (133, tile_height // 2), "НЕТ ФОТО" if drivers else "НЕТ ЛОГО", 24, 228, MUTED, True, "mt")
+            _text(td, (133, tile_height // 2), bot_text('НЕТ ФОТО') if drivers else bot_text('НЕТ ЛОГО'), 24, 228, MUTED, True, "mt")
         _text(td, (12, 8), row["pos"], 84, 94, "#ff625d", True)
         td.rectangle((0, tile_height - 66, 266, tile_height), fill="#202129")
         _text(td, (16, tile_height - 57), row["name"], 25, 234, bold=True)
-        _text(td, (16, tile_height - 25), f"{row['points']} очк.", 18, 234, MUTED)
+        _text(td, (16, tile_height - 25), bot_text('{{0}} очк.', str(row['points'])), 18, 234, MUTED)
         image.paste(tile, (x, y))
     draw.line((48, height - 52, 1032, height - 52), fill="#34343d", width=1)
     _text(draw, (48, height - 35), "F1HUB.RU", 18, 250, "#ff625d", True)
-    _text(draw, (1032, height - 35), f"ЗАЧЁТ ЧЕМПИОНАТА  /  {season}", 17, 650, MUTED, anchor="rt")
+    _text(draw, (1032, height - 35), bot_text('ЗАЧЁТ ЧЕМПИОНАТА  /  {{0}}', str(season)), 17, 650, MUTED, anchor="rt")
     output = BytesIO()
     image.save(output, format="PNG", optimize=True)
     output.seek(0)

@@ -169,7 +169,7 @@ async def quali_callback(callback: CallbackQuery) -> None:
         season = datetime.now().year
         round_from_btn = None
 
-    async with Loader(callback.message, "⏳ Загружаю результаты квалификации..."):
+    async with Loader(callback.message, bot_text('⏳ Загружаю результаты квалификации...')):
         # Сначала пробуем квалификацию именно этого этапа (по кнопке), затем «последнюю»
         if round_from_btn is not None:
             latest_round, results = await get_quali_for_round_async(season, round_from_btn, limit=100)
@@ -188,7 +188,7 @@ async def quali_callback(callback: CallbackQuery) -> None:
                     if qdt.tzinfo is None:
                         qdt = qdt.replace(tzinfo=timezone.utc)
                     if now < qdt:
-                        await _notify_callback_user(callback, "Квалификация еще не прошла", show_alert=True)
+                        await _notify_callback_user(callback, bot_text('Квалификация еще не прошла'), show_alert=True)
                         return
                 except Exception:
                     pass
@@ -197,15 +197,15 @@ async def quali_callback(callback: CallbackQuery) -> None:
             latest_round, results = await _get_latest_quali_async(season, limit=100)
 
         if not latest_round or not results:
-            await _notify_callback_user(callback, "Квалификация еще не прошла", show_alert=True)
+            await _notify_callback_user(callback, bot_text('Квалификация еще не прошла'), show_alert=True)
             return
 
         if should_reset_previous_results(schedule or [], now, latest_round):
-            await _notify_callback_user(callback, "Данных по квалификации еще нет", show_alert=True)
+            await _notify_callback_user(callback, bot_text('Данных по квалификации еще нет'), show_alert=True)
             return
 
         race_info = next((r for r in (schedule or []) if r.get("round") == latest_round), None)
-        event_name = (race_info or {}).get("event_name", "") or f"Этап {latest_round:02d}"
+        event_name = (race_info or {}).get("event_name", "") or bot_text('Этап {{0}}', f'{latest_round:02d}')
 
         driver_standings = await get_driver_standings_async(season, latest_round)
         code_to_team: dict[str, str] = {}
@@ -267,26 +267,26 @@ async def race_callback(callback: CallbackQuery) -> None:
     except Exception:
         season = datetime.now().year
 
-    async with Loader(callback.message, "⏳ Загружаю результаты гонки..."):
+    async with Loader(callback.message, bot_text('⏳ Загружаю результаты гонки...')):
         schedule = await get_season_schedule_short_async(season)
         if not schedule:
-            await _notify_callback_user(callback, "Нет расписания", show_alert=True)
+            await _notify_callback_user(callback, bot_text('Нет расписания'), show_alert=True)
             return
 
         now = datetime.now(timezone.utc)
         race_info = last_completed_race(schedule, now)
         if race_info is None:
-            await _notify_callback_user(callback, "Гонка еще не прошла", show_alert=True)
+            await _notify_callback_user(callback, bot_text('Гонка еще не прошла'), show_alert=True)
             return
 
         last_round = race_info["round"]
         if should_reset_previous_results(schedule, now, last_round):
-            await _notify_callback_user(callback, "Данных по гонке еще нет", show_alert=True)
+            await _notify_callback_user(callback, bot_text('Данных по гонке еще нет'), show_alert=True)
             return
 
         race_results = await get_race_results_async(season, last_round)
         if race_results is None or race_results.empty:
-            await _notify_callback_user(callback, "Этап еще не прошел", show_alert=True)
+            await _notify_callback_user(callback, bot_text('Этап еще не прошел'), show_alert=True)
             return
 
         constructor_standings = await get_constructor_standings_async(season, round_number=last_round)
@@ -315,7 +315,7 @@ async def race_callback(callback: CallbackQuery) -> None:
                 data_incomplete = True
                 break
         if data_incomplete:
-            await _notify_callback_user(callback, "Результаты обрабатываются. Данные скоро появятся ⏳", show_alert=True)
+            await _notify_callback_user(callback, bot_text('Результаты обрабатываются. Данные скоро появятся ⏳'), show_alert=True)
             return
 
         driver_standings = await get_driver_standings_async(season, last_round)
@@ -400,7 +400,7 @@ async def race_callback(callback: CallbackQuery) -> None:
 
         await safe_answer_callback(callback)
 
-        event_name = (race_info or {}).get("event_name", "") or f"Этап {last_round:02d}"
+        event_name = (race_info or {}).get("event_name", "") or bot_text('Этап {{0}}', f'{last_round:02d}')
 
         img_buf = await asyncio.to_thread(
             create_f1_style_classification_image,
@@ -423,9 +423,9 @@ async def race_callback(callback: CallbackQuery) -> None:
         if code and code in fav_driver_codes:
             pos = r.get("pos", "?")
             pts = r.get("points", 0)
-            fav_driver_lines.append(f"• {code}: P{pos} (+{pts} очк.)")
+            fav_driver_lines.append(bot_text('• {{0}}: P{{1}} (+{{2}} очк.)', str(code), str(pos), str(pts)))
     if fav_driver_lines:
-        fav_block = "⭐️ Твои избранные пилоты:\n<tg-spoiler>" + "\n".join(fav_driver_lines) + "</tg-spoiler>"
+        fav_block = bot_text('⭐️ Твои избранные пилоты:\n<tg-spoiler>') + "\n".join(fav_driver_lines) + "</tg-spoiler>"
 
     if fav_teams:
         constructor_results_by_name: dict[str, list] = defaultdict(list)
@@ -443,7 +443,7 @@ async def race_callback(callback: CallbackQuery) -> None:
 
         fav_lines: list[str] = []
 
-        fav_lines.append("🏎 Твои избранные команды:\n")
+        fav_lines.append(bot_text('🏎 Твои избранные команды:\n'))
         for team_name in fav_teams:
             team_rows = constructor_results_by_name.get(team_name)
 
@@ -524,15 +524,15 @@ async def race_callback(callback: CallbackQuery) -> None:
 
             if info1:
                 pos1, code1, full1 = info1
-                detail_lines.append(f"<i>Лучшая машина:</i> P{pos1} — {code1} ({full1})")
+                detail_lines.append(bot_text('<i>Лучшая машина:</i> P{{0}} — {{1}} ({{2}})', str(pos1), str(code1), str(full1)))
             if info2:
                 pos2, code2, full2 = info2
-                detail_lines.append(f"<i>Вторая машина:</i> P{pos2} — {code2} ({full2})")
+                detail_lines.append(bot_text('<i>Вторая машина:</i> P{{0}} — {{1}} ({{2}})', str(pos2), str(code2), str(full2)))
 
             if team_race_pts is not None:
-                detail_lines.append(f"<i>Команда набрала</i> {team_race_pts} очк.")
+                detail_lines.append(bot_text('<i>Команда набрала</i> {{0}} очк.', str(team_race_pts)))
             if total_pts is not None:
-                detail_lines.append(f"<i>Всего в чемпионате:</i> {total_pts}")
+                detail_lines.append(bot_text('<i>Всего в чемпионате:</i> {{0}}', str(total_pts)))
 
             if detail_lines:
                 details_text = ";\n".join(detail_lines)
@@ -568,7 +568,7 @@ async def race_callback(callback: CallbackQuery) -> None:
 
 # --- Календарь ---
 async def _send_races_for_year(message: Message, season: int) -> None:
-    async with Loader(message, f"📅 Загружаю календарь гонок за {season} год..."):
+    async with Loader(message, bot_text('📅 Загружаю календарь гонок за {{0}} год...', str(season))):
         races = await get_season_schedule_short_async(season)
 
         if not races:

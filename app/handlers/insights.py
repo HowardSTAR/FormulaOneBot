@@ -14,7 +14,7 @@ from app.db import get_users_favorites_for_notifications
 from app.services.race_report import image_rows, favorites_text
 from app.utils.image_render import create_f1_style_classification_image
 from app.services.driver_guides import get_driver_guide
-from app.services.race_recap import get_race_recap_with_news as get_race_recap, format_recap_telegram
+from app.services.race_recap import get_race_recap_with_news as get_race_recap
 from app.services.race_highlights import personalize_recap
 from app.utils.mini_app_links import mini_app_button
 from app.utils.activity_status import ActivityStatus
@@ -43,7 +43,7 @@ async def _web_button(message: Message, label: str, path: str, **params):
     if message.chat.type != "private":
         return None
     try:
-        return await asyncio.wait_for(mini_app_button(message.bot, label, path, **params), timeout=5)
+        return await asyncio.wait_for(mini_app_button(message.bot, bot_text(label), path, **params), timeout=5)
     except asyncio.TimeoutError:
         return None
 
@@ -223,12 +223,7 @@ async def _show_recap(message: Message, command: CommandObject | None = None):
     except Exception:
         await message.answer(bot_text("Источники временно недоступны. Рекап можно запросить позже — результаты не меняются."))
         return
-    body = format_recap_telegram(result) or escape(result["note"])
-    title = escape(event.get("event_name", f"Этап {round_num}"))
-    text = f"📰 <b>{title} · {season}, этап {round_num}</b>\n\n{body}"
-    text += "\n\nИзменения чемпионата — за весь уик-энд."
-    if result["status"] == "partial":
-        text += " Часть данных чемпионата ещё не подтверждена."
+    event_name = event.get("event_name") or bot_text("Этап {{0}}", str(round_num))
     keyboard = await _web_button(message, "Рекап и результаты", "/race-results", season=season, round=round_num, mode="archive")
     keyboard = personal_buttons(season, round_num, keyboard)
     photo, favorites = None, ''
@@ -237,7 +232,7 @@ async def _show_recap(message: Message, command: CommandObject | None = None):
     if rows:
         rows = image_rows(frame)
         output = await asyncio.to_thread(create_f1_style_classification_image,
-            event_name=event.get('event_name') or f'Этап {round_num}', session_type='RACE CLASSIFICATION', rows=rows, season=season)
+            event_name=event_name, session_type='RACE CLASSIFICATION', rows=rows, season=season)
         photo = BufferedInputFile(output.getvalue(), filename=f'race-{season}-{round_num}.png')
         # Personal favorites belong only to the caller's private chat.
         if message.chat.type == 'private':
@@ -249,6 +244,6 @@ async def _show_recap(message: Message, command: CommandObject | None = None):
                         return []
                 drivers, teams = await asyncio.gather(standing(get_driver_standings_async), standing(get_constructor_standings_async))
                 favorites = favorites_text(rows, selected, drivers, teams, round_num=round_num)
-    text = race_fallback(event.get('event_name') or f'Этап {round_num}', season, round_num, [], result, favorites=favorites)
-    card = race_card(event.get("event_name") or f"Этап {round_num}", season, round_num, rows, result, photo=photo, favorites=favorites)
+    text = race_fallback(event_name, season, round_num, [], result, favorites=favorites)
+    card = race_card(event_name, season, round_num, rows, result, photo=photo, favorites=favorites)
     await send_card(message.bot, message.chat.id, card, text, reply_markup=keyboard, message_thread_id=message.message_thread_id)

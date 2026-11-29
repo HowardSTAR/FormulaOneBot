@@ -47,6 +47,26 @@ def test_portraits_missing_or_broken_do_not_block_results():
     assert Image.open(render_classification("", "", [], 1900, set(), unavailable)).height == 1350
 
 
+@pytest.mark.parametrize('language, title, stat', [('ru', 'ИТОГИ ГОНКИ', 'ОЧКИ'), ('en', 'RACE RESULTS', 'POINTS')])
+def test_classification_draws_localized_title_and_columns(language, title, stat):
+    from app.utils import classification_card as card
+    from app.utils.localized_text import bot_locale
+
+    drawn = []
+    original = card._text
+
+    def observe(draw, point, text, *args, **kwargs):
+        drawn.append(str(text))
+        return original(draw, point, text, *args, **kwargs)
+
+    with patch.object(card, '_text', observe), bot_locale(language):
+        image = render_classification('Italian Grand Prix', 'RACE CLASSIFICATION', sample_rows(), 2026, set(), lambda *_: None)
+        assert Image.open(image).width == 1080
+    assert title in drawn
+    assert stat in drawn
+    assert 'Kimi Antonelli' in drawn
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("payload", [(8, []), (8, [{"position": 1, "driver": "?"}]), RuntimeError("offline")])
 async def test_qualifying_fallback_on_partial_or_failed_primary(payload):

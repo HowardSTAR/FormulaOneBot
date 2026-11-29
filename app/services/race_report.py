@@ -1,4 +1,5 @@
 """Shared classification and private favorites for race messages."""
+from app.utils.localized_text import bot_text
 import math
 
 import pandas as pd
@@ -37,10 +38,10 @@ def favorites_text(rows, favorites, drivers=None, teams=None, *, round_num=None)
         row = next((row for row in rows if str(row.get('driver_code', '')).upper() == code), None)
         if row:
             total = totals.get(code)
-            lines.append(f"• {code}: P{row['pos']}, +{_points(row.get('points')) or '0'} очк. за гонку; "
-                         + (f'всего {total} очк.' if total is not None else 'сумма в чемпионате уточняется.'))
+            lines.append(bot_text('• {{0}}: P{{1}}, +{{2}} очк. за гонку; ', str(code), str(row['pos']), str(_points(row.get('points')) or '0'))
+                         + (bot_text('всего {{0}} очк.', str(total)) if total is not None else bot_text('сумма в чемпионате уточняется.')))
     if lines:
-        sections.append('🏎 Пилоты\n' + '\n'.join(lines))
+        sections.append(bot_text('🏎 Пилоты\n') + '\n'.join(lines))
     lines = []
     def matches(a, b):
         a, b = str(a or '').strip().casefold(), str(b or '').strip().casefold()
@@ -52,8 +53,8 @@ def favorites_text(rows, favorites, drivers=None, teams=None, *, round_num=None)
         standing = next((row for row in teams if matches(team, row.get('constructorName'))), {})
         total = _points(standing.get('points'))
         points = sum(float(row.get('points') or 0) for row in team_rows)
-        lines.append(f'• {team}: +{points:g} очк. за гонку; '
-                     + (f'всего {total} очк.' if total is not None else 'сумма в чемпионате уточняется.'))
+        lines.append(bot_text('• {{0}}: +{{1}} очк. за гонку; ', str(team), f'{points:g}')
+                     + (bot_text('всего {{0}} очк.', str(total)) if total is not None else bot_text('сумма в чемпионате уточняется.')))
     if lines:
-        sections.append('🏁 Команды\n' + '\n'.join(lines))
+        sections.append(bot_text('🏁 Команды\n') + '\n'.join(lines))
     return '\n\n'.join(sections)

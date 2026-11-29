@@ -1,4 +1,5 @@
 """Deterministic TurboTears result cards; artwork is optional, never a data source."""
+from app.utils.localized_text import bot_text
 from io import BytesIO
 from pathlib import Path
 from functools import lru_cache
@@ -59,11 +60,11 @@ def _text(draw, xy, text, size, width, fill=WHITE, bold=False, anchor="lt"):
 
 def render_classification(event_name, session_type, rows, season, favorites, portrait_loader):
     """All finishers in one full-width PNG, with a separate top-three portrait rail."""
-    rows = list(rows) or [{"pos": "—", "driver": "Нет данных", "team": ""}]
+    rows = list(rows) or [{"pos": "—", "driver": bot_text('Нет данных'), "team": ""}]
     qualifying = "QUALIFYING" in session_type.upper()
     sprint = "SPRINT" in session_type.upper()
-    title = ("СПРИНТ-КВАЛИФИКАЦИЯ" if sprint else "КВАЛИФИКАЦИЯ") if qualifying else (
-        "ИТОГИ СПРИНТА" if sprint else "ИТОГИ ГОНКИ"
+    title = (bot_text('СПРИНТ-КВАЛИФИКАЦИЯ') if sprint else bot_text('КВАЛИФИКАЦИЯ')) if qualifying else (
+        bot_text('ИТОГИ СПРИНТА') if sprint else bot_text('ИТОГИ ГОНКИ')
     )
     width, height = 1080, max(1350, 362 + len(rows) * 56)
     image = Image.new("RGB", (width, height), BACKGROUND)
@@ -75,10 +76,10 @@ def render_classification(event_name, session_type, rows, season, favorites, por
     _text(draw, (48, 90), title, 64, 984, bold=True)
     _text(draw, (48, 174), str(event_name or "GRAND PRIX").upper(), 32, 984)
     draw.line((48, 232, 1032, 232), fill="#34343d", width=2)
-    _text(draw, (48, 258), "ПОЗ.", 19, 65, MUTED)
-    _text(draw, (128, 258), "ПИЛОТ / КОМАНДА", 19, 380, MUTED)
-    _text(draw, (720, 258), "ВРЕМЯ / ОТРЫВ" if qualifying else "ОЧКИ", 19, 175, MUTED, anchor="rt")
-    _text(draw, (786, 258), "ЛИДЕРЫ СЕССИИ", 18, 246, MUTED)
+    _text(draw, (48, 258), bot_text('ПОЗ.'), 19, 65, MUTED)
+    _text(draw, (128, 258), bot_text('ПИЛОТ / КОМАНДА'), 19, 380, MUTED)
+    _text(draw, (720, 258), bot_text('ВРЕМЯ / ОТРЫВ') if qualifying else bot_text('ОЧКИ'), 19, 175, MUTED, anchor="rt")
+    _text(draw, (786, 258), bot_text('ЛИДЕРЫ СЕССИИ'), 18, 246, MUTED)
     favorites = {str(code).upper() for code in favorites or []}
     for index, row in enumerate(rows):
         y = 296 + index * 56
@@ -132,7 +133,7 @@ def render_classification(event_name, session_type, rows, season, favorites, por
         image.paste(tile, (x, y))
     draw.line((48, height - 52, 1032, height - 52), fill="#34343d", width=1)
     _text(draw, (48, height - 35), "F1HUB.RU", 18, 250, "#ff625d", True)
-    _text(draw, (1032, height - 35), "РЕЗУЛЬТАТЫ СЕССИИ  /  " + str(season),
+    _text(draw, (1032, height - 35), bot_text('РЕЗУЛЬТАТЫ СЕССИИ  /  ') + str(season),
           17, 550, MUTED, anchor="rt")
     output = BytesIO()
     image.save(output, format="PNG", optimize=True)
