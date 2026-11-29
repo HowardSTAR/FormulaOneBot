@@ -8,6 +8,7 @@ from aiogram.types import InlineKeyboardMarkup
 
 from app.session_reminders import SESSION_BITS
 from app.session_duration import SESSION_MINUTES
+from app.utils.localized_text import bot_locale, bot_text
 
 logger = logging.getLogger(__name__)
 STATUS_KEYS = {
@@ -53,13 +54,13 @@ def session_phase(event, kind, now):
 
 def prediction_closing_status_text(event, kind, phase, estimated):
     import html
-    name = 'Спринт-квалификация' if kind == 'sprint_quali' else 'Квалификация'
-    title = f'{name} ' + {'live': 'идёт', 'finished': 'закончилась', 'cancelled': 'отменена'}[phase]
+    name = bot_text('Спринт-квалификация') if kind == 'sprint_quali' else bot_text('Квалификация')
+    title = bot_text({'live': '{{0}} идёт', 'finished': '{{0}} закончилась', 'cancelled': '{{0}} отменена'}[phase], name)
     text = (f"🏁 <b>{title}</b>\n\n"
-            f"{html.escape(str(event.get('event_name') or 'Гран-при'))}\n\n"
-            '🔒 Приём прогнозов закрыт. Сохранённый прогноз можно посмотреть по кнопке ниже.')
+            f"{html.escape(str(event.get('event_name') or bot_text('Гран-при')))}\n\n"
+            + bot_text('🔒 Приём прогнозов закрыт. Сохранённый прогноз можно посмотреть по кнопке ниже.'))
     if estimated:
-        text += '\n\nСтатус квалификации — по расписанию.'
+        text += bot_text('\n\nСтатус квалификации — по расписанию.')
     return text
 
 
@@ -165,13 +166,15 @@ async def dispatch_reminder_edit(bot, row, kwargs):
         return 'cancelled', 'reminder_not_started', None, 0
     edit_kwargs = {}
     if prediction:
-        text = prediction_closing_status_text(event, kind, phase, estimated)
+        with bot_locale(metadata.get('language', 'ru')):
+            text = prediction_closing_status_text(event, kind, phase, estimated)
+            prediction_label = bot_text('🔮 Мой прогноз')
         if receipt['keyboard']:
             keyboard = InlineKeyboardMarkup.model_validate(json.loads(receipt['keyboard']))
             for buttons in keyboard.inline_keyboard:
                 for button in buttons:
                     if button.text == '🔮 Сделать прогноз':
-                        button.text = '🔮 Мой прогноз'
+                        button.text = prediction_label
             edit_kwargs['reply_markup'] = keyboard
     else:
         text = get_notification_text(event, metadata['timezone'], (start-now).total_seconds()/60,

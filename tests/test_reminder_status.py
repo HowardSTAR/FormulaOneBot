@@ -202,6 +202,7 @@ async def test_prediction_closing_updates_each_recipient_after_restart(lifecycle
         text='🔮 Сделать прогноз', web_app=WebAppInfo(url='https://example.test/predictions?tab=form'))]])
     await outbox.enqueue(key, 'Old countdown', keyboard, [(1,'UTC'), (2,'UTC')], NOW.timestamp()+86400)
     async with outbox.connection() as conn:
+        await conn.execute("UPDATE users SET language='en' WHERE telegram_id=2")
         await conn.execute("UPDATE telegram_deliveries SET status='sent',message_id=telegram_id+100 WHERE event_key=?", (key,))
         await conn.commit()
     bot = SimpleNamespace(edit_message_text=AsyncMock(), send_message=AsyncMock())
@@ -210,18 +211,22 @@ async def test_prediction_closing_updates_each_recipient_after_restart(lifecycle
     await outbox.drain(bot)
     assert bot.edit_message_text.await_count == 2
     for call in bot.edit_message_text.await_args_list:
-        assert 'идёт' in call.kwargs['text'] and 'Приём прогнозов закрыт' in call.kwargs['text']
+        english = call.kwargs['chat_id'] == 2
+        active, closed = ('is underway', 'Predictions are closed') if english else ('идёт', 'Приём прогнозов закрыт')
+        assert active in call.kwargs['text'] and closed in call.kwargs['text']
         assert 'Test &lt;GP&gt;' in call.kwargs['text']
         assert 'format="r"' not in call.kwargs['text'] and 'назад' not in call.kwargs['text']
         button = call.kwargs['reply_markup'].inline_keyboard[0][0]
-        assert button.text == '🔮 Мой прогноз' and button.web_app.url.endswith('?tab=form')
+        assert button.text == ('🔮 My prediction' if english else '🔮 Мой прогноз')
+        assert button.web_app.url.endswith('?tab=form')
         assert call.kwargs['message_id'] == call.kwargs['chat_id'] + 100
     monkeypatch.setattr(status, 'utc_now', lambda: NOW+timedelta(hours=2))
     await status.refresh_reminder_messages()
     await status.refresh_reminder_messages()
     await outbox.drain(bot)
     assert bot.edit_message_text.await_count == 4
-    assert all('закончилась' in call.kwargs['text'] for call in bot.edit_message_text.await_args_list[-2:])
+    assert all(('has ended' if call.kwargs['chat_id'] == 2 else 'закончилась') in call.kwargs['text']
+               for call in bot.edit_message_text.await_args_list[-2:])
     bot.send_message.assert_not_awaited()
 
 

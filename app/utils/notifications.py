@@ -1,5 +1,6 @@
 import html
 import asyncio
+from app.utils.localized_text import bot_locale, bot_text
 import logging
 import aiosqlite
 from datetime import datetime, timezone, timedelta
@@ -236,6 +237,10 @@ async def get_users_with_settings(notifications_only: bool = False):
         return []
 
 
+def recipient_language(user):
+    return "en" if len(user) > 7 and user[7] == "en" else "ru"
+
+
 # --- ЗАДАЧА 1: АНОНСЫ (ГОНКИ И ТЕСТЫ) ---
 
 async def _queue_reminder(bot, chat_id, text, photos, **options):
@@ -283,11 +288,12 @@ async def check_and_send_notifications(bot: Bot):
     # Share a fresh snapshot and its rendered artwork across this tick's audience.
     # The next interval/tick gets new standings, including completed Sprint points.
     prepared = {}
-    async def prepare(race, kind):
+    async def prepare(race, kind, language="ru"):
         from app.services.championship_notifications import prepare_reminder
-        key = (id(race), kind)
+        key = (id(race), kind, language)
         if key not in prepared:
-            prepared[key] = await prepare_reminder(race, season, kind, schedule=schedule)
+            with bot_locale(language):
+                prepared[key] = await prepare_reminder(race, season, kind, schedule=schedule)
         return prepared[key]
 
     sent_count = 0
@@ -295,7 +301,7 @@ async def check_and_send_notifications(bot: Bot):
         try:
             tg_id = user[0]
             tz = user[1] or "Europe/Moscow"
-            language = (user[7] or "ru") if len(user) > 7 else "ru"
+            language = recipient_language(user)
             intervals = reminder_intervals(user[6] if len(user) > 6 else None, user[2])
 
             for race, event_kind, start, mins, replaced_by_closing in upcoming_events:
@@ -312,7 +318,7 @@ async def check_and_send_notifications(bot: Bot):
                     if await was_reminder_sent(tg_id, season, round_num, is_quali_key, notify_key):
                         continue
 
-                race, photos = await prepare(race, event_kind)
+                race, photos = await prepare(race, event_kind, language)
                 if race.get("is_testing"):
                     text = (
                         f"🧪 Предсезонные тесты!\n\n"
@@ -686,9 +692,9 @@ def _build_session_favorites_text(
         code = str(raw_code).upper()
         row = by_code.get(code)
         if row:
-            driver_lines.append(f"• {code}: P{row['position']} ({row['display']})")
+            driver_lines.append(f"• {html.escape(code)}: P{row['position']} ({html.escape(str(row['display']))})")
     if driver_lines:
-        sections.append("<b>🏎 Пилоты</b>\n" + "\n".join(driver_lines))
+        sections.append(bot_text("<b>🏎 Пилоты</b>\n") + "\n".join(driver_lines))
 
     team_lines = []
     for favorite_team in favorite_teams:
@@ -696,15 +702,15 @@ def _build_session_favorites_text(
         if team_rows:
             best_position = min(row["position"] for row in team_rows)
             total_points = sum(row.get("points", 0) for row in team_rows)
-            suffix = f", +{total_points} очк." if total_points else ""
-            team_lines.append(f"• {favorite_team}: P{best_position}{suffix}")
+            suffix = bot_text(", +{{0}} очк.", str(total_points)) if total_points else ""
+            team_lines.append(f"• {html.escape(favorite_team)}: P{best_position}{suffix}")
     if team_lines:
-        sections.append("<b>🏁 Команды</b>\n" + "\n".join(team_lines))
+        sections.append(bot_text("<b>🏁 Команды</b>\n") + "\n".join(team_lines))
 
     if not sections:
         return ""
     inner = "\n\n".join(sections)
-    return f"🏁 {event_name}\n{session_label}\n\n<tg-spoiler>{inner}</tg-spoiler>"
+    return f"🏁 {html.escape(event_name)}\n{bot_text(session_label)}\n\n<tg-spoiler>{inner}</tg-spoiler>"
 
 
 async def _load_code_to_team(season: int, round_num: int) -> dict[str, str]:
@@ -727,7 +733,7 @@ async def _deliver_session_classification(
     bot: Bot,
     season: int,
     round_num: int,
-    event_name: str,
+    event_name: str | None,
     session_label: str,
     image_session_type: str,
     rows: list[dict],
@@ -738,7 +744,8 @@ async def _deliver_session_classification(
         return False
 
     web_route = {"QUALIFYING CLASSIFICATION": "quali-results", "SPRINT QUALIFYING CLASSIFICATION": "sprint-quali-results", "SPRINT CLASSIFICATION": "sprint-results"}[image_session_type]
-    await web_classification(season, round_num, f"{event_name} · {session_label}", web_route, rows)
+    russian_name = event_name or f"Этап {round_num:02d}"
+    await web_classification(season, round_num, f"{russian_name} · {session_label}", web_route, rows)
 
     users_favorites = await get_users_favorites_for_notifications()
     group_chats = list(dict.fromkeys(await get_all_group_chats() or []))
@@ -759,14 +766,20 @@ async def _deliver_session_classification(
 
     def _render():
         return create_f1_style_classification_image(
-            event_name=event_name,
+            event_name=event_name or bot_text("Этап {{0}}", f"{round_num:02d}"),
             session_type=image_session_type,
             rows=image_rows,
             season=season,
             favorite_driver_codes=None,
         )
 
-    photo_bytes = (await asyncio.to_thread(_render)).getvalue()
+    photos = {}
+
+    async def classification_photo(language):
+        if language not in photos:
+            with bot_locale(language):
+                photos[language] = (await asyncio.to_thread(_render)).getvalue()
+        return photos[language]
 
     # Durable, per-recipient receipts: retry failed recipients without replaying
     # photos or favorites already delivered successfully. Keys don't overlap reminders.
@@ -799,14 +812,14 @@ async def _deliver_session_classification(
         tg_id, tz = user[0], user[1] or "Europe/Moscow"
         hide_results = bool(user[5]) if len(user) > 5 else False
         recipient_ids.add(tg_id)
+        language = recipient_language(user)
+        with bot_locale(language):
+            caption = bot_text("🏁 {{0}}: результаты на картинке.", bot_text(session_label))
+            if hide_results:
+                caption += bot_text(" Нажмите на спойлер, чтобы открыть.")
         delivered = await send_once(
-            safe_send_photo,
-            tg_id,
-            photo_bytes,
-            caption=f"🏁 {session_label}: результаты на картинке." + (" Нажмите на спойлер, чтобы открыть." if hide_results else ""),
-            parse_mode="HTML",
-            has_spoiler=hide_results,
-            disable_notification=is_quiet_hours(tz),
+            safe_send_photo, tg_id, await classification_photo(language), caption=caption,
+            parse_mode="HTML", has_spoiler=hide_results, disable_notification=is_quiet_hours(tz),
         )
         sent_count += int(delivered)
         failed_count += int(not delivered)
@@ -814,16 +827,15 @@ async def _deliver_session_classification(
 
     settings = await get_users_with_settings()
     tz_map = {user[0]: (user[1] or "Europe/Moscow") for user in settings}
+    languages = {user[0]: recipient_language(user) for user in (*settings, *notification_users)}
     for tg_id, favorites in users_favorites.items():
         if recipient_ids and tg_id not in recipient_ids:
             continue
-        text = _build_session_favorites_text(
-            event_name,
-            session_label,
-            rows,
-            favorites.get("drivers", []),
-            favorites.get("teams", []),
-        )
+        with bot_locale(languages.get(tg_id, "ru")):
+            text = _build_session_favorites_text(
+                event_name or bot_text("Этап {{0}}", f"{round_num:02d}"),
+                session_label, rows, favorites.get("drivers", []), favorites.get("teams", []),
+            )
         if not text:
             continue
         delivered = await send_once(
@@ -843,7 +855,7 @@ async def _deliver_session_classification(
         delivered = await send_once(
             safe_send_photo,
             chat_id,
-            photo_bytes,
+            await classification_photo("ru"),
             caption=group_caption,
             parse_mode="HTML",
             disable_notification=is_quiet_hours(GROUP_TIMEZONE),
@@ -857,6 +869,28 @@ async def _deliver_session_classification(
         image_session_type, season, round_num, sent_count, failed_count,
     )
     return failed_count == 0
+
+
+async def _queue_race_voting_invite(bot, event, season, round_num):
+    voting_users = await get_users_with_settings(notifications_only=True)
+    voting_keyboards = {}
+    for u in voting_users:
+        tg_id, tz = u[0], u[1] or "Europe/Moscow"
+        quiet = is_quiet_hours(tz)
+        language = recipient_language(u)
+        with bot_locale(language):
+            voting_text = bot_text(
+                "🗳 <b>Приглашаем на голосование!</b>\n\n🏁 {{0}}.\n\n"
+                "Оцените этап по 5-балльной шкале и выберите пилота дня — нажмите кнопку ниже, чтобы открыть голосование в Mini App.",
+                html.escape(event.get("event_name") or bot_text("Гран-при")),
+            )
+            if language not in voting_keyboards:
+                voting_keyboards[language] = await mini_app_button(
+                    bot, bot_text("🗳 Оценить этап"), "/voting", season=season, round=round_num,
+                )
+        await safe_send_message(bot, tg_id, voting_text, parse_mode="HTML", disable_notification=quiet, reply_markup=voting_keyboards[language], delivery_key=f'voting-invite:{season}:{round_num}')
+        await asyncio.sleep(0.05)
+    await set_last_notified_voting_invite_round(season, round_num)
 
 
 async def check_and_send_results(bot: Bot, *, recap_only: bool = False):
@@ -904,7 +938,8 @@ async def check_and_send_results(bot: Bot, *, recap_only: bool = False):
         last_recap = await get_last_notified_recap_round(season)
         if last_recap is not None and last_recap >= round_num:
             return
-        recap = await asyncio.wait_for(get_race_recap(season, round_num), timeout=15)
+        with bot_locale("ru"):
+            recap = await asyncio.wait_for(get_race_recap(season, round_num), timeout=15)
         if recap.get('status') != 'ready' or recap.get('commentary', {}).get('status') != 'ready':
             return
     elif last_notified and last_notified >= round_num:
@@ -932,12 +967,9 @@ async def check_and_send_results(bot: Bot, *, recap_only: bool = False):
             medal = ["🥇", "🥈", "🥉"][i] if i < 3 else ""
             lines.append(f"{medal} {driver}: {time}")
 
-        text = (
-                f"🧪 Итоги тестов: {day_name}\n"
-                f"{finished_event['event_name']}\n\n"
-                + "\n".join(lines) +
-                "\n\n📊 Подробности: /next_race"
-        )
+        def testing_text():
+            return bot_text("🧪 Итоги тестов: {{0}}\n{{1}}\n\n{{2}}\n\n📊 Подробности: /next_race",
+                            bot_text(day_name), finished_event['event_name'], "\n".join(lines))
 
         # Рассылаем всем с включёнными уведомлениями + в группы
         users = await get_users_with_settings(notifications_only=True)
@@ -946,10 +978,14 @@ async def check_and_send_results(bot: Bot, *, recap_only: bool = False):
         for user in users:
             tz = user[1] or "Europe/Moscow"
             quiet = is_quiet_hours(tz)
+            with bot_locale(recipient_language(user)):
+                text = testing_text()
             if await safe_send_message(bot, user[0], text, disable_notification=quiet, delivery_key=f'testing:{season}:{round_num}'):
                 sent_count += 1
             await asyncio.sleep(0.05)
         for chat_id in group_chats:
+            with bot_locale("ru"):
+                text = testing_text()
             if await safe_send_message(bot, chat_id, text, disable_notification=is_quiet_hours(GROUP_TIMEZONE), delivery_key=f'testing:{season}:{round_num}'):
                 sent_count += 1
             await asyncio.sleep(0.05)
@@ -989,24 +1025,8 @@ async def check_and_send_results(bot: Bot, *, recap_only: bool = False):
     voting_invite_sent = await get_last_notified_voting_invite_round(season)
     if results_df.empty or data_incomplete:
         if voting_invite_sent is None or voting_invite_sent < round_num:
-            voting_users = await get_users_with_settings(notifications_only=True)
-            event_name = finished_event.get("event_name", "Гран-при")
-            voting_text = (
-                f"🗳 <b>Приглашаем на голосование!</b>\n\n"
-                f"🏁 {event_name}.\n\n"
-                f"Оцените этап по 5-балльной шкале и выберите пилота дня — "
-                f"нажмите кнопку ниже, чтобы открыть голосование в Mini App."
-            )
-            voting_keyboard = await mini_app_button(
-                bot, "🗳 Оценить этап", "/voting", season=season, round=round_num,
-            )
-            for u in voting_users:
-                tg_id, tz = u[0], u[1] or "Europe/Moscow"
-                quiet = is_quiet_hours(tz)
-                await safe_send_message(bot, tg_id, voting_text, parse_mode="HTML", disable_notification=quiet, reply_markup=voting_keyboard, delivery_key=f'voting-invite:{season}:{round_num}')
-                await asyncio.sleep(0.05)
-            await set_last_notified_voting_invite_round(season, round_num)
-            logger.info(f"🗳 Sent voting invite for {event_name} (no results yet)")
+            await _queue_race_voting_invite(bot, finished_event, season, round_num)
+            logger.info("Sent voting invite for round %s (no results yet)", round_num)
         return
 
     users_favorites = await get_users_favorites_for_notifications()
@@ -1115,17 +1135,23 @@ async def check_and_send_results(bot: Bot, *, recap_only: bool = False):
 
     def _render_race_image(fav_codes: set[str] | None = None):
         return create_f1_style_classification_image(
-            event_name=event_name,
+            event_name=race_info.get("event_name") or bot_text("Гран-при"),
             session_type="RACE CLASSIFICATION",
             rows=rows_for_image,
             season=season,
             favorite_driver_codes=fav_codes,
         )
 
-    notification_recipients = [(u[0], u[1] or "Europe/Moscow", bool(u[5]) if len(u) > 5 else False) for u in notifications_users]
     use_rich = rich_enabled()
-    # One verified classification image is shared by rich and ordinary sends.
-    photo_bytes_generic = (await asyncio.to_thread(_render_race_image, None)).getvalue()
+    # Rich and ordinary sends share one rendered image per recipient language.
+    photos = {}
+
+    async def race_photo(language):
+        if language not in photos:
+            with bot_locale(language):
+                photos[language] = (await asyncio.to_thread(_render_race_image)).getvalue()
+        return photos[language]
+
     if not recap_only:
         await web_classification(season, round_num, f"{race_info.get('event_name', 'Гран-при')} · Итоги гонки", "race-results", [
             {"position": str(row.get("Position", "—")), "code": str(row.get("Abbreviation", "")),
@@ -1139,53 +1165,72 @@ async def check_and_send_results(bot: Bot, *, recap_only: bool = False):
     # Classification image and recap in one rich message, or a spoiler photo.
     try:
         if not recap_only:
-            recap = await asyncio.wait_for(get_race_recap(season, round_num), timeout=15)
+            with bot_locale("ru"):
+                recap = await asyncio.wait_for(get_race_recap(season, round_num), timeout=15)
     except Exception:
         logger.warning("Recap unavailable for %s round %s; classification delivery continues", season, round_num)
         recap = {"items": []}
-    results_keyboard = await mini_app_button(
-        bot, "🏁 Результаты на сайте", "/race-results",
-        season=season, round=round_num, mode="archive",
-    )
-    results_keyboard = personal_buttons(season, round_num, results_keyboard)
-    card = race_card(event_name, season, round_num, rows_for_image, recap,
-                     photo=BufferedInputFile(photo_bytes_generic, filename=f'race-{season}-{round_num}.png'))
-    fallback = race_fallback(event_name, season, round_num, [], recap)
+    recaps = {"ru": recap}
+    if any(recipient_language(user) == "en" for user in notifications_users):
+        try:
+            with bot_locale("en"):
+                recaps["en"] = await asyncio.wait_for(get_race_recap(season, round_num), timeout=15)
+        except Exception:
+            logger.warning("English recap unavailable for %s round %s", season, round_num)
+            if not recap_only:
+                recaps["en"] = {"items": []}
+    keyboards = {}
     delivery_key = f"{'race-recap' if recap_only else 'race-photo'}:{season}:{round_num}"
-    for tg_id, tz, hide_results in notification_recipients:
-        personal_recap = personalize_recap(recap, users_favorites.get(tg_id, {}).get('drivers', []))
-        favorites = favorites_text(rows_for_image, users_favorites.get(tg_id, {}), driver_standings, constructor_standings, round_num=round_num)
-        personal_card = race_card(event_name, season, round_num, rows_for_image, personal_recap,
-                                 photo=BufferedInputFile(photo_bytes_generic, filename=f'race-{season}-{round_num}.png'), favorites=favorites)
-        personal_fallback = race_fallback(event_name, season, round_num, [], personal_recap, favorites=favorites)
-        if use_rich and not hide_results:
-            queued = await queued_rich_message(
-                bot, tg_id, personal_card,
-                personal_fallback,
-                delivery_key=delivery_key,
-                reply_markup=results_keyboard, disable_notification=is_quiet_hours(tz),
-            )
-        else:
-            header = f'🏁 <b>Итоги гонки · {html.escape(event_name)}</b>'
-            details = (f'<tg-spoiler>{html.escape(favorites)}</tg-spoiler>\n\n' if favorites else '') + format_recap_telegram(personal_recap, spoiler=hide_results)
-            # A long list of followed drivers stays intact in the next persisted
-            # action, immediately below the photo, instead of breaking captions.
-            caption = header + ('\n\n' + details if details else '')
-            body = None
-            if len(caption) > 1000:
-                caption, body = header, details
-            queued = await safe_send_photo(
-                bot,
-                tg_id,
-                photo_bytes_generic,
-                delivery_key=delivery_key,
-                caption=caption,
-                body=body,
-                parse_mode="HTML",
-                has_spoiler=hide_results,
-                reply_markup=results_keyboard,
-                disable_notification=is_quiet_hours(tz),
-            )
+    for user in notifications_users:
+        tg_id, tz = user[0], user[1] or "Europe/Moscow"
+        hide_results = bool(user[5]) if len(user) > 5 else False
+        language = recipient_language(user)
+        if language not in recaps or (recap_only and recaps[language].get("status") != "ready"):
+            failed_count += 1
+            continue
+        with bot_locale(language):
+            personal_event = race_info.get("event_name") or bot_text("Гран-при")
+            if language not in keyboards:
+                keyboard = await mini_app_button(
+                    bot, bot_text("🏁 Результаты на сайте"), "/race-results",
+                    season=season, round=round_num, mode="archive",
+                )
+                keyboards[language] = personal_buttons(season, round_num, keyboard)
+            results_keyboard = keyboards[language]
+            photo_bytes_generic = await race_photo(language)
+            personal_recap = personalize_recap(recaps[language], users_favorites.get(tg_id, {}).get('drivers', []))
+            favorites = favorites_text(rows_for_image, users_favorites.get(tg_id, {}), driver_standings, constructor_standings, round_num=round_num)
+            personal_card = race_card(personal_event, season, round_num, rows_for_image, personal_recap,
+                                     photo=BufferedInputFile(photo_bytes_generic, filename=f'race-{season}-{round_num}.png'), favorites=favorites)
+            personal_fallback = race_fallback(personal_event, season, round_num, [], personal_recap, favorites=favorites)
+            if use_rich and not hide_results:
+                queued = await queued_rich_message(
+                    bot, tg_id, personal_card,
+                    personal_fallback,
+                    delivery_key=delivery_key,
+                    reply_markup=results_keyboard, disable_notification=is_quiet_hours(tz),
+                )
+            else:
+                header = bot_text('🏁 <b>Итоги гонки · {{0}}</b>', html.escape(personal_event))
+                details = (f'<tg-spoiler>{html.escape(favorites)}</tg-spoiler>\n\n' if favorites else '') + format_recap_telegram(personal_recap, spoiler=hide_results)
+                # A long list of followed drivers stays intact in the next persisted
+                # action, immediately below the photo, instead of breaking captions.
+                caption = header + ('\n\n' + details if details else '')
+                body = None
+                if len(caption) > 1000:
+                    caption, body = header, details
+                queued = await safe_send_photo(
+                    bot,
+                    tg_id,
+                    photo_bytes_generic,
+                    delivery_key=delivery_key,
+                    caption=caption,
+                    body=body,
+                    parse_mode="HTML",
+                    has_spoiler=hide_results,
+                    reply_markup=results_keyboard,
+                    disable_notification=is_quiet_hours(tz),
+                )
         if queued:
             sent_count += 1
         else:
@@ -1194,32 +1239,23 @@ async def check_and_send_results(bot: Bot, *, recap_only: bool = False):
 
     # Напоминание о голосовании — всем с включёнными уведомлениями (если ещё не отправляли)
     if not recap_only and (voting_invite_sent is None or voting_invite_sent < round_num):
-        voting_users = await get_users_with_settings(notifications_only=True)
-        event_name = race_info.get("event_name", "Гран-при")
-        voting_text = (
-            f"🗳 <b>Приглашаем на голосование!</b>\n\n"
-            f"🏁 {event_name}.\n\n"
-            f"Оцените этап по 5-балльной шкале и выберите пилота дня — "
-            f"нажмите кнопку ниже, чтобы открыть голосование в Mini App."
-        )
-        voting_keyboard = await mini_app_button(
-            bot, "🗳 Оценить этап", "/voting", season=season, round=round_num,
-        )
-        for u in voting_users:
-            tg_id, tz = u[0], u[1] or "Europe/Moscow"
-            quiet = is_quiet_hours(tz)
-            await safe_send_message(bot, tg_id, voting_text, parse_mode="HTML", disable_notification=quiet, reply_markup=voting_keyboard, delivery_key=f'voting-invite:{season}:{round_num}')
-            await asyncio.sleep(0.05)
-        await set_last_notified_voting_invite_round(season, round_num)
+        await _queue_race_voting_invite(bot, race_info, season, round_num)
 
     # === Public group classification, with private personal callbacks ===
-    group_caption = f"🏁 {html.escape(event_name)} — этап {round_num}, сезон {season}\n\n📊 Результаты на картинке." + recap_caption(recap)
+    if group_chats:
+        with bot_locale("ru"):
+            photo_bytes_generic = await race_photo("ru")
+            card = race_card(event_name, season, round_num, rows_for_image, recap,
+                             photo=BufferedInputFile(photo_bytes_generic, filename=f'race-{season}-{round_num}.png'))
+            fallback = race_fallback(event_name, season, round_num, [], recap)
+            group_keyboard = personal_buttons(season, round_num)
+            group_caption = f"🏁 {html.escape(event_name)} — этап {round_num}, сезон {season}\n\n📊 Результаты на картинке." + recap_caption(recap)
     for chat_id in group_chats:
         if use_rich:
             queued = await queued_rich_message(
                 bot, chat_id, card, fallback,
                 delivery_key=delivery_key,
-                reply_markup=personal_buttons(season, round_num),
+                reply_markup=group_keyboard,
                 disable_notification=is_quiet_hours(GROUP_TIMEZONE),
             )
         else:
@@ -1228,7 +1264,7 @@ async def check_and_send_results(bot: Bot, *, recap_only: bool = False):
                 delivery_key=delivery_key,
                 caption=group_caption,
                 parse_mode="HTML",
-                reply_markup=personal_buttons(season, round_num),
+                reply_markup=group_keyboard,
                 disable_notification=is_quiet_hours(GROUP_TIMEZONE),
             )
         if queued:
@@ -1289,7 +1325,7 @@ async def check_and_notify_quali(bot: Bot) -> bool:
         )
         return False
 
-    event_name = (race_info or {}).get("event_name", "") or f"Этап {round_num:02d}"
+    event_name = (race_info or {}).get("event_name")
 
     # Кэш для веб-апа: одни и те же результаты до следующей квалы/гонки
     def _segment(pos: int) -> str:
@@ -1359,7 +1395,7 @@ async def check_and_notify_sprint_quali(bot: Bot) -> bool:
         bot,
         season,
         round_num,
-        event.get("event_name", f"Этап {round_num:02d}"),
+        event.get("event_name"),
         "Спринт-квалификация",
         "SPRINT QUALIFYING CLASSIFICATION",
         normalized_rows,
@@ -1392,7 +1428,7 @@ async def check_and_notify_sprint(bot: Bot) -> bool:
         bot,
         season,
         round_num,
-        event.get("event_name", f"Этап {round_num:02d}"),
+        event.get("event_name"),
         "Спринт",
         "SPRINT CLASSIFICATION",
         normalized_rows,
@@ -1446,6 +1482,7 @@ async def check_and_notify_voting_results(bot: Bot, *, not_before: datetime | No
     now_utc = datetime.now(timezone.utc)
     users = await get_users_with_settings(notifications_only=True)
     tz_map = {u[0]: (u[1] or "Europe/Moscow") for u in users}
+    languages = {u[0]: recipient_language(u) for u in users}
     for chat_id in await get_all_group_chats() or []:
         tz_map.setdefault(chat_id, GROUP_TIMEZONE)
 
@@ -1512,7 +1549,19 @@ async def check_and_notify_voting_results(bot: Bot, *, not_before: datetime | No
                 continue
 
             quiet = is_quiet_hours(tz_name)
-            if await safe_send_message(bot, tg_id, text, parse_mode="HTML", disable_notification=quiet, delivery_key=f'voting-results:{season}:{round_num}'):
+            message = text
+            if languages.get(tg_id) == "en":
+                with bot_locale("en"):
+                    message = bot_text(
+                        "🗳 <b>Итоги голосования</b>\n\n🏁 {{0}} (этап {{1}})\n\n"
+                        "Оценка гонки: <b>{{2}}</b> ({{3}})\nЛидер голосования за пилота: <b>{{4}}</b> ({{5}} за него)\n\n"
+                        "Это мнение проголосовавших, а не официальный результат этапа.",
+                        html.escape(event.get("event_name") or bot_text("Гран-при")), str(round_num), rating_str,
+                        f"{race_count} {'rating' if race_count == 1 else 'ratings'}",
+                        html.escape(bot_text(driver_str)),
+                        f"{driver_count} {'vote' if driver_count == 1 else 'votes'}",
+                    )
+            if await safe_send_message(bot, tg_id, message, parse_mode="HTML", disable_notification=quiet, delivery_key=f'voting-results:{season}:{round_num}'):
                 sent_count += 1
                 await set_reminder_sent(tg_id, season, round_num, False, VOTING_RESULTS_NOTIFY_KEY)
             await asyncio.sleep(0.05)

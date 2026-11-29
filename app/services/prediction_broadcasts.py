@@ -11,6 +11,8 @@ import aiosqlite
 
 from app.db import db
 from app.services.prediction_notifications import prediction_results_message
+from app.services.telegram_outbox import store_english_text
+from app.utils.localized_text import bot_locale, bot_text
 from app.utils.mini_app_links import mini_app_button
 from app.utils.telegram_presentation import personal_buttons
 
@@ -58,6 +60,13 @@ async def snapshot(conn, season, round_num):
         {**event, 'event_name': f"{actual['event_name']} · {season}, этап {round_num}"},
         top, provisional=provisional,
     )
+    with bot_locale("en"):
+        english_top = [{**row, 'display_name': saved['display_name'] or f"Participant #{row['user_id']}"}
+                       for row, saved in zip(top, rows)]
+        _, english_text = prediction_results_message(
+            {**event, 'event_name': f"{actual['event_name']} · {season}, round {round_num}"},
+            english_top, provisional=provisional,
+        )
     # Content and every participant's result define a version, never a click or recovery ID.
     version = {'event': event, 'answers': {key: actual[key] for key in fields},
                'results': sorted((dict(row) for row in rows), key=lambda row: row['user_id']),
@@ -65,6 +74,7 @@ async def snapshot(conn, season, round_num):
     fingerprint = hashlib.sha256(json.dumps(version, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
     return {'season': season, 'round': round_num, 'event_name': actual['event_name'],
             'fingerprint': fingerprint, 'title': title, 'text': text,
+            'english_text': english_text,
             'body': html.unescape(re.sub(r'<[^>]*>', '', text)),
             'provisional': provisional, 'participants': len(rows)}
 
@@ -98,6 +108,7 @@ async def preview(season, round_num):
     async with connection() as conn:
         await conn.execute('BEGIN')
         result = await snapshot(conn, season, round_num)
+        result.pop('english_text')
         key = event_key(result)
         sent = await (await conn.execute(
             'SELECT 1 FROM telegram_delivery_batches WHERE event_key=?', (key,),
@@ -115,6 +126,10 @@ async def send(season, round_num, fingerprint, actor_id):
     keyboard = await mini_app_button(None, '🏆 Таблица прогнозов', '/predictions',
                                      tab='leaderboard', season=season, round=round_num)
     keyboard = personal_buttons(season, round_num, keyboard)
+    with bot_locale("en"):
+        english_keyboard = await mini_app_button(None, bot_text('🏆 Таблица прогнозов'), '/predictions',
+                                                 tab='leaderboard', season=season, round=round_num)
+        english_keyboard = personal_buttons(season, round_num, english_keyboard)
     now = time.time()
     async with connection() as conn:
         await conn.execute('BEGIN IMMEDIATE')
@@ -137,6 +152,7 @@ async def send(season, round_num, fingerprint, actor_id):
                                     f'/predictions?tab=leaderboard&season={season}&round={round_num}', 'web')
         await conn.execute('INSERT INTO telegram_delivery_batches VALUES(?,?,?,?,?)',
                            (key, result['text'], keyboard.model_dump_json(exclude_none=True), now + 7*86400, now))
+        await store_english_text(conn, key, result['english_text'], english_keyboard)
         await conn.executemany(
             'INSERT INTO telegram_deliveries(event_key,telegram_id,timezone,updated) VALUES(?,?,?,?)',
             [(key, user['telegram_id'], user['timezone'] or 'Europe/Moscow', now) for user in telegram],

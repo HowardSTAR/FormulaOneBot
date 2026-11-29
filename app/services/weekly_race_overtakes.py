@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 
 from app.db import db
 from app.services.engagement import weekly_period, time_label
+from app.utils.localized_text import bot_locale, bot_text
 
 SCHEMA = '''
 CREATE TABLE IF NOT EXISTS weekly_race_overtakes (
@@ -74,7 +75,7 @@ async def record_overtakes(conn, score_id):
 async def active_event(conn, event_id, *, now=None):
     now = time.time() if now is None else now
     event = await (await conn.execute('''SELECT e.*,s.telegram_id challenger,s.time_ms,
-        u.telegram_id recipient,u.timezone,p.display_name FROM weekly_race_overtakes e
+        u.telegram_id recipient,u.timezone,u.language,p.display_name FROM weekly_race_overtakes e
         JOIN users u ON u.id=e.user_id AND u.archived_at IS NULL
         JOIN race_game_scores s ON s.id=e.score_id
         JOIN reaction_leaderboard_profiles p ON p.telegram_id=s.telegram_id AND p.leaderboard_opt_in=1
@@ -130,6 +131,8 @@ async def dispatch_overtakes(bot, *, now=None):
     keyboard = await mini_app_button(bot, 'Попробовать перебить →', '/race-game', track=track['id'],weekly=1)
     if keyboard is None:
         return
+    with bot_locale("en"):
+        english_keyboard = await mini_app_button(bot, bot_text('Попробовать перебить →'), '/race-game', track=track['id'], weekly=1)
     async with connection() as conn:
         await conn.execute('BEGIN IMMEDIATE')
         events = await (await conn.execute('''SELECT e.id,e.user_id,e.week FROM weekly_race_overtakes e
@@ -147,10 +150,17 @@ async def dispatch_overtakes(bot, *, now=None):
             if active:
                 event = min(active,key=lambda e:e['time_ms'])
                 key = f"weekly-overtake:{event['id']}"
-                text = (f"🏎 <b>{TITLE}</b>\n{html.escape(event['display_name'])} — <b>{time_label(event['time_ms'])}</b>.\n"
-                        'Попробуй перебить его! До конца недели ещё можно улучшить результат.')
+                english = event['language'] == 'en'
+                with bot_locale('en' if english else 'ru'):
+                    text = bot_text(
+                        "🏎 <b>{{0}}</b>\n{{1}} — <b>{{2}}</b>.\n"
+                        "Попробуй перебить его! До конца недели ещё можно улучшить результат.",
+                        bot_text(TITLE), html.escape(event['display_name']), time_label(event['time_ms']),
+                    )
+
+                markup = (english_keyboard if english and english_keyboard else keyboard).model_dump_json(exclude_none=True)
                 await conn.execute('INSERT OR IGNORE INTO telegram_delivery_batches VALUES(?,?,?,?,?)',
-                    (key,text,keyboard.model_dump_json(exclude_none=True),min(event['expires'],current+COOLDOWN),current))
+                    (key, text, markup, min(event['expires'], current+COOLDOWN),current))
                 await conn.execute('''INSERT OR IGNORE INTO telegram_deliveries
                     (event_key,telegram_id,timezone,updated) VALUES(?,?,?,?)''', (key,event['recipient'],event['timezone'],current))
                 await conn.execute('''INSERT INTO weekly_race_alert_cooldowns VALUES(?,?,?)

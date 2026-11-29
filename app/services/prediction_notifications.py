@@ -29,6 +29,7 @@ from app.services.prediction_race_facts import get_prediction_race_facts
 from app.services.telegram_outbox import enqueue, drain
 from app.utils.notifications import get_users_with_settings
 from app.utils.mini_app_links import mini_app_button
+from app.utils.localized_text import BOT_LANGUAGE, bot_locale, bot_text
 from app.utils.telegram_presentation import personal_buttons
 from app.utils.time_tools import telegram_time
 from app.services.web_notifications import publish_safely as publish_web
@@ -74,43 +75,51 @@ async def _saved_prediction_score(season: int, round_num: int) -> dict | None:
             "max_points": saved["max_points"], "scored": scored}
 
 
-async def _queue_prediction(bot, event, kind, text, keyboard, users):
+async def _queue_prediction(bot, event, kind, text, keyboard, users, *, english):
     now = datetime.now(timezone.utc)
     _, deadline = get_prediction_window(event)
     expires = deadline or now + timedelta(hours=2 if kind == 'closing' else 24)
     if kind in {'results', 'results-updated'}:
         expires = now + timedelta(days=7)
     key = f"prediction:{kind}:{event.get('season', now.year)}:{event['round']}"
-    await enqueue(key, text, keyboard, users, expires.timestamp())
+    await enqueue(key, text, keyboard, users, expires.timestamp(), english=english)
     # The separate worker will finish queued recipients after a restart/failure.
     await drain(bot, event_key=key)
     return len(users)
 
 
-async def _send_prediction_opened(bot: Bot, event: dict, users: list[tuple], *, schedule=None) -> int:
-    keyboard = await mini_app_button(bot, "🔮 Сделать прогноз", "/predictions", tab="form")
+def _prediction_opened_message(event):
+    from app.services.championship import notification_text
     sprint_line = (
-        "\nНа спринт-уикенде также доступны прогнозы на спринт-поул и победителя спринта."
+        bot_text("\nНа спринт-уикенде также доступны прогнозы на спринт-поул и победителя спринта.")
         if event.get("sprint_start_utc") or event.get("sprint_quali_start_utc")
         else ""
     )
-    text = (
-        "🔮 <b>Открыт приём прогнозов</b>\n\n"
-        f"🏁 {html.escape(str(event.get('event_name') or 'Гран-при'))}\n"
-        "Укажите поул, первую пятёрку, лучший круг, первый сход и машину безопасности."
-        f"{sprint_line}\n\n"
-        + ("⏳ Для этого этапа действует особый срок приёма прогнозов."
-           if race_day_prediction_exception(event) else
-           "⏳ Приём закроется строго в момент начала первой квалификации уикенда.")
-    )
+    name = html.escape(event.get("event_name") or bot_text("Гран-при"))
+    text = bot_text(
+        "🔮 <b>Открыт приём прогнозов</b>\n\n🏁 {{0}}\n"
+        "Укажите поул, первую пятёрку, лучший круг, первый сход и машину безопасности.",
+        name,
+    ) + sprint_line + "\n\n"
+    text += bot_text("⏳ Для этого этапа действует особый срок приёма прогнозов.") if race_day_prediction_exception(event) else bot_text(
+        "⏳ Приём закроется строго в момент начала первой квалификации уикенда.")
     _, deadline = get_prediction_window(event)
     if deadline:
-        text += "\nЗакрытие: " + telegram_time(deadline)
-    from app.services.championship import enrich_event, notification_text
+        text += bot_text("\nЗакрытие: ") + telegram_time(deadline)
+    return text + notification_text(event.get('championship') or {}, language=BOT_LANGUAGE.get())
+
+
+async def _send_prediction_opened(bot: Bot, event: dict, users: list[tuple], *, schedule=None) -> int:
+    from app.services.championship import enrich_event
     event = await enrich_event(event, event.get('season') or datetime.now(timezone.utc).year, phase='weekend', schedule=schedule)
-    text += notification_text(event.get('championship') or {})
+    with bot_locale("ru"):
+        text = _prediction_opened_message(event)
+        keyboard = await mini_app_button(bot, bot_text("🔮 Сделать прогноз"), "/predictions", tab="form")
+    with bot_locale("en"):
+        english = (_prediction_opened_message(event),
+                   await mini_app_button(bot, bot_text("🔮 Сделать прогноз"), "/predictions", tab="form"))
     await publish_web(f"prediction-open:{event.get('season')}:{event.get('round')}", "Открыт приём прогнозов", text, "/predictions?tab=form")
-    return await _queue_prediction(bot, event, 'open', text, keyboard, users)
+    return await _queue_prediction(bot, event, 'open', text, keyboard, users, english=english)
 
 
 def prediction_results_message(
@@ -128,19 +137,19 @@ def prediction_results_message(
             for index, item in enumerate(top[:3])
         ]
     else:
-        lines = ["В этом этапе не было отправленных прогнозов."]
+        lines = [bot_text("В этом этапе не было отправленных прогнозов.")]
     title = (
-        "Обновлённые итоги прогнозов этапа" if verified_update
-        else "Предварительные итоги прогнозов этапа" if provisional
-        else "Итоги прогнозов этапа"
+        bot_text("Обновлённые итоги прогнозов этапа") if verified_update
+        else bot_text("Предварительные итоги прогнозов этапа") if provisional
+        else bot_text("Итоги прогнозов этапа")
     )
     text = (
         f"🏆 <b>{title}</b>\n\n"
-        + f"🏁 {html.escape(str(event.get('event_name') or 'Гран-при'))}\n\n"
+        + f"🏁 {html.escape(str(event.get('event_name') or bot_text('Гран-при')))}\n\n"
         + "\n".join(lines)
-        + ("\n\nЧасть фактов гонки ещё не подтверждена. Баллы и места могут измениться после проверки." if provisional else "")
-        + ("\n\nДополнительные факты гонки проверены, баллы пересчитаны с сохранением прежних начислений." if verified_update else "")
-        + "\n\nОткройте общую таблицу прогнозов по кнопке ниже."
+        + (bot_text("\n\nЧасть фактов гонки ещё не подтверждена. Баллы и места могут измениться после проверки.") if provisional else "")
+        + (bot_text("\n\nДополнительные факты гонки проверены, баллы пересчитаны с сохранением прежних начислений.") if verified_update else "")
+        + bot_text("\n\nОткройте общую таблицу прогнозов по кнопке ниже.")
     )
     return title, text
 
@@ -154,14 +163,19 @@ async def _send_prediction_results(
     provisional: bool = False,
     verified_update: bool = False,
 ) -> int:
-    keyboard = await mini_app_button(
-        bot, "🏆 Таблица прогнозов", "/predictions", tab="leaderboard",
-    )
-    keyboard = personal_buttons(int(event.get('season') or datetime.now(timezone.utc).year), int(event['round']), keyboard)
-    title, text = prediction_results_message(event, top, provisional=provisional, verified_update=verified_update)
+    async def message(language):
+        with bot_locale(language):
+            keyboard = await mini_app_button(bot, bot_text("🏆 Таблица прогнозов"), "/predictions", tab="leaderboard")
+            keyboard = personal_buttons(int(event.get('season') or datetime.now(timezone.utc).year), int(event['round']), keyboard)
+            title, text = prediction_results_message(event, top, provisional=provisional, verified_update=verified_update)
+            return title, text, keyboard
+
+    title, text, keyboard = await message("ru")
+    _, english_text, english_keyboard = await message("en")
     web_key = "prediction-results-updated" if verified_update else "prediction-results"
     await publish_web(f"{web_key}:{event.get('season')}:{event.get('round')}", title, text, "/predictions?tab=leaderboard")
-    return await _queue_prediction(bot, event, 'results-updated' if verified_update else 'results', text, keyboard, users)
+    return await _queue_prediction(bot, event, 'results-updated' if verified_update else 'results', text, keyboard, users,
+                                   english=(english_text, english_keyboard))
 
 
 async def queue_verified_result_update(season: int, round_num: int, event_name: str) -> int:
@@ -177,24 +191,30 @@ async def queue_verified_result_update(season: int, round_num: int, event_name: 
 
 
 async def _send_prediction_closing(bot: Bot, event: dict, users: list[tuple]) -> bool:
-    keyboard = await mini_app_button(bot, "🔮 Сделать прогноз", "/predictions", tab="form")
-    text = (
-        "⏳ <b>До закрытия прогнозов осталось 2 часа!</b>\n\n"
-        f"🏁 {html.escape(str(event.get('event_name') or 'Гран-при'))}\n\n"
-        "Времени осталось мало! Укажите поул, первую пятёрку, лучший круг, первый сход "
-        "и машину безопасности. Если прогноз уже сделан — ещё можно его проверить и изменить."
-    )
     season, round_num = event['season'], int(event['round'])
     _, deadline = get_prediction_window(event)
-    if deadline:
-        text += "\n\n🔒 Закрытие: " + telegram_time(deadline) + "\nДо закрытия: " + telegram_time(deadline, relative=True)
+
+    async def message(language):
+        with bot_locale(language):
+            text = bot_text(
+                "⏳ <b>До закрытия прогнозов осталось 2 часа!</b>\n\n🏁 {{0}}\n\n"
+                "Времени осталось мало! Укажите поул, первую пятёрку, лучший круг, первый сход "
+                "и машину безопасности. Если прогноз уже сделан — ещё можно его проверить и изменить.",
+                html.escape(event.get("event_name") or bot_text("Гран-при")),
+            )
+            if deadline:
+                text += bot_text("\n\n🔒 Закрытие: ") + telegram_time(deadline) + bot_text("\nДо закрытия: ") + telegram_time(deadline, relative=True)
+            return text, await mini_app_button(bot, bot_text("🔮 Сделать прогноз"), "/predictions", tab="form")
+
+    text, keyboard = await message("ru")
+    english = await message("en")
     await publish_web(f"prediction-closing:{season}:{round_num}", "До закрытия прогнозов осталось 2 часа", text, "/predictions?tab=form")
     remaining = []
     for telegram_id, tz, *_ in users:
         if await was_reminder_sent(telegram_id, season, round_num, False, 21000):
             continue
         remaining.append((telegram_id, tz))
-    await _queue_prediction(bot, event, 'closing', text, keyboard, remaining)
+    await _queue_prediction(bot, event, 'closing', text, keyboard, remaining, english=english)
     return True  # Safely enqueued, not a claim that every recipient received it.
 
 

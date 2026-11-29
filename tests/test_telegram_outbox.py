@@ -68,6 +68,29 @@ async def test_broadcast_only_drain_leaves_other_notifications_pending(queue):
 
 
 @pytest.mark.asyncio
+async def test_localized_text_batch_uses_account_language_without_replaying_recipients(queue):
+    from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
+
+    def keyboard(label):
+        return InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=label, callback_data='same')]])
+
+    await queue.conn.execute("UPDATE users SET language='en' WHERE telegram_id=2")
+    await queue.conn.commit()
+    expires = time.time() + 1000
+    await outbox.enqueue('localized', 'Итоги', keyboard('Открыть'), [(1, 'UTC'), (2, 'UTC')], expires,
+                         english=('Results', keyboard('Open')))
+    bot = SimpleNamespace(send_message=AsyncMock(return_value=SimpleNamespace(message_id=1)))
+    await outbox.drain(bot)
+    await outbox.enqueue('localized', 'Повтор', None, [(1, 'UTC'), (2, 'UTC'), (3, 'UTC')], expires,
+                         english=('Replay', None))
+    await outbox.drain(bot)
+    deliveries = {call.kwargs['chat_id']: call.kwargs for call in bot.send_message.await_args_list}
+    assert {user: delivery['text'] for user, delivery in deliveries.items()} == {1: 'Итоги', 2: 'Results'}
+    assert deliveries[2]['reply_markup'].inline_keyboard[0][0].text == 'Open'
+    assert await outbox.delivery_counts('localized') == {'sent': 2}
+
+
+@pytest.mark.asyncio
 async def test_vps_worker_delivers_only_confirmed_broadcasts(queue):
     from deploy.vps.jenkins.broadcast_worker import deliver_pending
     for key in ('reminder:race', 'broadcast:confirmed', 'broadcast-other'):

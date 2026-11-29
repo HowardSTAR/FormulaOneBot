@@ -50,7 +50,8 @@ async def connection():
         yield conn
 
 
-async def enqueue(event_key, text, keyboard, users, expires, *, payload=None, channel='telegram', initial_status='pending'):
+async def enqueue(event_key, text, keyboard, users, expires, *, payload=None, english=None,
+                  channel='telegram', initial_status='pending'):
     """Freeze payload and audience atomically; retries cannot add recipients."""
     now = time.time()
     async with connection() as conn:
@@ -63,12 +64,33 @@ async def enqueue(event_key, text, keyboard, users, expires, *, payload=None, ch
             if tracked:
                 await conn.execute('UPDATE telegram_delivery_batches SET keyboard=? WHERE event_key=?',
                                    (tracked.model_dump_json(exclude_none=True), event_key))
-            if payload is not None:
+            if english is not None:
+                await store_english_text(conn, event_key, *english)
+            elif payload is not None:
                 await conn.execute('INSERT INTO delivery_payloads VALUES(?,?,?)', (event_key,channel,json.dumps(payload)))
             await conn.executemany(
                 'INSERT OR IGNORE INTO telegram_deliveries(event_key,telegram_id,timezone,updated,status) VALUES(?,?,?,?,?)',
                 [(event_key, int(user[0]), user[1] or 'Europe/Moscow', now, initial_status) for user in users])
         await conn.commit()
+
+
+async def store_english_text(conn, event_key, text, keyboard):
+    """Attach an English version to an existing text batch in its transaction."""
+    tracked = await tracked_keyboard(conn, event_key, keyboard)
+    base = await (await conn.execute(
+        'SELECT text,keyboard FROM telegram_delivery_batches WHERE event_key=?', (event_key,),
+    )).fetchone()
+    # Older dispatchers still understand a conventional Russian send action.
+    fallback = {'text': base['text'], 'parse_mode': 'HTML'}
+    if base['keyboard']:
+        fallback['reply_markup'] = json.loads(base['keyboard'])
+    payload = {
+        'actions': [{'method': 'send_message', 'kwargs': fallback}],
+        'english_text': text,
+        'english_keyboard': tracked.model_dump_json(exclude_none=True) if tracked else None,
+    }
+    await conn.execute('INSERT INTO delivery_payloads VALUES(?,?,?)',
+                       (event_key, 'telegram', json.dumps(payload)))
 
 
 async def delivery_counts(event_key):
@@ -102,12 +124,20 @@ async def drain(bot=None, *, event_key=None, event_prefix=None, limit=50):
             await conn.execute("UPDATE telegram_deliveries SET status='expired',updated=? WHERE status IN ('pending','retry') AND event_key IN (SELECT event_key FROM telegram_delivery_batches WHERE expires<=?)", (now, now))
             await conn.execute("UPDATE telegram_deliveries SET status='cancelled',updated=? WHERE status IN ('pending','retry') AND event_key NOT IN (SELECT event_key FROM delivery_payloads WHERE channel='webpush') AND ((telegram_id>0 AND NOT EXISTS (SELECT 1 FROM users u WHERE u.telegram_id=telegram_deliveries.telegram_id AND u.archived_at IS NULL)) OR (telegram_id<0 AND NOT EXISTS (SELECT 1 FROM group_chats g WHERE g.chat_id=telegram_deliveries.telegram_id)))", (now,))
             row = await (await conn.execute(
-                "SELECT d.*,b.text,b.keyboard,b.expires,p.channel,p.payload FROM telegram_deliveries d JOIN telegram_delivery_batches b USING(event_key) LEFT JOIN delivery_payloads p USING(event_key) "
+                "SELECT d.*,b.text,b.keyboard,b.expires,p.channel,p.payload, "
+                "json_type(p.payload,'$.english_text')='text' AS has_english "
+                "FROM telegram_deliveries d JOIN telegram_delivery_batches b USING(event_key) LEFT JOIN delivery_payloads p USING(event_key) "
                 "WHERE d.status IN ('pending','retry') AND d.next_attempt<=? AND (? IS NULL OR d.event_key=?) "
                 "AND (? IS NULL OR substr(d.event_key,1,length(?))=?) "
                 "AND (p.channel='webpush' OR ?) ORDER BY d.next_attempt,d.updated LIMIT 1",
                 (now,event_key,event_key,event_prefix,event_prefix,event_prefix,
                  bool(bot is not None and telegram_ready)))).fetchone()
+            language = None
+            if row and row['has_english'] and row['telegram_id'] > 0:
+                preference = await (await conn.execute(
+                    'SELECT language FROM users WHERE telegram_id=? AND archived_at IS NULL', (row['telegram_id'],),
+                )).fetchone()
+                language = preference['language'] if preference else None
             if row:
                 await conn.execute("UPDATE telegram_deliveries SET status='sending',attempts=attempts+1,updated=? WHERE event_key=? AND telegram_id=?", (now,row['event_key'],row['telegram_id']))
             await conn.commit()
@@ -115,7 +145,13 @@ async def drain(bot=None, *, event_key=None, event_prefix=None, limit=50):
             return
         status, error, message_id, retry_at = 'sent', None, None, 0
         try:
-            if row['payload']:
+            if row['has_english']:
+                variant = json.loads(row['payload'])
+                text_row = dict(row)
+                if language == 'en':
+                    text_row.update(text=variant['english_text'], keyboard=variant['english_keyboard'])
+                status, error, message_id, retry_at = await _legacy_text(bot, text_row)
+            elif row['payload']:
                 from app.services.delivery_adapters import dispatch
                 status, error, message_id, retry_at = await dispatch(bot, dict(row))
             else:

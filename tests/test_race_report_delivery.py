@@ -1,6 +1,7 @@
 """Post-race recovery and presentation with isolated data and no external sends."""
 import io
 import json
+import re
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -10,6 +11,7 @@ import pytest
 
 from app.services.race_report import favorites_text
 from app.utils import notifications as n
+from app.utils.localized_text import BOT_LANGUAGE, bot_locale, bot_text
 
 
 def classification():
@@ -103,7 +105,8 @@ async def test_startup_preserves_recent_race_and_recovers_false_watermark(report
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize('private', [True, False])
-async def test_recap_command_uses_image_and_keeps_favorites_private(report, monkeypatch, private):
+@pytest.mark.parametrize('language', ['ru', 'en'])
+async def test_recap_command_uses_image_and_keeps_favorites_private(report, monkeypatch, private, language):
     from app.handlers import insights
     event = report
     monkeypatch.setattr(insights, 'get_season_schedule_short_async', AsyncMock(return_value=[event]))
@@ -118,11 +121,59 @@ async def test_recap_command_uses_image_and_keeps_favorites_private(report, monk
     monkeypatch.setattr(insights, 'send_card', send)
     message = SimpleNamespace(chat=SimpleNamespace(id=111, type='private' if private else 'group'), bot=None,
                               message_thread_id=None, answer=AsyncMock())
-    await insights._show_recap(message)
+    with bot_locale(language):
+        await insights._show_recap(message)
     card = send.await_args.args[2]
     assert card.blocks[1].type == 'photo'
     assert not any(block.type == 'table' for block in card.blocks)
-    assert ('всего 301' in str(card.model_dump())) is private
+    assert (('301 pts overall' if language == 'en' else 'всего 301') in str(card.model_dump())) is private
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('rich', [False, True])
+async def test_race_delivery_keeps_recap_caption_and_image_in_recipient_language(db_session, report, monkeypatch, rich):
+    from app.services.race_recap import build_recap
+
+    monkeypatch.setenv('TELEGRAM_RICH_MESSAGES', '1' if rich else '0')
+    n.get_users_with_settings.return_value = [
+        (111, 'UTC', 60, 1, 0, False, 0, 'ru'),
+        (222, 'UTC', 60, 1, 0, False, 0, 'en'),
+        (333, 'UTC', 60, 1, 0, True, 0, 'en'),
+    ]
+    n.get_all_group_chats.return_value = [-999]
+    n.get_users_favorites_for_notifications.return_value[222] = {'drivers': ['VER'], 'teams': []}
+
+    async def recap(*args):
+        return {'status': 'ready', 'items': build_recap(
+            [{'Position': 1, 'Points': 25, 'Abbreviation': 'VER', 'FullName': 'Max Verstappen'}], [], [], [], [],
+        ), 'chronicle': [{'title': 'Круг 11: Max Verstappen получил 5-секундный штраф за превышение скорости на пит-лейне.',
+                          'category': 'penalty'}]}
+
+    images = []
+
+    def image(**kwargs):
+        images.append(BOT_LANGUAGE.get())
+        return io.BytesIO(bot_text('ИТОГИ ГОНКИ').encode())
+
+    monkeypatch.setattr(n, 'get_race_recap', recap)
+    monkeypatch.setattr(n, 'create_f1_style_classification_image', image)
+    await n.check_and_send_results(None)
+    assert images == ['ru', 'en']
+    season = datetime.now(timezone.utc).year
+    for user in (111, 222, 333, -999):
+        row = await (await db_session.conn.execute(
+            'SELECT payload FROM delivery_payloads WHERE event_key=?', (f'race-photo:{season}:17:{user}',),
+        )).fetchone()
+        assert row is not None
+        actions = json.loads(row[0])['actions']
+        if user in (222, 333):
+            text = str(actions)
+            assert not re.search('[А-Яа-яЁё]', text)
+            assert 'Max Verstappen won the race' in text
+            assert 'Lap 11: Max Verstappen received a 5-second penalty for speeding in the pit lane.' in text
+            assert 'My review' in text
+        if user == 333:
+            assert actions[0]['kwargs']['has_spoiler'] is True
 
 
 @pytest.mark.asyncio
