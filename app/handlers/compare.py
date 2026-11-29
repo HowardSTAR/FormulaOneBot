@@ -80,11 +80,11 @@ def _picker(data, second=False, page=0):
 
 
 def _picker_text(data, second=False):
-    title = "пилотов" if data["kind"] == "drivers" else "команд"
-    text = f"📊 <b>Сравнение {title} · {data['year']}</b>\n\n"
+    title = bot_text('пилотов') if data["kind"] == "drivers" else bot_text('команд')
+    text = bot_text('📊 <b>Сравнение {{0}} · {{1}}</b>\n\n', str(title), str(data['year']))
     if second:
-        text += "Первый участник: <b>" + escape(data["participants"][data["first"]]["name"]) + "</b>\n\n"
-    return text + ("Выберите второго участника:" if second else "Выберите первого участника:")
+        text += bot_text('Первый участник: <b>') + escape(data["participants"][data["first"]]["name"]) + "</b>\n\n"
+    return text + (bot_text('Выберите второго участника:') if second else bot_text('Выберите первого участника:'))
 
 
 def _actor_message(callback):
@@ -107,7 +107,7 @@ async def cmd_compare(message: Message, state: FSMContext):
 
 async def _ask_year(message, state, data):
     await state.set_state(CompareState.waiting_for_year)
-    label = "пилотов" if data["kind"] == "drivers" else "команд"
+    label = bot_text('пилотов') if data["kind"] == "drivers" else bot_text('команд')
     await message.answer(bot_text('📅 <b>Сравнение {{0}}</b>\n\nВведите год сезона или выберите текущий.', f'{label}'),
                          reply_markup=_year_keyboard(data["nonce"]), parse_mode="HTML")
 
@@ -120,7 +120,7 @@ async def _load_participants(message, state, year):
     if error:
         await message.answer(error)
         return
-    async with Loader(message, f"Загружаю участников сезона {year}…"):
+    async with Loader(message, bot_text('Загружаю участников сезона {{0}}…', str(year))):
         fetch = get_driver_standings_async if data["kind"] == "drivers" else get_constructor_standings_async
         try:
             standings = await asyncio.wait_for(fetch(year), timeout=20)
@@ -220,23 +220,24 @@ async def comparison_callback(callback: CallbackQuery, state: FSMContext):
 
 async def send_comparison_graph(message, d1_code, d2_code, year, d1_name=None, d2_name=None, *, kind="drivers"):
     name1, name2 = d1_name or d1_code, d2_name or d2_code
-    async with Loader(message, f"Готовлю сравнение: {escape(name1)} / {escape(name2)} · {year}") as loader:
+    async with Loader(message, bot_text('Готовлю сравнение: {{0}} / {{1}} · {{2}}', str(escape(name1)), str(escape(name2)), str(year))) as loader:
         schedule = await asyncio.wait_for(get_season_schedule_short_async(year), timeout=20)
         last_update = 0
         async def progress(completed, total):
             nonlocal last_update
             if completed == total or time.monotonic() - last_update >= 1.5:
                 last_update = time.monotonic()
-                await loader.update(f"Загружено зачётов: {completed} / {total}")
+                await loader.update(bot_text('Загружено зачётов: {{0}} / {{1}}', str(completed), str(total)))
         fetch = get_driver_standings_async if kind == "drivers" else get_constructor_standings_async
         result = await load_points_series(year, kind, [d1_code, d2_code], schedule, fetch, progress)
-        await loader.update("Рисую графики…")
+        await loader.update(bot_text('Рисую графики…'))
         series = [{"code": code, "name": name, "history": history, "total_points": total, "cumulative": True,
                    "season": year, "kind": kind, "color": color, "rounds": [int(e["round"]) for e in result["events"]]}
                   for code, name, history, total, color in zip([d1_code, d2_code], [name1, name2], result["histories"], result["totals"], ["#ff625d", "#00d2be"])]
-        labels = [str(e.get("event_name") or f"Этап {e['round']}").replace(" Grand Prix", "") for e in result["events"]]
+        labels = [str(e.get("event_name") or bot_text('Этап {{0}}', str(e['round']))).replace(" Grand Prix", "") for e in result["events"]]
         photo = await asyncio.to_thread(create_comparison_image, *series, labels)
-        caption = (bot_text('📊 Сравнение {{0}} · {{1}}\n{{2}} / {{3}}\n\nОфициальный зачёт, включая спринты и корректировки. Нижний график — изменение очков за уик-энд.', f"{('пилотов' if kind == 'drivers' else 'команд')}", f'{year}', f'{escape(name1)}', f'{escape(name2)}'))
+        label = bot_text('пилотов') if kind == 'drivers' else bot_text('команд')
+        caption = bot_text('📊 Сравнение {{0}} · {{1}}\n{{2}} / {{3}}\n\nОфициальный зачёт, включая спринты и корректировки. Нижний график — изменение очков за уик-энд.', label, str(year), escape(name1), escape(name2))
         if result["missing"]:
             caption += bot_text('\nНет подтверждённых данных по {{0}} этапам: на графике пропуски, не нули.', f"{result['missing']}")
         await message.answer_photo(BufferedInputFile(photo.getvalue(), filename=f"comparison_{kind}_{year}.png"),

@@ -43,12 +43,11 @@ async def start_account_link(message: Message, command: CommandObject) -> None:
         await get_or_create_user(message.from_user.id)
         details = await _service().inspect_web_link(token, message.from_user.id)
     except LinkError as exc:
-        await message.answer(bot_text('Ссылка привязки недействительна: {{0}}', f'{exc}'))
+        await message.answer(bot_text('Ссылка привязки недействительна: {{0}}', bot_text(str(exc))))
         return
-    web_email = details["web_user"].get("email") or "аккаунт сайта"
+    web_email = details["web_user"].get("email") or bot_text('аккаунт сайта')
     conflict_note = (
-        "\n\nУ вас уже есть отдельный Telegram-профиль с данными. Выберите, какой профиль считать основным. "
-        "Избранное, голоса и настройки второго профиля будут перенесены."
+        bot_text('\n\nУ вас уже есть отдельный Telegram-профиль с данными. Выберите, какой профиль считать основным. Избранное, голоса и настройки второго профиля будут перенесены.')
         if details["conflict"] else ""
     )
     await message.answer(
@@ -72,7 +71,7 @@ async def create_or_consume_link_code(message: Message, command: CommandObject) 
             bot_text("Оба аккаунта содержат данные. Используйте ссылку с сайта, чтобы выбрать основной профиль.")
         )
     except LinkError as exc:
-        await message.answer(bot_text('Не удалось выполнить привязку: {{0}}', f'{exc}'))
+        await message.answer(bot_text('Не удалось выполнить привязку: {{0}}', bot_text(str(exc))))
 
 
 @router.callback_query(F.data.regexp(r"^link:(web|telegram|cancel):[A-Za-z0-9_-]{16}$"))
@@ -95,4 +94,4 @@ async def account_link_callback(callback: CallbackQuery) -> None:
             )
         await callback.answer()
     except LinkError as exc:
-        await callback.answer(str(exc), show_alert=True)
+        await callback.answer(bot_text(str(exc)), show_alert=True)

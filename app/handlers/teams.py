@@ -38,7 +38,7 @@ async def _send_teams_for_year(message: Message, season: int, telegram_id: int |
     Теперь в первую очередь рисуем картинку с таблицей
     (через image_render), а текст используем как запасной вариант.
     """
-    async with Loader(message, f"⏳ Загружаю кубок конструкторов за {season} год..."):
+    async with Loader(message, bot_text('⏳ Загружаю кубок конструкторов за {{0}} год...', str(season))):
         try:
             # Асинхронный вызов получения данных
             df = await get_constructor_standings_async(season)
@@ -120,9 +120,7 @@ async def _send_teams_for_year(message: Message, season: int, telegram_id: int |
             pos_display = position_str if position_str == "-" else f"{position_val:>2}"
 
             line = (
-                f"{trophy}"
-                f"{pos_display}. {display_team_name} — "
-                f"{points:g} очков"
+                bot_text('{{0}}{{1}}. {{2}} — {{3}} очков', str(trophy), str(pos_display), str(display_team_name), f'{points:g}')
             )
             lines.append(line)
 
@@ -138,7 +136,7 @@ async def _send_teams_for_year(message: Message, season: int, telegram_id: int |
         try:
             img_buf = await asyncio.to_thread(
                 create_constructor_standings_image,
-                title=f"Кубок конструкторов {season}",
+                title=bot_text('Кубок конструкторов {{0}}', str(season)),
                 subtitle="",
                 rows=rows_for_image,
                 season=season,

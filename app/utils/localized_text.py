@@ -2,6 +2,7 @@
 
 import json
 import re
+from contextlib import contextmanager
 from contextvars import ContextVar
 from functools import cache
 from pathlib import Path
@@ -16,6 +17,15 @@ _PLACEHOLDER = re.compile(r"\{\{(\d+)\}\}")
 def _english() -> dict[str, str]:
     path = Path(__file__).resolve().parents[1] / "locales" / "bot-en.json"
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+@contextmanager
+def bot_locale(language: Language):
+    token = BOT_LANGUAGE.set(language)
+    try:
+        yield
+    finally:
+        BOT_LANGUAGE.reset(token)
 
 
 def bot_text(message: str, *values: str) -> str:

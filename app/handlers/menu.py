@@ -1,4 +1,5 @@
 """Private-chat navigation. Reuses existing actions with the actual clicker's identity."""
+from app.utils.localized_text import bot_text
 import asyncio
 from importlib import import_module
 
@@ -46,7 +47,7 @@ async def section_content(bot, section: str, language: str = "ru"):
         except asyncio.TimeoutError:
             pass
         if web is None:
-            hint += "\n\n" + menu_text("Кнопки Mini App временно недоступны. Попробуйте позже.", language)
+            hint += "\n\n" + menu_text('Кнопки Mini App временно недоступны. Попробуйте позже.', language)
     if section == "predictions":
         try:
             context = await asyncio.wait_for(get_prediction_context(), timeout=5)
@@ -56,18 +57,18 @@ async def section_content(bot, section: str, language: str = "ru"):
         opens, deadline = parse_utc(context.get("opens_at_utc")), parse_utc(context.get("deadline_utc"))
         status = None
         if context.get("is_open"):
-            hint += "\n\n" + menu_text("Приём открыт. Закрытие: ", language) + telegram_time(deadline)
+            hint += "\n\n" + menu_text('Приём открыт. Закрытие: ', language) + telegram_time(deadline)
             if web:
                 web.inline_keyboard[0][0].style = "primary"
         elif opens and now < opens:
-            status = menu_text("Приём ещё не открыт", language)
-            hint += "\n\n" + menu_text("Прогнозы откроются: ", language) + telegram_time(opens)
+            status = menu_text('Приём ещё не открыт', language)
+            hint += "\n\n" + menu_text('Прогнозы откроются: ', language) + telegram_time(opens)
         elif deadline and now >= deadline:
-            status = menu_text("Приём завершён", language)
-            hint += "\n\n" + menu_text("Выбор изменить нельзя. Сохранённый прогноз доступен для просмотра.", language)
+            status = menu_text('Приём завершён', language)
+            hint += "\n\n" + menu_text('Выбор изменить нельзя. Сохранённый прогноз доступен для просмотра.', language)
         else:
-            status = menu_text("Сроки уточняются", language)
-            hint += "\n\n" + menu_text("Расписание приёма пока не подтверждено.", language)
+            status = menu_text('Сроки уточняются', language)
+            hint += "\n\n" + menu_text('Расписание приёма пока не подтверждено.', language)
         if web and status:
             web.inline_keyboard.insert(0, [disabled_button(status)])
     return f"<b>{heading}</b>\n\n{hint}", section_keyboard(section, web, language)
@@ -84,7 +85,7 @@ async def open_section(message: Message, state: FSMContext):
     await state.clear()
     from app.utils.activity_status import ActivityStatus
     language = await telegram_language(message.from_user.id) or "ru"
-    async with ActivityStatus(message, menu_text("Открываю раздел…", language)):
+    async with ActivityStatus(message, menu_text('Открываю раздел…', language)):
         text, keyboard = await section_content(message.bot, ALL_MAIN_BUTTONS[message.text], language)
     await message.answer(text, reply_markup=keyboard, parse_mode="HTML")
 
@@ -92,12 +93,12 @@ async def open_section(message: Message, state: FSMContext):
 async def cancel_action(message: Message, state: FSMContext):
     await state.clear()
     language = await telegram_language(message.from_user.id) or "ru"
-    await message.answer(menu_text("Действие отменено. Выберите раздел внизу.", language), reply_markup=main_keyboard(language))
+    await message.answer(menu_text('Действие отменено. Выберите раздел внизу.', language), reply_markup=main_keyboard(language))
 
 
 async def navigate(callback: CallbackQuery, state: FSMContext):
     if not isinstance(callback.message, Message) or callback.message.chat.type != "private":
-        await safe_answer_callback(callback, "Откройте меню в личном чате с ботом.")
+        await safe_answer_callback(callback, bot_text('Откройте меню в личном чате с ботом.'))
         return
     language = await telegram_language(callback.from_user.id) or "ru"
     parts = (callback.data or "").split(":")
@@ -106,7 +107,7 @@ async def navigate(callback: CallbackQuery, state: FSMContext):
         or (parts[1] == "action" and parts[2] in ACTION_HANDLERS)
     )
     if not valid:
-        await safe_answer_callback(callback, menu_text("Пункт меню устарел. Откройте меню снова.", language))
+        await safe_answer_callback(callback, menu_text('Пункт меню устарел. Откройте меню снова.', language))
         return
     # Stop Telegram's spinner before waiting for a data source or Mini App URL.
     await safe_answer_callback(callback)

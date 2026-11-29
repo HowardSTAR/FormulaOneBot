@@ -35,7 +35,7 @@ class DriversYearState(StatesGroup):
 
 
 async def _send_drivers_for_year(message: Message, season: int, telegram_id: int | None = None) -> None:
-    async with Loader(message, text="⏳ Получаю таблицу пилотов...") as loader:
+    async with Loader(message, text=bot_text('⏳ Получаю таблицу пилотов...')) as loader:
         try:
             # Same published season table as teams and the comparison picker.
             # Do not infer the last classification from an elapsed-time guess.
@@ -106,11 +106,11 @@ async def _send_drivers_for_year(message: Message, season: int, telegram_id: int
             )
             return
 
-        title = f"Личный зачёт {season}"
-        subtitle = "Позиции пилотов в чемпионате"
+        title = bot_text('Личный зачёт {{0}}', str(season))
+        subtitle = bot_text('Позиции пилотов в чемпионате')
 
         # Обновляем текст, чтобы пользователь видел прогресс
-        await loader.update("🎨 Рисую таблицу пилотов...")
+        await loader.update(bot_text('🎨 Рисую таблицу пилотов...'))
 
         try:
             img_buf = await asyncio.to_thread(
@@ -121,7 +121,7 @@ async def _send_drivers_for_year(message: Message, season: int, telegram_id: int
             return
 
         # Завершающий статус
-        await loader.update("📤 Отправляю результат...")
+        await loader.update(bot_text('📤 Отправляю результат...'))
 
         img_buf.seek(0)
         photo = BufferedInputFile(

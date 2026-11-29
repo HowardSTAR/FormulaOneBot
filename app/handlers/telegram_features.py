@@ -62,7 +62,7 @@ async def personal_view(callback: CallbackQuery):
             uid = await linked_user_id(callback.from_user.id)
             from app.services.notification_clicks import record_callback
             await record_callback(callback, kind, uid)
-            text, card = "Сначала войдите в F1Hub через Telegram и сохраните прогноз.", None
+            text, card = bot_text('Сначала войдите в F1Hub через Telegram и сохраните прогноз.'), None
             if uid is not None and kind == "review":
                 review = await get_personal_prediction_review(uid, season, round_num)
                 if review:
@@ -88,7 +88,7 @@ async def personal_view(callback: CallbackQuery):
                             for row in keyboard.inline_keyboard
                         ])
                 navigation = []
-                for offset, label in ((-1, '← Назад'), (1, 'Далее →')):
+                for offset, label in ((-1, bot_text('← Назад')), (1, bot_text('Далее →'))):
                     page = view['page'] + offset
                     if 0 <= page < view['pages']:
                         navigation.append(InlineKeyboardButton(

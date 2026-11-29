@@ -32,17 +32,15 @@ async def _build_drivers_keyboard(telegram_id: int) -> tuple[InlineKeyboardMarku
     # 2. Текст сообщения
     if is_outdated:
         info_text = (
-            f"⚠️ Межсезонье\n"
-            f"Составы на {current_year} год еще не готовы.\n"
-            f"Показываем пилотов сезона {target_season}:"
+            bot_text('⚠️ Межсезонье\nСоставы на {{0}} год еще не готовы.\nПоказываем пилотов сезона {{1}}:', str(current_year), str(target_season))
         )
     else:
-        info_text = f"🏎 Пилоты сезона {target_season}:\nОтметь тех, за кем следишь:"
+        info_text = bot_text('🏎 Пилоты сезона {{0}}:\nОтметь тех, за кем следишь:', str(target_season))
 
     if df.empty:
         return InlineKeyboardMarkup(inline_keyboard=[
             [InlineKeyboardButton(text=bot_text("🔙 Назад"), callback_data="fav_main")]
-        ]), "❌ Данные недоступны."
+        ]), bot_text('❌ Данные недоступны.')
 
     if "position" in df.columns:
         df = sort_standings_zero_last(df)
@@ -95,17 +93,15 @@ async def _build_teams_keyboard(telegram_id: int) -> tuple[InlineKeyboardMarkup,
 
     if is_outdated:
         info_text = (
-            f"⚠️ Межсезонье\n"
-            f"Данные на {current_year} год обновляются.\n"
-            f"Команды сезона {target_season}:"
+            bot_text('⚠️ Межсезонье\nДанные на {{0}} год обновляются.\nКоманды сезона {{1}}:', str(current_year), str(target_season))
         )
     else:
-        info_text = f"🛠 Кубок конструкторов {target_season}:\nВыбери любимые команды:"
+        info_text = bot_text('🛠 Кубок конструкторов {{0}}:\nВыбери любимые команды:', str(target_season))
 
     if df.empty:
         return InlineKeyboardMarkup(inline_keyboard=[
             [InlineKeyboardButton(text=bot_text("🔙 Назад"), callback_data="fav_main")]
-        ]), "❌ Данные недоступны."
+        ]), bot_text('❌ Данные недоступны.')
 
     favorites = await get_favorite_teams(telegram_id)
     fav_set = set(favorites)

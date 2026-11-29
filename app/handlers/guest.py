@@ -83,7 +83,7 @@ async def public_answer(kind, args):
         if not eligible:
             return bot_text("Для этого сезона пока нет подходящего этапа.")
         event = eligible[0][1]
-        title = bot_text('🏁 <b>{{0}}</b> · {{1}}, этап {{2}}', f"{escape(event.get('event_name') or 'Гран-при')}", f'{now.year}', f"{event['round']}")
+        title = bot_text('🏁 <b>{{0}}</b> · {{1}}, этап {{2}}', escape(event.get('event_name') or bot_text('Гран-при')), str(now.year), str(event['round']))
         if kind == "next":
             return title + bot_text("\nСтарт: ") + telegram_time(event["race_start_utc"]) + bot_text("\nДо старта: ") + telegram_time(event["race_start_utc"], relative=True)
         recap = await get_race_recap(now.year, int(event["round"]))
