@@ -26,6 +26,7 @@ async def run(*, broadcast_only: bool = False):
     from app.services.posthog_bridge import flush
     from app.services.prediction_analytics import run_job, settle_forecasts
     from app.services.prediction_notifications import check_and_notify_predictions
+    from app.services.season_review import check_and_queue_season_review
     from app.services.prediction_recovery import refresh_missing
     from app.services.recap_news import refresh_recent_news
     from app.services.recap_chronicle import refresh_recent_race_control
@@ -95,6 +96,7 @@ async def run(*, broadcast_only: bool = False):
                     ('web_notifications_job', 30, poll_web_notifications, (), {'not_before': started.timestamp()}, False),
                     ('results_job', 30, results, (), {}, False),
                     ('voting_results_job', 300, check_and_notify_voting_results, (bot,), {'not_before': started}, False),
+                    ('season_review', 900, check_and_queue_season_review, (), {}, True),
                     ('prediction_notifications_job', 30, check_and_notify_predictions, (bot,),
                      {'not_before': started, 'suppress_result_backlog': True}, False),
                     ('prediction_recovery', 1800, refresh_missing, (), {}, False),

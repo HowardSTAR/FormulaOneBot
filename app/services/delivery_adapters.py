@@ -165,6 +165,7 @@ async def dispatch(bot, row):
         from aiogram.types import InputRichMessage
         from app.utils.telegram_presentation import feature_rejected, rich_enabled, fallback_actions
         fallback = kwargs.pop('_fallback_text')
+        custom_fallback = kwargs.pop('_fallback_actions', None)
         card = InputRichMessage.model_validate(kwargs.pop('rich_message'))
         rejected = not rich_enabled()
         if not rejected:
@@ -175,7 +176,7 @@ async def dispatch(bot, row):
                     raise
                 rejected = True
         if rejected:
-            payload['actions'][step:step + 1] = encode(fallback_actions(card, fallback, kwargs))
+            payload['actions'][step:step + 1] = encode(custom_fallback or fallback_actions(card, fallback, kwargs))
             async with connection() as conn:
                 await conn.execute('UPDATE delivery_payloads SET payload=? WHERE event_key=?', (json.dumps(payload), row['event_key']))
                 await conn.commit()

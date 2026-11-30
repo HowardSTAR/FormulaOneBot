@@ -20,6 +20,15 @@ class Settings:
     version: str    # <-- ДОБАВЛЕНО ПОЛЕ
 
 
+def season_review_chat_id() -> int | None:
+    value = os.getenv("TELEGRAM_SEASON_REVIEW_CHAT_ID", "").strip()
+    try:
+        chat_id = int(value)
+    except ValueError:
+        return None
+    return chat_id if chat_id < 0 else None
+
+
 def get_settings() -> Settings:
     token = os.getenv("BOT_TOKEN")
     if not token:

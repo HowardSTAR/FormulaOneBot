@@ -9,6 +9,7 @@ import aiosqlite
 from aiogram.exceptions import TelegramRetryAfter, TelegramForbiddenError, TelegramBadRequest, TelegramNetworkError, TelegramServerError
 from aiogram.types import InlineKeyboardMarkup
 
+from app.config import season_review_chat_id
 from app.db import db
 from app.utils.safe_send import _apply_sound_preference
 from app.services.notification_clicks import SCHEMA as notification_clicks_schema, tracked_keyboard
@@ -122,7 +123,17 @@ async def drain(bot=None, *, event_key=None, event_prefix=None, limit=50):
             # A process might have died after Telegram accepted a message.
             await conn.execute("UPDATE telegram_deliveries SET status='unknown',error='worker_interrupted' WHERE status='sending' AND updated<?", (now-600,))
             await conn.execute("UPDATE telegram_deliveries SET status='expired',updated=? WHERE status IN ('pending','retry') AND event_key IN (SELECT event_key FROM telegram_delivery_batches WHERE expires<=?)", (now, now))
-            await conn.execute("UPDATE telegram_deliveries SET status='cancelled',updated=? WHERE status IN ('pending','retry') AND event_key NOT IN (SELECT event_key FROM delivery_payloads WHERE channel='webpush') AND ((telegram_id>0 AND NOT EXISTS (SELECT 1 FROM users u WHERE u.telegram_id=telegram_deliveries.telegram_id AND u.archived_at IS NULL)) OR (telegram_id<0 AND NOT EXISTS (SELECT 1 FROM group_chats g WHERE g.chat_id=telegram_deliveries.telegram_id)))", (now,))
+            await conn.execute(
+                """UPDATE telegram_deliveries AS d SET status='cancelled',updated=?
+                   WHERE d.status IN ('pending','retry')
+                     AND d.event_key NOT IN (SELECT event_key FROM delivery_payloads WHERE channel='webpush')
+                     AND ((d.event_key GLOB 'season-review:*' AND d.telegram_id IS NOT ?)
+                          OR (d.telegram_id>0 AND NOT EXISTS (
+                              SELECT 1 FROM users u WHERE u.telegram_id=d.telegram_id AND u.archived_at IS NULL))
+                          OR (d.telegram_id<0 AND d.event_key NOT GLOB 'season-review:*'
+                              AND NOT EXISTS (SELECT 1 FROM group_chats g WHERE g.chat_id=d.telegram_id)))""",
+                (now, season_review_chat_id()),
+            )
             row = await (await conn.execute(
                 "SELECT d.*,b.text,b.keyboard,b.expires,p.channel,p.payload, "
                 "json_type(p.payload,'$.english_text')='text' AS has_english "
