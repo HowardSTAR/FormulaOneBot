@@ -814,28 +814,9 @@
     background: #292a2b !important;
   }
 
-  .app-page-main.route-voting .voting-page-shell {
-    border: 1px solid rgba(94, 63, 58, 0.24) !important;
-    border-radius: 12px !important;
-    padding: 12px !important;
-    background: #1b1c1d !important;
-  }
 
-  .app-page-main.route-voting .voting-page-tabs {
-    max-width: 460px !important;
-  }
 
-  .app-page-main.route-voting .voting-chart-accordion,
-  .app-page-main.route-voting .voting-accordion-item {
-    background: #292a2b !important;
-    border-color: rgba(94, 63, 58, 0.26) !important;
-  }
 
-  .app-page-main.route-voting .voting-accordion-header,
-  .app-page-main.route-voting .voting-chart-toggle {
-    font-size: 13px !important;
-    letter-spacing: 0.04em !important;
-  }
 
   .app-page-main.route-favorites .grid-select {
     grid-template-columns: repeat(2, minmax(0, 1fr)) !important;

@@ -96,10 +96,11 @@ export function SwipeBackLayout() {
   const games = ['reaction-game', 'reflex-grid-game'].includes(routeKey);
   const entrant = ['driver-details', 'constructor-details'].includes(routeKey);
   const notifications = routeKey === 'notifications';
+  const voting = routeKey === 'voting';
   const community = routeKey === 'community';
   const admin = routeKey === 'admin';
   const resetPassword = routeKey === 'reset-password';
-  const homeFrame = routeKey === 'favorites' || routeKey === 'prediction-analytics' || admin || community || notifications || entrant || games || routeKey === 'contact-admin' || overview || weekend || calendar || results || profile || routeKey === 'account' || resetPassword || routeKey === 'settings' || routeKey === 'drivers' || routeKey === 'constructors' || routeKey === 'predictions' || routeKey === 'compare' || routeKey === 'history';
+  const homeFrame = routeKey === 'favorites' || routeKey === 'prediction-analytics' || admin || community || notifications || voting || entrant || games || routeKey === 'contact-admin' || overview || weekend || calendar || results || profile || routeKey === 'account' || resetPassword || routeKey === 'settings' || routeKey === 'drivers' || routeKey === 'constructors' || routeKey === 'predictions' || routeKey === 'compare' || routeKey === 'history';
   return (
     <div onTouchStart={handleTouchStart} onTouchMove={handleTouchMove} onTouchEnd={handleTouchEnd} className={`app-shell design-shell${homeFrame ? ' glass-home' : ''}`}>
       <EngagementEntry />
@@ -118,7 +119,7 @@ export function SwipeBackLayout() {
           </Suspense>
           <DataReceipt />
         </section>
-        {(!homeFrame || resetPassword || routeKey === 'favorites' || notifications || community) && <LegalFooter />}
+        {(!homeFrame || resetPassword || routeKey === 'favorites' || notifications || voting || community) && <LegalFooter />}
         <HomeDock />
       </div>
     </div>

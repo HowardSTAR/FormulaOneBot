@@ -35,7 +35,7 @@ export function RaceRating({ value = 0, saving, onChange }: {
         <span className="race-rating-score">{displayed || '—'}<small> / 5</small></span>
         <span className="race-rating-description">
           <span>{saving ? translatePage("Сохраняем оценку…") : preview ? translatePage("Ваша оценка") : value ? translatePage("Ваша оценка сохранена") : translatePage("Как вам гонка?")}</span>
-          <strong>{displayed ? ratingLabels[displayed - 1] : translatePage("Выберите звёзды")}</strong>
+          <strong>{translatePage(displayed ? ratingLabels[displayed - 1] : "Выберите звёзды")}</strong>
         </span>
       </div>
     </div>

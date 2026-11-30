@@ -1,14 +1,15 @@
 import { useLanguage as usePageLanguage } from '../../helpers/language';
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useRef, useSyncExternalStore } from "react";
 import { useSearchParams } from "react-router-dom";
 import { BackButton } from "../../components/BackButton";
 import { DriverPicker, type PickerDriver } from "../../components/DriverPicker";
 import { apiRequest } from "../../helpers/api";
 import { Chart, type ChartConfiguration, registerables } from "chart.js";
 import { hapticSelection } from "../../helpers/telegram";
+import { getTheme, subscribeTheme } from "../../helpers/theme";
 import { PageFeedback } from '../../components/PageFeedback';
 import { RaceRating } from './RaceRating';
-import "../../assets/voting-desktop.css";
+import "./voting.css";
 
 Chart.register(...registerables);
 
@@ -47,9 +48,8 @@ function VotingPage() {
   const [driverStats, setDriverStats] = useState<DriverStatsResponse["stats"]>([]);
   const [expandedRound, setExpandedRound] = useState<number | null>(targetRound);
   const scrolledTarget = useRef<string | null>(null);
-  const [chartExpanded, setChartExpanded] = useState(
-    () => typeof window !== "undefined" && window.matchMedia("(min-width: 900px)").matches
-  );
+  const [chartExpanded, setChartExpanded] = useState(false);
+  const theme = useSyncExternalStore(subscribeTheme, getTheme, getTheme);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [voteError, setVoteError] = useState('');
@@ -124,6 +124,9 @@ function VotingPage() {
     if (!el || tab !== "race") return;
     const ctx = el.getContext("2d");
     if (!ctx) return;
+    const colors = getComputedStyle(el);
+    const grid = colors.getPropertyValue("--design-line").trim();
+    const ink = colors.getPropertyValue("--design-muted").trim();
 
     chartRaceInstanceRef.current?.destroy();
     chartRaceInstanceRef.current = null;
@@ -138,7 +141,7 @@ function VotingPage() {
         labels,
         datasets: [
           {
-            label: "Средняя оценка",
+            label: translatePage("Средняя оценка"),
             data,
             borderColor: "#e10600",
             backgroundColor: "rgba(225, 6, 0, 0.1)",
@@ -157,21 +160,21 @@ function VotingPage() {
         plugins: { legend: { display: false } },
         scales: {
           x: {
-            grid: { color: "rgba(255,255,255,0.1)" },
-            ticks: { color: "rgba(255,255,255,0.8)", padding: 8 },
+            grid: { color: grid },
+            ticks: { color: ink, padding: 8 },
           },
           y: {
-            min: -0.3,
-            max: 5.3,
-            grid: { color: "rgba(255,255,255,0.1)" },
-            ticks: { color: "rgba(255,255,255,0.8)", padding: 8 },
+            min: 0,
+            max: 5,
+            grid: { color: grid },
+            ticks: { color: ink, padding: 8, precision: 0 },
           },
         },
       },
     };
     chartRaceInstanceRef.current = new Chart(ctx, config);
     return () => chartRaceInstanceRef.current?.destroy();
-  }, [stats, finishedRaces, tab, chartExpanded]);
+  }, [stats, finishedRaces, tab, chartExpanded, theme, translatePage]);
 
   // График пилотов: столбцы (голоса за пилота дня)
   useEffect(() => {
@@ -179,6 +182,9 @@ function VotingPage() {
     if (!el || tab !== "driver") return;
     const ctx = el.getContext("2d");
     if (!ctx) return;
+    const colors = getComputedStyle(el);
+    const grid = colors.getPropertyValue("--design-line").trim();
+    const ink = colors.getPropertyValue("--design-muted").trim();
 
     chartDriverInstanceRef.current?.destroy();
     chartDriverInstanceRef.current = null;
@@ -192,7 +198,7 @@ function VotingPage() {
         labels,
         datasets: [
           {
-            label: "Голоса «Пилот дня»",
+            label: translatePage("Голоса «Пилот дня» за сезон"),
             data,
             backgroundColor: "rgba(225, 6, 0, 0.6)",
             borderColor: "#e10600",
@@ -208,20 +214,20 @@ function VotingPage() {
         scales: {
           x: {
             grid: { display: false },
-            ticks: { color: "rgba(255,255,255,0.8)", maxRotation: 45 },
+            ticks: { color: ink, maxRotation: 45 },
           },
           y: {
             min: 0,
             suggestedMax: (data.length ? Math.max(...data, 1) : 1) * 1.15,
-            grid: { color: "rgba(255,255,255,0.1)" },
-            ticks: { color: "rgba(255,255,255,0.8)", padding: 8 },
+            grid: { color: grid },
+            ticks: { color: ink, padding: 8, precision: 0 },
           },
         },
       },
     };
     chartDriverInstanceRef.current = new Chart(ctx, config);
     return () => chartDriverInstanceRef.current?.destroy();
-  }, [driverStats, tab, chartExpanded]);
+  }, [driverStats, tab, chartExpanded, theme, translatePage]);
 
   const handleRaceVote = async (round: number, rating: number) => {
     hapticSelection();
@@ -269,7 +275,7 @@ function VotingPage() {
       <BackButton>{translatePage("← Главное меню")}</BackButton>
       <div className="voting-page-header">
         <div className="voting-page-heading">
-          <h2>{translatePage("Голосование")}</h2>
+          <h1>{translatePage("Голосование")}</h1>
           <div className="voting-season-title">{translatePage("СЕЗОН ")}{year}</div>
         </div>
 
@@ -282,6 +288,7 @@ function VotingPage() {
           <button
             type="button"
             className={`segmented-tab ${tab === "race" ? "active" : ""}`}
+            aria-pressed={tab === "race"}
             onClick={() => {
               hapticSelection();
               setTab("race");
@@ -290,6 +297,7 @@ function VotingPage() {
           <button
             type="button"
             className={`segmented-tab ${tab === "driver" ? "active" : ""}`}
+            aria-pressed={tab === "driver"}
             onClick={() => {
               hapticSelection();
               setTab("driver");
@@ -310,13 +318,14 @@ function VotingPage() {
               <button
                 type="button"
                 className={`voting-chart-toggle ${chartExpanded ? "expanded" : ""}`}
+                aria-expanded={chartExpanded}
                 onClick={() => {
                   hapticSelection();
                   setChartExpanded((v) => !v);
                 }}
               >
                 <span className="voting-chart-title"><ChartIcon />{translatePage("Средняя оценка гонок по этапам")}</span>
-                <span className="voting-accordion-chevron">{chartExpanded ? "▼" : "▶"}</span>
+                <span className="voting-accordion-chevron" aria-hidden="true">{chartExpanded ? "▼" : "▶"}</span>
               </button>
               <div className={`voting-chart-body ${chartExpanded ? "expanded" : ""}`}>
                 <div className="voting-accordion-inner">
@@ -334,13 +343,14 @@ function VotingPage() {
               <button
                 type="button"
                 className={`voting-chart-toggle ${chartExpanded ? "expanded" : ""}`}
+                aria-expanded={chartExpanded}
                 onClick={() => {
                   hapticSelection();
                   setChartExpanded((v) => !v);
                 }}
               >
                 <span className="voting-chart-title"><ChartIcon />{translatePage("Голоса «Пилот дня» за сезон")}</span>
-                <span className="voting-accordion-chevron">{chartExpanded ? "▼" : "▶"}</span>
+                <span className="voting-accordion-chevron" aria-hidden="true">{chartExpanded ? "▼" : "▶"}</span>
               </button>
               <div className={`voting-chart-body ${chartExpanded ? "expanded" : ""}`}>
                 <div className="voting-accordion-inner">
@@ -377,6 +387,8 @@ function VotingPage() {
                   <button
                     type="button"
                     className={`voting-accordion-header ${isExpanded ? "expanded" : ""}`}
+                    aria-expanded={isExpanded}
+                    aria-controls={`voting-panel-${race.round}`}
                     onClick={() => toggleAccordion(race.round)}
                   >
                     <span className="voting-accordion-title">
@@ -391,9 +403,9 @@ function VotingPage() {
                           ? myDriverVote
                           : "—"}
                     </span>
-                    <span className="voting-accordion-chevron">{isExpanded ? "▼" : "▶"}</span>
+                    <span className="voting-accordion-chevron" aria-hidden="true">{isExpanded ? "▼" : "▶"}</span>
                   </button>
-                  <div className={`voting-accordion-body ${isExpanded ? "expanded" : ""}`}>
+                  <div id={`voting-panel-${race.round}`} className="voting-accordion-body" hidden={!isExpanded}>
                     <div className="voting-accordion-inner">
                       {tab === 'race' && <p className="ui-data-context">{stats.find(item => item.round === race.round)?.count ? translatePage("Сообщество: {{0}}/5 · оценок: {{1}}", [(stats.find(item => item.round === race.round)!.avg.toFixed(1)), (stats.find(item => item.round === race.round)!.count)]) : translatePage("Сообщество пока не оценило гонку")}</p>}
                       {tab === "race" && (
@@ -418,7 +430,7 @@ function VotingPage() {
           </div>
 
           {finishedRaces.length === 0 && !loading && (
-            <div style={{ textAlign: "center", padding: "40px 20px", color: "var(--text-secondary)" }}>{translatePage("Пока нет завершённых гонок для голосования")}</div>
+            <p className="voting-empty">{translatePage("Пока нет завершённых гонок для голосования")}</p>
           )}
         </div>
       )}

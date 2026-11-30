@@ -2610,19 +2610,7 @@ input:checked + .slider:before {
     background: rgba(41, 42, 43, 0.68);
   }
 
-  .app-page-main.route-voting .voting-chart-accordion,
-  .app-page-main.route-voting .voting-accordion-item {
-    border-radius: 12px;
-    border: 1px solid rgba(94, 63, 58, 0.24);
-    background: var(--surface-container-low);
-  }
 
-  .app-page-main.route-voting .voting-accordion-header,
-  .app-page-main.route-voting .voting-chart-toggle {
-    font-family: "Space Grotesk", "Inter", sans-serif;
-    text-transform: uppercase;
-    letter-spacing: 0.03em;
-  }
 
   .app-page-main.route-race-results #race-content,
   .app-page-main.route-quali-results #quali-content,
