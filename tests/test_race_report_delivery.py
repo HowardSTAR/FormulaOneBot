@@ -55,28 +55,35 @@ def test_favorites_distinguish_race_points_from_total_and_unknown():
 
 
 @pytest.mark.asyncio
-async def test_late_recap_retries_after_classification_and_is_deduplicated(db_session, report, monkeypatch):
+async def test_late_recap_is_text_only_and_reaches_only_opted_in_users(db_session, report, monkeypatch):
     monkeypatch.setenv('TELEGRAM_RICH_MESSAGES', '1')
+    n.get_users_with_settings.return_value = [
+        (111, 'UTC', 60, 1, 0, True, 0, 'ru', True), (222, 'UTC', 60, 1, 31, False, 0, 'ru', False),
+    ]
+    n.get_all_group_chats.return_value = [-999]
     ready = {'status': 'ready', 'items': [{'title': 'Winner', 'text': 'Verified result'}],
              'commentary': {'status': 'ready'}, 'chronicle': [{'title': 'Круг 8: красный флаг.'}]}
     load = AsyncMock(return_value={'status': 'partial', 'items': [], 'commentary': {'status': 'waiting'}})
     monkeypatch.setattr(n, 'get_race_recap', load)
     await n.check_and_send_results(None)
+    load.assert_not_awaited()
     season = datetime.now(timezone.utc).year
     assert await n.get_last_notified_round(season) == 17
-    assert await n.get_last_notified_recap_round(season) is None
     await n.check_and_notify_race_recap(None)
+    assert await n.get_last_notified_recap_round(season) is None
     load.return_value = ready
     await n.check_and_notify_race_recap(None)
     await n.check_and_notify_race_recap(None)
     assert await n.get_last_notified_recap_round(season) == 17
     batches = await (await db_session.conn.execute('SELECT event_key FROM telegram_delivery_batches')).fetchall()
-    assert {row[0] for row in batches} == {f'{kind}:{season}:17:{user}' for kind in ('race-photo', 'race-recap') for user in (111, 222)}
-    payload = await (await db_session.conn.execute('SELECT payload FROM delivery_payloads WHERE event_key=?', (f'race-recap:{season}:17:111',))).fetchone()
-    blocks = json.loads(payload[0])['actions'][0]['kwargs']['rich_message']['blocks']
-    assert blocks[1]['type'] == 'photo' and blocks[2]['text']['type'] == 'spoiler'
-    assert 'всего 301 очк.' in blocks[2]['text']['text'] and 'всего 411 очк.' in blocks[2]['text']['text']
-    assert any('Круг 8' in str(block.get('text', '')) for block in blocks)
+    assert {row[0] for row in batches} == {
+        *(f'race-photo:{season}:17:{user}' for user in (111, 222, -999)),
+        f'race-recap-text:{season}:17:111',
+    }
+    payload = await (await db_session.conn.execute('SELECT payload FROM delivery_payloads WHERE event_key=?', (f'race-recap-text:{season}:17:111',))).fetchone()
+    actions = json.loads(payload[0])['actions']
+    assert [action['method'] for action in actions] == ['send_message']
+    assert 'Круг 8' in actions[0]['kwargs']['text'] and 'tg-spoiler' in actions[0]['kwargs']['text']
 
 
 @pytest.mark.asyncio
@@ -131,9 +138,7 @@ async def test_recap_command_uses_image_and_keeps_favorites_private(report, monk
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize('rich', [False, True])
-async def test_race_delivery_keeps_recap_caption_and_image_in_recipient_language(db_session, report, monkeypatch, rich):
-    from app.services.race_recap import build_recap
-
+async def test_race_delivery_keeps_classification_in_recipient_language(db_session, report, monkeypatch, rich):
     monkeypatch.setenv('TELEGRAM_RICH_MESSAGES', '1' if rich else '0')
     n.get_users_with_settings.return_value = [
         (111, 'UTC', 60, 1, 0, False, 0, 'ru'),
@@ -143,19 +148,12 @@ async def test_race_delivery_keeps_recap_caption_and_image_in_recipient_language
     n.get_all_group_chats.return_value = [-999]
     n.get_users_favorites_for_notifications.return_value[222] = {'drivers': ['VER'], 'teams': []}
 
-    async def recap(*args):
-        return {'status': 'ready', 'items': build_recap(
-            [{'Position': 1, 'Points': 25, 'Abbreviation': 'VER', 'FullName': 'Max Verstappen'}], [], [], [], [],
-        ), 'chronicle': [{'title': 'Круг 11: Max Verstappen получил 5-секундный штраф за превышение скорости на пит-лейне.',
-                          'category': 'penalty'}]}
-
     images = []
 
     def image(**kwargs):
         images.append(BOT_LANGUAGE.get())
         return io.BytesIO(bot_text('ИТОГИ ГОНКИ').encode())
 
-    monkeypatch.setattr(n, 'get_race_recap', recap)
     monkeypatch.setattr(n, 'create_f1_style_classification_image', image)
     await n.check_and_send_results(None)
     assert images == ['ru', 'en']
@@ -169,31 +167,50 @@ async def test_race_delivery_keeps_recap_caption_and_image_in_recipient_language
         if user in (222, 333):
             text = str(actions)
             assert not re.search('[А-Яа-яЁё]', text)
-            assert 'Max Verstappen won the race' in text
-            assert 'Lap 11: Max Verstappen received a 5-second penalty for speeding in the pit lane.' in text
+            assert 'Race recap' not in text and 'Race highlights' not in text
             assert 'My review' in text
         if user == 333:
             assert actions[0]['kwargs']['has_spoiler'] is True
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize('rich', [True, False])
-async def test_highlights_are_selected_per_recipient_and_groups_have_no_personal_passes(db_session, report, monkeypatch, rich):
-    monkeypatch.setenv('TELEGRAM_RICH_MESSAGES', '1' if rich else '0')
-    candidates = [dict(title='Crash for everyone', category='incident', score=100, published=1, url='crash', driver_code=''),
-                  dict(title='Penalty for everyone', category='penalty', score=90, published=2, url='penalty', driver_code=''),
-                  dict(title='VER retained pass', category='retained_overtake', score=80, published=3, url='ver', driver_code='VER'),
-                  dict(title='NOR retained pass', category='retained_overtake', score=80, published=4, url='nor', driver_code='NOR')]
+async def test_opted_in_highlights_are_personalized_and_localized(db_session, report, monkeypatch):
+    n.get_users_with_settings.return_value = [
+        (111, 'UTC', 60, 1, 0, False, 0, 'ru', True),
+        (222, 'UTC', 60, 1, 0, False, 0, 'en', True),
+    ]
+    candidates = [dict(title='Круг 4: Max Verstappen получил 5-секундный штраф.', category='penalty', score=90, published=1, url='penalty', driver_code=''),
+                  dict(title='VER retained pass', category='retained_overtake', score=80, published=2, url='ver', driver_code='VER')]
     monkeypatch.setattr(n, 'get_race_recap', AsyncMock(return_value={'status':'ready', 'items':[],
-        'chronicle':candidates[:2], 'highlight_candidates':candidates}))
-    monkeypatch.setattr(n, 'get_all_group_chats', AsyncMock(return_value=[-999]))
-    await n.check_and_send_results(None)
+        'commentary': {'status': 'ready'}, 'chronicle': candidates[:1], 'highlight_candidates': candidates}))
     season = datetime.now(timezone.utc).year
-    for user in (111, 222, -999):
-        stored = await (await db_session.conn.execute('SELECT payload FROM delivery_payloads WHERE event_key=?',
-                        (f'race-photo:{season}:17:{user}',))).fetchone()
-        assert stored is not None
-        payload = stored[0]
-        assert 'Crash for everyone' in payload and 'Penalty for everyone' in payload
-        assert ('VER retained pass' in payload) is (user == 111)
-        assert 'NOR retained pass' not in payload
+    await n.set_last_notified_round(season, 17)
+    await n.check_and_notify_race_recap(None)
+    for user in (111, 222):
+        row = await (await db_session.conn.execute('SELECT payload FROM delivery_payloads WHERE event_key=?',
+                     (f'race-recap-text:{season}:17:{user}',))).fetchone()
+        text = json.loads(row[0])['actions'][0]['kwargs']['text']
+        assert ('VER retained pass' in text) is (user == 111)
+        if user == 222:
+            assert 'Lap 4: Max Verstappen received a 5-second penalty.' in text
+            assert not re.search('[А-Яа-яЁё]', text)
+
+
+@pytest.mark.asyncio
+async def test_same_race_recap_cache_keeps_both_languages(monkeypatch, tmp_path):
+    from app import f1_data
+    from app.services import race_recap
+
+    monkeypatch.setattr(f1_data, '_REDIS_CLIENT', None)
+    monkeypatch.setattr(f1_data, '_fallback_cache_dir', tmp_path)
+
+    async def build(season, round_num):
+        return {'items': [{'title': bot_text('{{0}} выиграл гонку', 'ANT')}]}
+
+    source = AsyncMock(side_effect=build)
+    monkeypatch.setattr(race_recap, '_build_race_recap', source)
+    for language, title in [('ru', 'ANT выиграл гонку'), ('en', 'ANT won the race'), ('ru', 'ANT выиграл гонку')]:
+        with bot_locale(language):
+            result = await race_recap.get_race_recap(2088, 23)
+        assert result['items'][0]['title'] == title
+    assert source.await_count == 2

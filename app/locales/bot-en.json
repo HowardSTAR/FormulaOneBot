@@ -518,6 +518,7 @@
   "📊 Сравнение {{0}} · {{1}}\n{{2}} / {{3}}\n\nОфициальный зачёт, включая спринты и корректировки. Нижний график — изменение очков за уик-энд.": "📊 Compare {{0}} · {{1}}\n{{2}} / {{3}}\n\nOfficial standings include sprints and adjustments. The lower chart shows the points change each weekend.",
   "📤 Отправляю результат...": "📤 Sending the results…",
   "📨 <b>Новое сообщение от пользователя!</b>\n👤 Имя: {{0}}\n🔗 Username: @{{1}}": "📨 <b>A new message from the user!</b>\n⁇  Name: {{0}}\n🔗 Username: @{{1}}",
+  "📰 <b>Рекап гонки · {{0}}</b>": "📰 <b>Race recap · {{0}}</b>",
   "🔄 Рассылаю 4 уведомления {{0}} пользователям...": "I am sending out 4 notifications {{0}} users",
   "🔄 Рассылаю итоги голосования {{0}} пользователям...": "I am sending out the results of the vote {{0}} users",
   "🔒 Приём прогнозов закрыт. Сохранённый прогноз можно посмотреть по кнопке ниже.": "🔒 Predictions are closed. Use the button below to view your saved prediction.",

@@ -126,7 +126,17 @@ async def dispatch(bot, row):
     from app.utils.safe_send import _apply_sound_preference
     from app.utils.notifications import GROUP_TIMEZONE, is_quiet_hours
     from app.session_reminders import session_enabled, reminder_enabled
+    key = row['event_key']
+    if key.startswith('race-recap:'):
+        return 'cancelled', 'legacy_duplicate_race_results', None, 0
     async with connection() as conn:
+        if key.startswith('race-recap-text:'):
+            preference = await (await conn.execute(
+                'SELECT race_recap_enabled FROM users WHERE telegram_id=? AND archived_at IS NULL',
+                (row['telegram_id'],),
+            )).fetchone()
+            if not preference or not preference[0]:
+                return 'cancelled', 'preference_changed', None, 0
         progress = await (await conn.execute('SELECT step FROM delivery_progress WHERE event_key=? AND recipient=?', (row['event_key'],row['telegram_id']))).fetchone()
         owner = await (await conn.execute('SELECT timezone,reminder_sessions,role,notify_before,notify_before_mask FROM users WHERE telegram_id=? AND archived_at IS NULL',(row['telegram_id'],))).fetchone()
     if row['event_key'].startswith('reminder:') and row['telegram_id'] > 0:

@@ -4,7 +4,7 @@ import time
 
 from app.utils.process_lock import ProcessLock
 
-LATEST_VERSION = 5
+LATEST_VERSION = 6
 
 
 async def migrate(database):
@@ -32,7 +32,9 @@ async def migrate(database):
         from app.migrations.championship import upgrade as championship_upgrade
         from app.migrations.home_favorites import upgrade as home_favorites_upgrade
         from app.migrations.language import upgrade as language_upgrade
-        for version, upgrade in ((2, runtime_upgrade), (3, championship_upgrade), (4, home_favorites_upgrade), (5, language_upgrade)):
+        from app.migrations.race_recap import upgrade as race_recap_upgrade
+        for version, upgrade in ((2, runtime_upgrade), (3, championship_upgrade), (4, home_favorites_upgrade),
+                                 (5, language_upgrade), (6, race_recap_upgrade)):
             if version in applied:
                 continue
             await conn.execute('BEGIN IMMEDIATE')

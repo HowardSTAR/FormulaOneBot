@@ -326,3 +326,21 @@ async def test_rich_rejection_keeps_image_and_persists_text_step(queue, monkeypa
     bot.send_photo.assert_awaited_once()
     bot.send_message.assert_awaited_once()
     bot.send_rich_message.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_pending_legacy_recap_is_cancelled_and_opt_out_cancels_new_recap(queue):
+    from app.services.delivery_adapters import queued_message
+
+    for user in (1, 2):
+        await queued_message(None, user, "New recap", delivery_key="race-recap-text:2026:22")
+    await queued_message(None, 2, "Old duplicate", delivery_key="race-recap:2026:22")
+    await queue.conn.execute("UPDATE users SET race_recap_enabled=1 WHERE telegram_id=2")
+    await queue.conn.commit()
+
+    bot = SimpleNamespace(send_message=AsyncMock(return_value=SimpleNamespace(message_id=1)))
+    await outbox.drain(bot)
+    assert bot.send_message.await_count == 1
+    assert bot.send_message.await_args.kwargs["chat_id"] == 2
+    assert await outbox.delivery_counts("race-recap-text:2026:22:1") == {"cancelled": 1}
+    assert await outbox.delivery_counts("race-recap:2026:22:2") == {"cancelled": 1}

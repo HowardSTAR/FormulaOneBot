@@ -59,6 +59,10 @@ async def test_account_settings_shared_with_bot_and_legacy_client(api_client):
     assert (await get_user_settings(999888))["reminder_sessions"] == 0
     await update_user_setting(999888, "reminder_sessions", 12)
     assert (await api_client.get("/api/account/settings")).json()["reminder_sessions"] == 12
+    assert (await api_client.post("/api/account/settings", json=body | {"race_recap_enabled": True})).status_code == 200
+    assert (await get_user_settings(999888))["race_recap_enabled"] is True
+    await api_client.post("/api/settings", json=body)
+    assert (await api_client.get("/api/account/settings")).json()["race_recap_enabled"] is True
     for invalid in (-1, 32, True, "4"):
         assert (await api_client.post("/api/account/settings", json=body | {"reminder_sessions": invalid})).status_code == 422
 

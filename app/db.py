@@ -133,7 +133,7 @@ async def get_user_settings(telegram_id) -> dict:
     await get_or_create_user(tg_id)
 
     # Ищем по telegram_id и достаем новый столбец notifications_enabled
-    async with db.conn.execute("SELECT timezone, notify_before, notifications_enabled, reminder_sessions, results_spoiler, notify_before_mask FROM users WHERE telegram_id = ?",
+    async with db.conn.execute("SELECT timezone, notify_before, notifications_enabled, reminder_sessions, results_spoiler, notify_before_mask, race_recap_enabled FROM users WHERE telegram_id = ?",
                                (tg_id,)) as cursor:
         row = await cursor.fetchone()
         if row:
@@ -143,13 +143,14 @@ async def get_user_settings(telegram_id) -> dict:
                 "notify_before_minutes": reminder_intervals(row[5], row[1]),
                 "reminder_sessions": row[3],
                 "results_spoiler": bool(row[4]),
+                "race_recap_enabled": bool(row[6]),
                 "timezone": row['timezone'] if 'timezone' in keys else row[0] or "Europe/Moscow",
                 "notify_before": row['notify_before'] if 'notify_before' in keys else (
                     row[1] if row[1] is not None else 60),
                 "notifications_enabled": bool(
                     row['notifications_enabled'] if 'notifications_enabled' in keys else row[2])
             }
-        return {"timezone": "Europe/Moscow", "notify_before": 60, "notify_before_minutes": [60], "notifications_enabled": False, "reminder_sessions": 31, "results_spoiler": False}
+        return {"timezone": "Europe/Moscow", "notify_before": 60, "notify_before_minutes": [60], "notifications_enabled": False, "reminder_sessions": 31, "results_spoiler": False, "race_recap_enabled": False}
 
 
 async def toggle_notification_interval(telegram_id: int, minutes: int) -> list[int]:

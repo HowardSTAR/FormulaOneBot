@@ -15,7 +15,7 @@ import { Link, useBlocker } from 'react-router-dom';
 import { FIXED_TIMEZONE_OPTIONS, timezoneName } from '../../helpers/presentation';
 import { NOTIFY_OPTIONS, selectedIntervals, toggleInterval } from '../../helpers/reminderIntervals';
 
-type SettingsResponse = { timezone?: string; notify_before?: number; notify_before_minutes?: number[]; notifications_enabled?: boolean; reminder_sessions?: number; results_spoiler?: boolean };
+type SettingsResponse = { timezone?: string; notify_before?: number; notify_before_minutes?: number[]; notifications_enabled?: boolean; reminder_sessions?: number; results_spoiler?: boolean; race_recap_enabled?: boolean };
 const SESSION_OPTIONS = [
   { bit: 1, icon: 'drivers', label: "Свободные заезды", detail: "FP1, FP2 и FP3" },
   { bit: 2, icon: 'quali', label: "Квалификация", detail: "Борьба за стартовую решётку" },
@@ -33,6 +33,7 @@ function SettingsPage({ embedded = false }: { embedded?: boolean }) {
   const [notifyBeforeMinutes, setNotifyBeforeMinutes] = useState<number[]>([60]);
   const [notificationsEnabled, setNotificationsEnabled] = useState(false);
   const [reminderSessions, setReminderSessions] = useState(31);
+  const [raceRecapEnabled, setRaceRecapEnabled] = useState(false);
   const [resultsSpoiler, setResultsSpoiler] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [clockTick, setClockTick] = useState(() => Date.now());
@@ -41,7 +42,7 @@ function SettingsPage({ embedded = false }: { embedded?: boolean }) {
   const [error, setError] = useState("");
   const [saved, setSaved] = useState('');
   const [attempt, setAttempt] = useState(0);
-  const draft = JSON.stringify({timezone, notify_before: notifyBeforeMinutes[0] ?? notifyBefore, notify_before_minutes: notifyBeforeMinutes, notifications_enabled: notificationsEnabled, reminder_sessions: reminderSessions, results_spoiler: resultsSpoiler});
+  const draft = JSON.stringify({timezone, notify_before: notifyBeforeMinutes[0] ?? notifyBefore, notify_before_minutes: notifyBeforeMinutes, notifications_enabled: notificationsEnabled, reminder_sessions: reminderSessions, results_spoiler: resultsSpoiler, race_recap_enabled: raceRecapEnabled});
   const dirty = loaded && draft !== saved;
   const blocker = useBlocker(({currentLocation, nextLocation}) => dirty && currentLocation.pathname !== nextLocation.pathname);
   useEffect(() => {
@@ -91,7 +92,8 @@ function SettingsPage({ embedded = false }: { embedded?: boolean }) {
         if (s?.notifications_enabled !== undefined) setNotificationsEnabled(Boolean(s.notifications_enabled));
         setReminderSessions(s.reminder_sessions ?? 31);
         setResultsSpoiler(Boolean(s.results_spoiler));
-        setSaved(JSON.stringify({timezone: s.timezone || 'Etc/GMT-3', notify_before: intervals[0] ?? s.notify_before ?? 60, notify_before_minutes: intervals, notifications_enabled: Boolean(s.notifications_enabled), reminder_sessions: s.reminder_sessions ?? 31, results_spoiler: Boolean(s.results_spoiler)}));
+        setRaceRecapEnabled(Boolean(s.race_recap_enabled));
+        setSaved(JSON.stringify({timezone: s.timezone || 'Etc/GMT-3', notify_before: intervals[0] ?? s.notify_before ?? 60, notify_before_minutes: intervals, notifications_enabled: Boolean(s.notifications_enabled), reminder_sessions: s.reminder_sessions ?? 31, results_spoiler: Boolean(s.results_spoiler), race_recap_enabled: Boolean(s.race_recap_enabled)}));
         setLoaded(true);
       })
       .catch(() => { if (!cancelled) setError("Не удалось загрузить настройки. Попробуйте повторить запрос."); });
@@ -182,8 +184,8 @@ function SettingsPage({ embedded = false }: { embedded?: boolean }) {
               {loaded && notifyBeforeMinutes.length === 0 && <p role="status">{t('Напоминания о старте выключены. Результаты и другие сообщения остаются без изменений.')}</p>}
             </fieldset>
             <fieldset className="settings-sessions" disabled={!loaded || saving} aria-describedby="settings-sessions-hint">
-              <legend>{t('О каких сессиях напоминать')}</legend>
-              <p id="settings-sessions-hint">{t('Выбор действует в боте и на сайте. Результаты сессий приходят независимо от напоминаний.')}</p>
+              <legend>{t('Сессии и рекап гонки')}</legend>
+              <p id="settings-sessions-hint">{t('Итоги гонки приходят всем. Рекап можно включить отдельно.')}</p>
               <div className="settings-session-grid">
               {SESSION_OPTIONS.map(({ bit, icon, label, detail }) => (
                 <label key={bit} className={`settings-session${bit === 4 ? ' settings-session-race' : ''}`}>
@@ -192,6 +194,11 @@ function SettingsPage({ embedded = false }: { embedded?: boolean }) {
                   <input name="reminder_sessions" value={bit} type="checkbox" checked={Boolean(reminderSessions & bit)} onChange={() => { hapticSelection(); setReminderSessions((current) => current ^ bit); }} />
                 </label>
               ))}
+              <label className="settings-session">
+                <HomeIcon name="history" />
+                <span><strong>{t('Рекап гонки')}</strong><small>{t('Отдельный разбор и интересные моменты после гонки')}</small></span>
+                <input name="race_recap_enabled" type="checkbox" checked={raceRecapEnabled} onChange={(event) => { hapticSelection(); setRaceRecapEnabled(event.target.checked); }} />
+              </label>
               </div>
               {loaded && reminderSessions === 0 && <p role="status">{t('Напоминания о начале сессий отключены. Остальные уведомления остаются без изменений.')}</p>}
             </fieldset>

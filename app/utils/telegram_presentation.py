@@ -38,7 +38,7 @@ def table(headers, rows):
     ])
 
 
-def race_card(event_name, season, round_num, rows, recap, *, photo=None, favorites=""):
+def race_card(event_name, season, round_num, rows, recap=None, *, photo=None, favorites=""):
     """Rows are the already verified classification, not live positions."""
     ordered = sorted(rows, key=lambda row: int(row["pos"]) if str(row.get("pos", "")).isdigit() else 999)
     cells = [[row.get("pos", "—"), row.get("driver", "—"), row.get("points", "—")] for row in ordered]
@@ -51,9 +51,11 @@ def race_card(event_name, season, round_num, rows, recap, *, photo=None, favorit
         blocks.append(table([bot_text("Место"), bot_text("Пилот"), bot_text("Очки")], cells[:5]))
         blocks.append(InputRichBlockDetails(summary=bot_text("Полная классификация"), blocks=[table([bot_text("Место"), bot_text("Пилот"), bot_text("Очки")], cells)]))
     else:
-        blocks.append(InputRichBlockParagraph(text=recap.get("note") or bot_text("Ждём подтверждённую классификацию.")))
+        blocks.append(InputRichBlockParagraph(text=(recap or {}).get("note") or bot_text("Ждём подтверждённую классификацию.")))
     if favorites:
         blocks.append(InputRichBlockParagraph(text=RichTextSpoiler(text=favorites)))
+    if recap is None:
+        return InputRichMessage(blocks=blocks)
     for item in recap.get("items", [])[:3]:
         blocks.extend([InputRichBlockSectionHeading(text=item["title"], size=5), InputRichBlockParagraph(text=item["text"])])
     if recap.get("chronicle"):
@@ -65,14 +67,14 @@ def race_card(event_name, season, round_num, rows, recap, *, photo=None, favorit
     return InputRichMessage(blocks=blocks)
 
 
-def race_fallback(event_name, season, round_num, rows, recap, *, favorites=""):
+def race_fallback(event_name, season, round_num, rows, recap=None, *, favorites=""):
     from app.services.race_recap import format_recap_telegram
     classification = "\n".join(escape(bot_text('{{0}}. {{1}} · {{2}} очк.', str(row.get('pos', '—')), str(row.get('driver', '—')), str(row.get('points', '—')))) for row in rows)
-    details = format_recap_telegram(recap) or escape(recap.get("note", ""))
+    details = (format_recap_telegram(recap) or escape(recap.get("note", ""))) if recap is not None else ""
     return (bot_text('🏁 <b>{{0}}</b> · {{1}}, этап {{2}}\n\n', str(escape(event_name)), str(season), str(round_num))
             + (f'<tg-spoiler>{escape(favorites)}</tg-spoiler>\n\n' if favorites else '')
             + details + "\n\n" + classification
-            + bot_text('\n\nИзменения чемпионата — за весь уик-энд.'))
+            + (bot_text('\n\nИзменения чемпионата — за весь уик-энд.') if recap is not None else "")).rstrip()
 
 
 def review_card(review):

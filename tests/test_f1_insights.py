@@ -134,7 +134,7 @@ async def test_waiting_recap_does_not_request_championship(monkeypatch):
     monkeypatch.setattr(recap, "get_race_results_async", AsyncMock(return_value=pd.DataFrame()))
     loader = AsyncMock(side_effect=AssertionError("must not load standings"))
     monkeypatch.setattr(recap, "get_driver_standings_async", loader)
-    result = await recap.get_race_recap.__wrapped__(2025, 1)
+    result = await recap._build_race_recap(2025, 1)
     assert result["status"] == "waiting"
     loader.assert_not_awaited()
 
@@ -145,11 +145,11 @@ async def test_ready_and_partial_recap_have_consistent_scope(monkeypatch):
     monkeypatch.setattr(recap, "get_race_results_async", AsyncMock(return_value=pd.DataFrame(race_rows())))
     monkeypatch.setattr(recap, "get_driver_standings_async", AsyncMock(return_value=pd.DataFrame([driver("a", 1, 100), driver("b", 2, 80)])))
     monkeypatch.setattr(recap, "get_constructor_standings_async", AsyncMock(return_value=pd.DataFrame([team("one", 1, 100), team("two", 2, 80)])))
-    result = await recap.get_race_recap.__wrapped__(2025, 2)
+    result = await recap._build_race_recap(2025, 2)
     assert result["status"] == "ready"
     assert "включая спринт" in result["note"]
     monkeypatch.setattr(recap, "get_constructor_standings_async", AsyncMock(side_effect=RuntimeError("429")))
-    result = await recap.get_race_recap.__wrapped__(2025, 2)
+    result = await recap._build_race_recap(2025, 2)
     assert result["status"] == "partial"
     assert not any(item["category"].startswith("constructors") for item in result["items"])
 
@@ -223,7 +223,7 @@ async def test_stale_driver_history_cannot_prove_first_podium(monkeypatch):
     monkeypatch.setattr(recap, "get_driver_standings_async", AsyncMock(return_value=pd.DataFrame([driver("a", 1, 100), driver("b", 2, 80), driver("c", 3, 70)])))
     monkeypatch.setattr(recap, "get_constructor_standings_async", AsyncMock(return_value=pd.DataFrame()))
     monkeypatch.setattr(recap, "driver_season_finishes", AsyncMock(return_value=[{"round": 1, "position": 4, "id": "a"}]))
-    result = await recap.get_race_recap.__wrapped__(2025, 2)
+    result = await recap._build_race_recap(2025, 2)
     assert not any(item["category"].startswith("first_podium") for item in result["items"])
 
 

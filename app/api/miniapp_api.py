@@ -235,6 +235,7 @@ class SettingsRequest(BaseModel):
     notifications_enabled: bool = False
     reminder_sessions: Optional[int] = Field(default=None, ge=0, le=31, strict=True)
     results_spoiler: Optional[bool] = None
+    race_recap_enabled: Optional[bool] = Field(default=None, strict=True)
     notify_before_minutes: Optional[List[int]] = Field(default=None, max_length=5)
 
     @field_validator("notify_before_minutes", mode="before")
@@ -309,12 +310,13 @@ async def api_save_settings(
 
 @web_app.get("/api/account/settings")
 async def api_account_settings(user_id: int = Depends(get_prediction_user_id)):
-    async with db.conn.execute("SELECT timezone,notify_before,notifications_enabled,reminder_sessions,results_spoiler,notify_before_mask FROM users WHERE id=?", (user_id,)) as cursor:
+    async with db.conn.execute("SELECT timezone,notify_before,notifications_enabled,reminder_sessions,results_spoiler,notify_before_mask,race_recap_enabled FROM users WHERE id=?", (user_id,)) as cursor:
         row = await cursor.fetchone()
     if row is None:
         raise HTTPException(404, "Account not found")
     from app.session_reminders import reminder_intervals
     result = dict(row)
+    result["race_recap_enabled"] = bool(result["race_recap_enabled"])
     result["notify_before_minutes"] = reminder_intervals(result.pop("notify_before_mask"), result["notify_before"])
     return result
 
@@ -326,9 +328,9 @@ async def api_save_account_settings(settings: SettingsRequest, user_id: int = De
     mask = interval_mask(minutes) if minutes is not None else None
     legacy = minutes[0] if minutes else settings.notify_before
     async with db.write_lock:
-        await db.conn.execute("UPDATE users SET timezone=?,notify_before=?,notify_before_mask=COALESCE(?,notify_before_mask),notifications_enabled=?,reminder_sessions=COALESCE(?,reminder_sessions),results_spoiler=COALESCE(?,results_spoiler),updated_at=CURRENT_TIMESTAMP WHERE id=?",
+        await db.conn.execute("UPDATE users SET timezone=?,notify_before=?,notify_before_mask=COALESCE(?,notify_before_mask),notifications_enabled=?,reminder_sessions=COALESCE(?,reminder_sessions),results_spoiler=COALESCE(?,results_spoiler),race_recap_enabled=COALESCE(?,race_recap_enabled),updated_at=CURRENT_TIMESTAMP WHERE id=?",
                               (settings.timezone,legacy,mask,int(settings.notifications_enabled),settings.reminder_sessions,
-                               int(settings.results_spoiler) if settings.results_spoiler is not None else None,user_id))
+                               settings.results_spoiler,settings.race_recap_enabled,user_id))
         await db.conn.commit()
     return {"status": "ok"}
 

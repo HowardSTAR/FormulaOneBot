@@ -1,5 +1,5 @@
 """Deterministic, evidence-based race recap. No AI, narrative guesses or writes."""
-from app.utils.localized_text import bot_text
+from app.utils.localized_text import BOT_LANGUAGE, bot_locale, bot_text
 from app.services.recap_highlight_text import telegram_highlight_title
 import asyncio
 import math
@@ -127,8 +127,17 @@ def build_recap(race: list[dict], before: list[dict], after: list[dict],
             for item in sorted(candidates, key=lambda item: -item["priority"])[:3]]
 
 
-@cache_result(ttl=120, key_prefix="race_recap_v3")
 async def get_race_recap(season: int, round_num: int) -> dict:
+    return await _cached_race_recap(season, round_num, BOT_LANGUAGE.get())
+
+
+@cache_result(ttl=120, key_prefix="race_recap_v4")
+async def _cached_race_recap(season: int, round_num: int, language: str) -> dict:
+    with bot_locale(language):
+        return await _build_race_recap(season, round_num)
+
+
+async def _build_race_recap(season: int, round_num: int) -> dict:
     race = await get_race_results_async(season, round_num)
     rows = classified_rows(race)
     if not rows:

@@ -3343,5 +3343,8 @@
   "✓ Бейдж профиля": "✓ Profile badge",
   "✓ Получен": "✓ Received",
   "✓ Условие выполнено": "✓ Condition fulfilled",
-  "🏁 Старт / финиш": "⁇  Start/Finish"
+  "🏁 Старт / финиш": "⁇  Start/Finish",
+  "Итоги гонки приходят всем. Рекап можно включить отдельно.": "Everyone receives the race results. You can turn on the race recap separately.",
+  "Отдельный разбор и интересные моменты после гонки": "A separate race analysis and highlights after the finish",
+  "Сессии и рекап гонки": "Sessions and race recap"
 }

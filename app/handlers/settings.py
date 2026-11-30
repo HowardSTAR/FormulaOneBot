@@ -228,17 +228,21 @@ async def show_session_settings(callback, state):
         if english:
             label = labels[bit]
         kb.button(text=f"{'✅' if mask & bit else '⬜'} {label}", callback_data=f"session_toggle:{bit}", style="success" if mask & bit else None)
+    recap_enabled = settings.get("race_recap_enabled", False)
+    recap_label = "Race recap" if english else "Рекап гонки"
+    kb.button(text=f"{'✅' if recap_enabled else '⬜'} {recap_label}", callback_data="race_recap_toggle",
+              style="success" if recap_enabled else None)
     kb.button(text="« Back" if english else "« Назад", callback_data="back_to_settings")
     kb.adjust(1)
     text = (
         "🏁 Напоминания о сессиях\n\nВыберите нужные сессии. Изменения сохраняются сразу и действуют в боте и на сайте.\n"
-        "По умолчанию выбраны все. Push включается отдельно на странице уведомлений."
+        "Итоги гонки приходят всем. Включите «Рекап гонки», чтобы отдельно получать разбор и интересные моменты."
     )
     if english:
         text = (
             "🏁 Session reminders\n\n"
             "Choose the sessions you want reminders for. Changes are saved immediately and apply to the bot and the website.\n"
-            "All sessions are selected by default. You can enable push separately on the Notifications page."
+            "Everyone receives the race results. Turn on Race recap to also get the race analysis and highlights."
         )
     await callback.message.edit_text(text, reply_markup=kb.as_markup())
     await state.set_state(SettingsSG.choosing_sessions)
@@ -260,6 +264,16 @@ async def cb_toggle_session(callback: types.CallbackQuery, state: FSMContext):
     async with db.write_lock:
         await db.conn.execute("UPDATE users SET reminder_sessions=(reminder_sessions | ?) - (reminder_sessions & ?) WHERE telegram_id=?",
                               (bit, bit, callback.from_user.id))
+        await db.conn.commit()
+    await show_session_settings(callback, state)
+
+
+@settings_router.callback_query(F.data == "race_recap_toggle", SettingsSG.choosing_sessions)
+async def cb_toggle_race_recap(callback: types.CallbackQuery, state: FSMContext):
+    await safe_answer_callback(callback)
+    async with db.write_lock:
+        await db.conn.execute("UPDATE users SET race_recap_enabled=1-race_recap_enabled WHERE telegram_id=?",
+                              (callback.from_user.id,))
         await db.conn.commit()
     await show_session_settings(callback, state)
 
