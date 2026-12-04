@@ -149,12 +149,13 @@ def test_sprint_prediction_window_uses_fp1_and_sprint_qualifying_cutoff():
 
 
 @pytest.mark.asyncio
-async def test_prediction_open_notification_dispatches_at_fp1(api_client, monkeypatch):
+async def test_prediction_open_notification_publishes_to_inbox_at_fp1(api_client, monkeypatch):
     from app.db import db
     await db.conn.execute('INSERT INTO users(telegram_id) VALUES(12345)')
     await db.conn.commit()
-    monkeypatch.setattr('app.services.prediction_notifications.publish_web', AsyncMock())
-    """The polling worker sends the invitation on its first tick inside the FP1 window."""
+    publish = AsyncMock()
+    monkeypatch.setattr('app.services.prediction_notifications.publish_web', publish)
+    monkeypatch.setenv('MINI_APP_URL', 'https://example.test')
     from app.services.prediction_notifications import check_and_notify_predictions
 
     now = datetime.now(timezone.utc)
@@ -185,8 +186,11 @@ async def test_prediction_open_notification_dispatches_at_fp1(api_client, monkey
     ) as mark_state:
         await check_and_notify_predictions(bot)
 
-    bot.send_message.assert_awaited_once()
-    assert "Открыт приём прогнозов" in bot.send_message.await_args.kwargs["text"]
+    bot.send_message.assert_not_awaited()
+    publish.assert_awaited_once()
+    assert publish.await_args.args[0] == f"prediction-open:{now.year}:8"
+    assert "Открыт приём прогнозов" in publish.await_args.args[2]
+    assert publish.await_args.args[3] == "/predictions?tab=form"
     mark_state.assert_awaited_once_with(now.year, 8, "opened_sent")
 
 

@@ -4,9 +4,10 @@ from itertools import product
 import pytest
 from PIL import Image
 
+from app.db import db
 from app.services import profile_avatar, user_profiles
 from app.services.account_link_service import AccountLinkService
-from test_user_profiles import participant
+from test_user_profiles import participant, publish_profile
 
 
 @pytest.mark.asyncio
@@ -15,6 +16,8 @@ async def test_avatar_save_public_read_validation_and_isolation(api_client):
     assert original['avatar'] == profile_avatar.DEFAULT
     choice = dict(helmet='cobalt', suit='mint', background='gold')
     assert (await api_client.patch('/api/profiles/me/avatar', json=choice)).status_code == 200
+    assert (await api_client.get(f"/api/profiles/{original['user_id']}")).status_code == 404
+    await publish_profile(db, original["user_id"])
     public = (await api_client.get(f"/api/profiles/{original['user_id']}")).json()
     assert public['avatar'] == choice and public['style'] == original['style']
     for bad in [dict(choice, helmet='../../.env'), dict(choice, user_id=42), {'helmet': 'mint'}]:

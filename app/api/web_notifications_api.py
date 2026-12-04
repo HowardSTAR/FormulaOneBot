@@ -32,12 +32,14 @@ async def inbox(before: int = Query(0, ge=0), user_id: int = Depends(require_hyb
                   "reminder": reminder_metadata(r['event_key'], r['expires'])} for r in rows[:30]]
         from app.services.companion import delivery_allowed
         from app.services.session_alerts import without_forecast_note
-        owner = await (await conn.execute(
-            "SELECT id,notification_channel,notification_topics,timezone,language FROM users WHERE id=?", (user_id,),
-        )).fetchone()
+        owner = None
         for item, row in zip(items, rows):
             if not item["reminder"]:
                 continue
+            if owner is None:
+                owner = await (await conn.execute(
+                    "SELECT id,notification_channel,notification_topics,timezone,language FROM users WHERE id=?", (user_id,),
+                )).fetchone()
             _, season, round_num, kind, *_ = row["event_key"].split(":")
             snapshot = await (await conn.execute(
                 "SELECT starts,cancelled FROM session_reminder_schedule WHERE season=? AND round=? AND kind=?",

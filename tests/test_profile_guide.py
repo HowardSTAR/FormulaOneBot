@@ -1,6 +1,7 @@
 import pytest
 
 from app.services import user_profiles as profiles
+from test_user_profiles import publish_profile
 
 
 @pytest.mark.asyncio
@@ -16,6 +17,9 @@ async def test_profile_guide_is_per_account_private_and_survives_linking(db_sess
     await profiles.finish_profile_guide(first,'completed')
     assert (await profiles.profile(first,first))['profile_guide_seen'] is True
     assert (await profiles.profile(second,second))['profile_guide_seen'] is False
+    assert await profiles.profile(first,second) is None
+    assert await profiles.profile(first,-1) is None
+    await publish_profile(db_session, first)
     assert 'profile_guide_seen' not in await profiles.profile(first,second)
     assert 'profile_guide_seen' not in await profiles.profile(first,-1)
     from app.services.account_link_service import AccountLinkService

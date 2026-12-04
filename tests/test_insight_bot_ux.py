@@ -1,4 +1,4 @@
-"""Bot UX checks without Telegram requests or database writes."""
+"""Bot UX checks without Telegram requests."""
 import asyncio
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -54,13 +54,15 @@ async def test_long_wait_explains_work_is_still_running(monkeypatch):
     msg.bot.send_chat_action.assert_not_awaited()
 
 
-async def test_start_menu_is_compact_and_secondary_actions_remain_discoverable(monkeypatch):
+async def test_start_menu_is_compact_and_secondary_actions_remain_discoverable(monkeypatch, db_session):
     from app.handlers import start
     from app.utils.bot_menu import SECTIONS
     msg, _ = message()
     msg.from_user = SimpleNamespace(id=123)
     monkeypatch.setattr(start, 'get_or_create_user', AsyncMock(return_value=1))
     monkeypatch.setattr(start, 'get_language', AsyncMock(return_value='ru'))
+    await db_session.conn.execute("INSERT INTO users(id,telegram_id,companion_interest) VALUES(1,123,'weekend')")
+    await db_session.conn.commit()
     await start.cmd_start(msg, SimpleNamespace(clear=AsyncMock()))
     keyboard = msg.answer.call_args.kwargs['reply_markup']
     labels = [button.text for row in keyboard.keyboard for button in row]

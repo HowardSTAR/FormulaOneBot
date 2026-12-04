@@ -40,18 +40,25 @@ async def test_non_https_configuration_cannot_generate_a_broken_telegram_button(
 @pytest.mark.asyncio
 async def test_prediction_notifications_contain_destination_buttons(monkeypatch, api_client):
     from app.db import db
-    await db.conn.execute('INSERT INTO users(telegram_id) VALUES(123)')
+    cursor = await db.conn.execute("INSERT INTO users(telegram_id,notification_channel,notification_topics) VALUES(123,'telegram',2)")
+    await db.conn.execute('''INSERT INTO race_predictions(user_id,season,round,pole_driver,
+        winner_driver,second_driver,third_driver,fourth_driver,fifth_driver,fastest_lap_driver,
+        first_retirement_driver,safety_car) VALUES (?,2026,15,'VER','VER','NOR','PIA','LEC','HAM','VER','SAI',1)''',
+        (cursor.lastrowid,))
     await db.conn.commit()
-    monkeypatch.setattr('app.services.prediction_notifications.publish_web', AsyncMock())
+    publish = AsyncMock()
+    monkeypatch.setattr('app.services.prediction_notifications.publish_web', publish)
     monkeypatch.setenv("MINI_APP_URL", "https://example.test")
     bot = AsyncMock()
-    event = {"event_name": "Italian <Grand Prix>", "round": 15}
+    event = {"event_name": "Italian <Grand Prix>", "season": 2026, "round": 15}
     users = [(123, "UTC")]
     assert await _send_prediction_opened(bot, event, users, schedule=[event]) == 1
-    opened = bot.send_message.await_args.kwargs
-    assert opened["reply_markup"].inline_keyboard[0][0].web_app.url.endswith("/predictions?tab=form")
-    assert "&lt;Grand Prix&gt;" in opened["text"]
-    assert "\n\n\n" not in opened["text"]
+    bot.send_message.assert_not_awaited()
+    opened = publish.await_args.args
+    assert opened[0] == "prediction-open:2026:15"
+    assert opened[3] == "/predictions?tab=form"
+    assert "&lt;Grand Prix&gt;" in opened[2]
+    assert "\n\n\n" not in opened[2]
     assert await _send_prediction_results(bot, event, [], users) == 1
     results = bot.send_message.await_args.kwargs
     parts = urlsplit(results["reply_markup"].inline_keyboard[0][0].web_app.url)
