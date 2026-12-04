@@ -18,6 +18,12 @@ from app.utils.mini_app_links import mini_app_button
 from app.utils.telegram_presentation import personal_buttons
 
 
+@pytest.fixture(autouse=True)
+def enable_optional_analytics(monkeypatch):
+    monkeypatch.setenv('ANALYTICS_ENABLED', 'true')
+    monkeypatch.setenv('POSTHOG_ENABLED', 'true')
+
+
 @pytest_asyncio.fixture
 async def tracking(temp_db_path, monkeypatch):
     database = Database(temp_db_path)
@@ -27,6 +33,12 @@ async def tracking(temp_db_path, monkeypatch):
         monkeypatch.setattr(module, 'db', database)
     monkeypatch.setenv('MINI_APP_URL', 'https://example.test/?source=telegram')
     await database.conn.executemany('INSERT INTO users(id,telegram_id) VALUES(?,?)', [(1, 101), (2, 102)])
+    # Explicitly subscribe the fictional recipients to forecast results.
+    await database.conn.execute("UPDATE users SET notification_channel='inbox', notification_topics=10")
+    await database.conn.executemany('''INSERT INTO race_predictions(user_id,season,round,pole_driver,
+        winner_driver,second_driver,third_driver,fourth_driver,fifth_driver,fastest_lap_driver,
+        first_retirement_driver,safety_car,points,max_points) VALUES (?,2026,16,'VER','VER','NOR','PIA','LEC','HAM','VER','SAI',1,0,40)''',
+        [(1,), (2,)])
     await database.conn.executemany('INSERT INTO web_notification_members VALUES(?,?)', [(1, time.time()-60), (2, time.time()-60)])
     await database.conn.commit()
     auth = AsyncMock(return_value=1)

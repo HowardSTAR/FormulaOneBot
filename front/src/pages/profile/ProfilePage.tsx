@@ -116,7 +116,7 @@ export default function ProfilePage({ embedded = false }: { embedded?: boolean }
       <section className="profile-panel profile-activity profile-activity--records" data-profile-guide="records"><div className="profile-panel-art profile-panel-art--track" aria-hidden="true"><img src={`${import.meta.env.BASE_URL}race-game/assets/emerald-loop-track.png`} alt="" width="512" height="512" loading="lazy" /></div><h2>{translatePage("Рекорды на трассах")}</h2><div className="profile-activity-body">{profile.records.length ? profile.records.map(record => <div className="profile-record" key={record.track_id}><div><strong>{record.track_name}</strong><p>{translatePage("Заездов: ")}{record.attempts}</p></div><b>{lapTime(record.best_time_ms)}</b></div>) : <p className="profile-muted">{translatePage("Пока нет опубликованных рекордов на трассах.")}</p>}</div>{profile.is_owner && <Link className="profile-panel-action" to="/race-game">{translatePage("На трассу →")}</Link>}</section></div>
       </section>
       <ProfileTrophies key={profile.user_id} userId={profile.user_id} owner={profile.is_owner} onBadge={updateTrophyBadge} />
-      <ProfileFavorites favorites={profile.favorites || { drivers: [], teams: [] }} owner={profile.is_owner} />
+      {profile.is_owner && <ProfileFavorites favorites={profile.favorites || { drivers: [], teams: [] }} owner />}
       {profile.is_owner && <SupporterLeague season={profile.season} supporter={profile.supporter} />}
       </div>
       {notice && <p role="status" className="profile-notice">{translatePage(notice)}</p>}

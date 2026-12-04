@@ -7,7 +7,7 @@ This register documents provenance and license status. A file is not cleared for
 - Inter — Google Fonts / upstream project — SIL Open Font License 1.1.
 - Space Grotesk — Google Fonts / upstream project — SIL Open Font License 1.1.
 
-The frontend currently requests these fonts from Google Fonts. This external request must be reflected in the Privacy Policy or replaced with properly licensed self-hosted files in a later asset change.
+The frontend serves licensed WOFF2 files locally through `front/src/assets/fonts.css`; it makes no runtime request to Google Fonts. Sources and OFL notices are recorded in `front/src/assets/fonts/README.md`.
 
 ## Flags
 

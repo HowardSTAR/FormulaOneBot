@@ -36,6 +36,7 @@ async def optional_account(request: Request):
 class ShareRequest(BaseModel):
     kind: Literal['profile', 'prediction', 'race', 'league', 'recap', 'history']
     consent: Literal[True]
+    consent_version: Literal['2026-12-02'] | None = None
     season: int = Field(default=2026, ge=1950, le=2100)
     round: int = Field(default=1, ge=1, le=40)
     track_id: str = 'emerald-loop-v2'
@@ -47,6 +48,8 @@ class ShareRequest(BaseModel):
 
     @model_validator(mode='after')
     def valid_context(self):
+        if self.kind in {'profile', 'prediction', 'race', 'league'} and self.consent_version is None:
+            raise ValueError('Обновите страницу и подтвердите публикацию данных')
         current = datetime.now(timezone.utc).year
         if self.season > current: raise ValueError('Сезон ещё не начался')
         if self.kind == 'race' and self.track_id not in TRACKS: raise ValueError('Неизвестная версия трассы')
@@ -98,6 +101,11 @@ class EventRequest(BaseModel):
 @router.post('/event')
 async def event(body: EventRequest, request: Request, response: Response, user_id=Depends(optional_account)):
     if request.headers.get('sec-fetch-site') == 'cross-site': raise HTTPException(403, 'Cross-site tracking is not supported')
+    from app.privacy import analytics_enabled
+    if not analytics_enabled():
+        response.delete_cookie('turbotears_visitor', path='/')
+        response.headers['Cache-Control'] = 'no-store'
+        return {'ok': True}
     try: visitor = str(uuid.UUID(request.cookies.get('turbotears_visitor', '')))
     except ValueError: visitor = str(uuid.uuid4())
     try:

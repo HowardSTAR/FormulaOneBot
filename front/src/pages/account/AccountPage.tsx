@@ -11,6 +11,7 @@ import { safeReturnPath } from '../../helpers/returnPath';
 import { boostyCheckFailureLabel, boostySubscriptionLabel, type BoostyStatus } from '../../helpers/boosty';
 import { checkBoostySubscription } from '../../helpers/boostyApi';
 import RegistrationWizard, { type RegistrationProfile } from './RegistrationWizard';
+import { RegistrationLegalNotice } from '../../components/RegistrationLegalNotice';
 import { defaultAvatar } from '../profile/avatar';
 import { PasswordField } from '../../components/PasswordField';
 import { useLoginCooldown } from './useLoginCooldown';
@@ -375,6 +376,7 @@ export default function AccountPage({ embedded = false }: { embedded?: boolean }
             {mode === 'register' && <>
               {passwordError && <p id="registration-password-error" className="account-password-error" role="alert">{passwordError}</p>}
               <p id="registration-password-hint" className="account-hint">{translatePage("Пароль: от 15 до 128 символов. Используйте уникальную длинную фразу; можно с пробелами и кириллицей.")}</p><p className="account-hint">{translatePage("Далее — ник, аватар, любимые пилоты и команды. Каждый шаг откроется в отдельном окне.")}</p></>}
+            {mode === 'register' && <RegistrationLegalNotice />}
             {mode === "login" && (
               <button type="button" className="account-text-button" onClick={() => { setMode("forgot"); setError(""); setMessage(""); }}>{translatePage("Забыли пароль?")}</button>
             )}

@@ -31,6 +31,10 @@ CREATE TABLE IF NOT EXISTS engagement_shares (
     invite_token TEXT
 );
 CREATE INDEX IF NOT EXISTS engagement_shares_owner ON engagement_shares(owner_id,created);
+CREATE TABLE IF NOT EXISTS engagement_share_consents (
+    token TEXT PRIMARY KEY REFERENCES engagement_shares(token) ON DELETE CASCADE,
+    version TEXT NOT NULL, accepted REAL NOT NULL
+);
 CREATE TABLE IF NOT EXISTS engagement_referrals (
     user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
     referrer_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -112,6 +116,10 @@ async def row(token):
     if result is None:
         raise ValueError("Ссылка истекла или отозвана")
     result = dict(result)
+    if result['kind'] in {'profile', 'prediction', 'race', 'league'}:
+        receipt = await (await db.conn.execute('SELECT 1 FROM engagement_share_consents WHERE token=?', (token,))).fetchone()
+        if receipt is None:
+            raise ValueError('Создайте новую ссылку после подтверждения публикации')
     if result['kind'] == 'profile':
         owner = await (await db.conn.execute('SELECT telegram_id FROM users WHERE id=? AND archived_at IS NULL', (result['owner_id'],))).fetchone()
         if owner is None:
@@ -149,7 +157,7 @@ async def create_share(user_id, kind, options):
         raise PermissionError("Войдите, чтобы поделиться личным результатом")
     if kind == 'profile':
         from app.services.user_profiles import profile
-        person = await profile(user_id, -1, options['season'])
+        person = await profile(user_id, -1, options['season'], publication_preview=True)
         if person is None:
             raise ValueError('Профиль недоступен')
         best = person['best_prediction']
@@ -243,6 +251,9 @@ async def create_share(user_id, kind, options):
             raise ValueError("Слишком много карточек. Попробуйте позже.")
         await db.conn.execute("INSERT INTO engagement_shares(token,owner_id,kind,payload,target,created,expires,score_id,league_id,invite_token) VALUES(?,?,?,?,?,?,?,?,?,?)",
                               (token, user_id, kind, json.dumps(payload, ensure_ascii=False), target, now, now + 30 * 86400, score_id, league_id, invite))
+        if kind in {'profile', 'prediction', 'race', 'league'}:
+            await db.conn.execute('INSERT INTO engagement_share_consents VALUES(?,?,?)',
+                                  (token, '2026-12-02', now))
         await db.conn.commit()
     return token
 

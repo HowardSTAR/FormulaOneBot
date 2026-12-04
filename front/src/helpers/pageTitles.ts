@@ -13,5 +13,5 @@ export const pageTitles: Record<string, string> = {
 };
 export function pageTitle(path: string, t: (text: string) => string = text => text) {
   const title = path.startsWith('/share/') ? 'Карточка участника' : pageTitles[path] || 'Страница не найдена';
-  return `${t(title)} · F1Hub — ${t('проект TurboTears')}`;
+  return `${t(title)} · TurboTears`;
 }

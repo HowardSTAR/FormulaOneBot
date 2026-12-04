@@ -2,6 +2,8 @@ import { apiRequest } from './api';
 import { hasTelegramAuth } from './auth';
 import { pageTitles } from './pageTitles';
 
+const enabled = import.meta.env.VITE_ANALYTICS_ENABLED === 'true';
+
 export function analyticsPlatform() {
   if (hasTelegramAuth()) return 'telegram';
   if (window.matchMedia('(display-mode: standalone)').matches || (navigator as Navigator & { standalone?: boolean }).standalone) return 'pwa';
@@ -9,6 +11,7 @@ export function analyticsPlatform() {
 }
 
 export function trackPrediction(event: 'prediction_view' | 'prediction_start', season: number, round: number) {
+  if (!enabled) return;
   queue = queue.then(() => apiRequest('/api/analytics/event', { event, path: '/predictions', season, round, platform: analyticsPlatform() }, 'POST', 5000)).then(() => {}).catch(() => {});
 }
 
@@ -22,6 +25,7 @@ export function analyticsPath(path: string): string | null {
   return pageTitles[path] && !['/admin','/prediction-analytics','/reset-password'].includes(path) ? path : null;
 }
 export function trackAction(action: string, path = window.location.pathname, destination = '') {
+  if (!enabled) return;
   const safePath = analyticsPath(path);
   if (!safePath || !actions.has(action)) return;
   const key = `${safePath}:${action}:${destination}`;
@@ -34,6 +38,7 @@ export function trackAction(action: string, path = window.location.pathname, des
   queue = queue.then(() => apiRequest('/api/analytics/event', body, 'POST', 5000)).then(() => {}).catch(() => {});
 }
 export function trackScreen(path: string) {
+  if (!enabled) return;
   const safePath = analyticsPath(path);
   if (!safePath) return;
   queue = queue.then(async () => {
@@ -45,6 +50,7 @@ export function trackScreen(path: string) {
 
 /** Only stable action codes and public route names. Never collect text, values or query strings. */
 export function observeActions() {
+  if (!enabled) return;
   const click = (event: MouseEvent) => {
     const target = event.target instanceof Element ? event.target.closest('button,a,summary,[data-analytics-action]') : null;
     if (!target || target.matches(':disabled,[aria-disabled="true"]')) return;

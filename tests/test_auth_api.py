@@ -168,6 +168,11 @@ async def test_account_deletion_removes_linked_personal_data(temp_db_path, monke
             "INSERT INTO reflex_grid_scores(telegram_id, mode, difficulty, score, time_ms) VALUES (?, 'timed', 'easy', 10, 1000)",
             (telegram_id,),
         )
+        await database.conn.execute("INSERT INTO site_visits(visitor_id,user_id,path,bucket) VALUES ('browser',?,'/',1)", (user_id,))
+        await database.conn.execute("INSERT INTO telegram_delivery_batches VALUES ('delete-test','test',NULL,9999999999,0)")
+        await database.conn.execute("INSERT INTO telegram_deliveries(event_key,telegram_id,timezone,updated) VALUES ('delete-test',?,'UTC',0)", (telegram_id,))
+        await database.conn.execute("INSERT INTO delivery_progress VALUES ('delete-test',?,1)", (telegram_id,))
+        await database.conn.execute("INSERT INTO bot_reply_buttons VALUES (?,'test','test')", (str(telegram_id),))
         await database.conn.commit()
 
         rejected = await client.request(
@@ -195,6 +200,10 @@ async def test_account_deletion_removes_linked_personal_data(temp_db_path, monke
             ("reaction_leaderboard_profiles", "telegram_id", telegram_id),
             ("reaction_leaderboard_scores", "telegram_id", telegram_id),
             ("reflex_grid_scores", "telegram_id", telegram_id),
+            ("site_visits", "user_id", user_id),
+            ("telegram_deliveries", "telegram_id", telegram_id),
+            ("delivery_progress", "recipient", telegram_id),
+            ("bot_reply_buttons", "chat_id", str(telegram_id)),
         ):
             async with database.conn.execute(
                 f'SELECT COUNT(*) AS count FROM "{table}" WHERE "{column}" = ?',

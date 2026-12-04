@@ -29,6 +29,9 @@ def config():
     return host if valid else '', key
 
 async def enqueue(conn, event_id, visitor, user_id, event, properties, now=None):
+    from app.privacy import posthog_enabled
+    if not posthog_enabled():
+        return
     host, key = config()
     if not host or not key:
         return
@@ -40,13 +43,17 @@ async def enqueue(conn, event_id, visitor, user_id, event, properties, now=None)
         (event_id,user_id,json.dumps(payload),now))
 
 async def status(conn):
+    from app.privacy import posthog_enabled
     host,key = config()
     row = await (await conn.execute('''SELECT SUM(sent IS NULL) pending,SUM(sent IS NULL AND attempts>0) failed,
         MAX(sent) last_sent FROM posthog_outbox''')).fetchone()
-    return {'configured':bool(host and key),'pending':row['pending'] or 0,'failed':row['failed'] or 0,'last_sent':row['last_sent']}
+    return {'configured':bool(host and key and posthog_enabled()),'pending':row['pending'] or 0,'failed':row['failed'] or 0,'last_sent':row['last_sent']}
 
 async def confirmed_prediction(database, visitor, user_id, season, round_num):
     """Best-effort analytics after a committed save, once per account and round."""
+    from app.privacy import posthog_enabled
+    if not posthog_enabled():
+        return
     host,key = config()
     if not host or not key:
         return
@@ -81,6 +88,9 @@ async def _flush(database, session):
     async with database.write_lock:
         await database.conn.execute('DELETE FROM posthog_outbox WHERE created<?',(now-30*86400,))
         await database.conn.commit()
+    from app.privacy import posthog_enabled
+    if not posthog_enabled():
+        return
     host,key = config()
     if not host or not key:
         return

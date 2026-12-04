@@ -27,7 +27,7 @@ async def test_share_profile_curates_server_data_and_opens_for_guest(api_client,
     await db.conn.commit()
     from app.services.user_profiles import save_avatar
     await save_avatar(user_id, dict(helmet='mint', suit='cobalt', background='gold'))
-    response = await api_client.post('/api/engagement/shares', json={'kind':'profile','season':2026,'consent':True,'total_points':9999,'profile_style':{'color':'gold'}})
+    response = await api_client.post('/api/engagement/shares', json={'kind':'profile','season':2026,'consent':True,'consent_version':'2026-12-02','total_points':9999,'profile_style':{'color':'gold'}})
     assert response.status_code == 200, response.text
     card = response.json()
     assert card['total_points'] == card['best_points'] == 27
@@ -46,7 +46,7 @@ async def test_share_profile_curates_server_data_and_opens_for_guest(api_client,
     public = await api_client.get(f'/api/profiles/{user_id}?season=2026')
     assert public.status_code == 200
     assert public.json()['is_owner'] is False and len(public.json()['predictions']) == 1
-    assert (await api_client.post('/api/engagement/shares',json={'kind':'profile','consent':True})).status_code == 401
+    assert (await api_client.post('/api/engagement/shares',json={'kind':'profile','consent':True,'consent_version':'2026-12-02'})).status_code == 401
     await db.conn.execute('UPDATE reaction_leaderboard_profiles SET leaderboard_opt_in=0 WHERE telegram_id=999888')
     await db.conn.commit()
     assert (await api_client.get(f"/api/engagement/shares/{card['token']}/image.jpg")).status_code == 404
@@ -57,12 +57,21 @@ async def test_empty_profile_share_revocation_and_archive(api_client, monkeypatc
     monkeypatch.setattr(engagement, 'bot_username', AsyncMock(return_value=None))
     user_id = (await (await db.conn.execute('SELECT id FROM users WHERE telegram_id=999888')).fetchone())[0]
     web_app.dependency_overrides[optional_account] = lambda: user_id
-    create = lambda: api_client.post('/api/engagement/shares',json={'kind':'profile','consent':True})
+    # Opening a public URL or using a stale client must not grant publication.
+    web_app.dependency_overrides[optional_account] = lambda: None
+    assert (await api_client.get(f'/api/profiles/{user_id}')).status_code == 404
+    web_app.dependency_overrides[optional_account] = lambda: user_id
+    stale = await api_client.post('/api/engagement/shares', json={'kind': 'profile', 'consent': True})
+    assert stale.status_code == 422
+    create = lambda: api_client.post('/api/engagement/shares',json={'kind':'profile','consent':True,'consent_version':'2026-12-02'})
     card = (await create()).json()
     assert card['best_points'] is None and card['records'] == []
     assert (await api_client.get(f"/api/engagement/shares/{card['token']}/image.jpg")).status_code == 200
     assert (await api_client.post(f"/api/engagement/shares/{card['token']}/revoke")).status_code == 200
     assert (await api_client.get(f"/share/{card['token']}")).status_code == 404
+    web_app.dependency_overrides[optional_account] = lambda: None
+    assert (await api_client.get(f'/api/profiles/{user_id}')).status_code == 404
+    web_app.dependency_overrides[optional_account] = lambda: user_id
     card = (await create()).json()
     await db.conn.execute('UPDATE users SET archived_at=CURRENT_TIMESTAMP WHERE id=?', (user_id,))
     await db.conn.commit()

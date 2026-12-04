@@ -835,6 +835,14 @@ class AuthService:
                     raise InvalidCredentials("Пароль изменён. Войдите снова")
 
                 telegram_id = int(user["telegram_id"]) if user["telegram_id"] is not None else None
+                # This legacy analytics table has no users foreign key.
+                await conn.execute('DELETE FROM site_visits WHERE user_id=?', (int(user_id),))
+                # Public contact forms can be linked only by the supplied contact.
+                contacts = [str(value).strip().casefold() for value in
+                            (user['email'], user['telegram_username']) if value]
+                for contact in contacts:
+                    await conn.execute('''DELETE FROM admin_feedback_messages
+                        WHERE lower(trim(sender_contact)) IN (?,?)''', (contact, '@' + contact.lstrip('@')))
                 if telegram_id is not None:
                     for table in (
                         "event_reminder_sent",
@@ -844,6 +852,7 @@ class AuthService:
                         "reflex_grid_scores",
                         "telegram_login_codes",
                         "admin_feedback_messages",
+                        "telegram_deliveries",
                     ):
                         await conn.execute(
                             f'DELETE FROM "{table}" WHERE telegram_id = ?',
@@ -853,6 +862,8 @@ class AuthService:
                         "DELETE FROM telegram_link_sessions WHERE telegram_id = ?",
                         (telegram_id,),
                     )
+                    await conn.execute('DELETE FROM delivery_progress WHERE recipient=?', (telegram_id,))
+                    await conn.execute('DELETE FROM bot_reply_buttons WHERE chat_id=?', (str(telegram_id),))
                     await conn.execute(
                         "DELETE FROM account_merge_log WHERE telegram_id = ?",
                         (telegram_id,),

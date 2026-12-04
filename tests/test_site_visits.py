@@ -4,6 +4,12 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 
 
+@pytest.fixture(autouse=True)
+def enable_optional_analytics(monkeypatch):
+    monkeypatch.setenv('ANALYTICS_ENABLED', 'true')
+    monkeypatch.setenv('POSTHOG_ENABLED', 'true')
+
+
 @pytest.mark.asyncio
 async def test_menu_records_public_visit_and_screen_view(api_client):
     from app.db import db

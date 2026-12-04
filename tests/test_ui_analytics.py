@@ -5,6 +5,12 @@ import uuid
 import pytest
 
 
+@pytest.fixture(autouse=True)
+def enable_optional_analytics(monkeypatch):
+    monkeypatch.setenv('ANALYTICS_ENABLED', 'true')
+    monkeypatch.setenv('POSTHOG_ENABLED', 'true')
+
+
 @pytest.mark.asyncio
 async def test_ui_events_deduplicate_and_report_real_opens(api_client, monkeypatch):
     from app.db import db

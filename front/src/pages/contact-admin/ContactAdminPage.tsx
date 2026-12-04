@@ -1,5 +1,6 @@
 import { useLanguage as usePageLanguage } from '../../helpers/language';
 import { type FormEvent, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { BackButton } from '../../components/BackButton';
 import { HomeIcon } from '../index/HomeIcon';
 import { apiRequest } from '../../helpers/api';
@@ -89,6 +90,8 @@ export default function ContactAdminPage() {
           <strong>{error ? translatePage("Сообщение не отправлено") : translatePage("Сообщение доставлено администратору.")}</strong>
           <p>{error ? translatePage("{{0}} Текст сохранён в форме — попробуйте отправить ещё раз.", [(error)]) : translatePage("Контакт для ответа передан вместе с сообщением.")}</p>
         </div>}
+        <p>{translatePage('Имя, контакт и сообщение нужны для ответа на обращение и передаются администратору через Telegram. ')}
+          <Link to="/privacy" target="_blank" rel="noreferrer">{translatePage('Обработка и удаление данных')}</Link>.</p>
         <button type="submit" disabled={sending}><HomeIcon name="contact" />{sending ? translatePage("Отправляем…") : translatePage("Отправить в Telegram")}</button>
       </form>
     </div>

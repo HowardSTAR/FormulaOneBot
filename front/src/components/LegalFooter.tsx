@@ -6,10 +6,10 @@ export function LegalFooter() {
   return (
     <footer className="legal-footer">
       <div className="legal-footer-heading">
-        <strong>{translatePage("F1Hub · проект TurboTears")}</strong>
+        <strong>TurboTears</strong>
         <span>{translatePage("Независимая гоночная аналитика")}</span>
       </div>
-      <p>{translatePage("Независимый некоммерческий информационный проект для поклонников автоспорта. Проект не является официальным продуктом и не связан с Formula One Group, FIA, командами, гонщиками или организаторами этапов.")}</p>
+      <p>{translatePage("Независимый проект для поклонников автоспорта. Не связан с Formula One Group, FIA, командами, гонщиками и организаторами этапов.")}</p>
       <p lang="en" className="legal-footer-trademark">
         This website is unofficial and is not associated in any way with the Formula 1
         companies. F1, FORMULA ONE, FORMULA 1, FIA FORMULA ONE WORLD CHAMPIONSHIP,

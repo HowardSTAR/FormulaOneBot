@@ -12,6 +12,15 @@ async def participant(database, name='Гонщик', telegram_id=2099386):
     return cursor.lastrowid
 
 
+async def publish_profile(database, user_id):
+    await database.conn.execute("""INSERT INTO engagement_shares
+        (token,owner_id,kind,payload,target,created,expires) VALUES (? ,?,'profile','{}','/',0,9999999999)""",
+        (f'publication-{user_id}',user_id))
+    await database.conn.execute('INSERT INTO engagement_share_consents VALUES(?,?,0)',
+        (f'publication-{user_id}','2026-12-02'))
+    await database.conn.commit()
+
+
 async def membership(database, user_id, level):
     await database.conn.execute("INSERT OR REPLACE INTO boosty_memberships VALUES (?,'turbotears',1,1,?,1)", (user_id, level))
     await database.conn.commit()
@@ -58,12 +67,16 @@ async def test_profile_hides_pending_and_private_records_and_selects_best(db_ses
     await db_session.conn.execute("INSERT INTO race_game_scores(telegram_id,time_ms) VALUES (2099386,50000),(2099386,40000)")
     await db_session.conn.commit()
     own = await profiles.profile(user_id, user_id, 2026)
+    assert await profiles.profile(user_id, -1, 2026) is None
+    await publish_profile(db_session, user_id)
     public = await profiles.profile(user_id, -1, 2026)
     assert own['best_prediction']['round'] == 2
     assert own['total_points'] == 60
     assert len(own['predictions']) == 4 and len(public['predictions']) == 3
     assert own['records'][0]['best_time_ms'] == 40000 and own['records'][0]['attempts'] == 2
     assert public['records'] == []
+    assert 'winner_driver' not in public['predictions'][0]
+    assert 'pole_driver' not in public['best_prediction']
     assert (await profiles.profile(user_id, user_id, 2025))['best_prediction']['points'] == 39
     await db_session.conn.execute("INSERT INTO reaction_leaderboard_profiles(telegram_id,display_name,leaderboard_opt_in,prompt_seen) VALUES (2099386,'Test',1,1)")
     await db_session.conn.commit()
@@ -132,6 +145,9 @@ async def test_profile_api_validation_and_server_authorization(api_client):
     me = await api_client.get('/api/profiles/me?season=2026')
     assert me.status_code == 200 and me.headers['cache-control'] == 'no-store'
     user_id = me.json()['user_id']
+    assert (await api_client.get(f'/api/profiles/{user_id}')).status_code == 404
+    from app.db import db
+    await publish_profile(db, user_id)
     assert (await api_client.get(f'/api/profiles/{user_id}')).status_code == 200
     assert (await api_client.get('/api/profiles/987654')).status_code == 404
     assert (await api_client.get('/api/profiles/me?season=0')).status_code == 422
@@ -163,9 +179,12 @@ async def test_profile_favorites_belong_to_subject_not_viewer(db_session):
     await db_session.conn.commit()
     favorites = {'drivers': ['VER'], 'teams': ['McLaren']}
     assert (await profiles.profile(subject, subject))['favorites'] == favorites
-    assert (await profiles.profile(subject, viewer))['favorites'] == favorites
-    assert (await profiles.profile(subject, -1))['favorites'] == favorites
-    assert (await profiles.profile(viewer, subject))['favorites'] == {'drivers': ['NOR'], 'teams': []}
+    assert await profiles.profile(subject, viewer) is None
+    await publish_profile(db_session, subject)
+    assert (await profiles.profile(subject, viewer))['favorites'] == {'drivers': [], 'teams': []}
+    assert (await profiles.profile(subject, -1))['favorites'] == {'drivers': [], 'teams': []}
+    assert await profiles.profile(viewer, subject) is None
+    assert (await profiles.profile(viewer, viewer))['favorites'] == {'drivers': ['NOR'], 'teams': []}
     await db_session.conn.execute('DELETE FROM favorite_drivers WHERE user_id=?', (subject,))
     await db_session.conn.execute('DELETE FROM favorite_teams WHERE user_id=?', (subject,))
     await db_session.conn.commit()

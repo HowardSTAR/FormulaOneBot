@@ -72,7 +72,7 @@ async def trophy_badge(data: TrophyBadge, user_id: int = Depends(require_hybrid_
 async def public_trophies(profile_id: int, response: Response):
     response.headers['Cache-Control'] = 'no-store'
     # Resolve the subject without evaluating private progress for a visitor.
-    if profile_id not in await profiles.identities():
+    if profile_id not in await profiles.identities() or not await profiles.profile_is_public(profile_id):
         raise HTTPException(404, 'Профиль не найден')
     return await trophies.collection(profile_id)
 

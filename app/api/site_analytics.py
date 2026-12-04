@@ -9,8 +9,17 @@ from pydantic import BaseModel, Field
 
 from app.api.auth_api import COOKIE_NAME, require_hybrid_user_id
 from app.db import db
+from app.privacy import analytics_enabled
 
 router = APIRouter(prefix="/api/analytics", tags=["analytics"])
+
+
+def analytics_disabled(response: Response) -> bool:
+    if analytics_enabled():
+        return False
+    response.delete_cookie('turbotears_visitor', path='/')
+    response.headers['Cache-Control'] = 'no-store'
+    return True
 PUBLIC_ROUTES = frozenset(('/', '/menu', '/account', '/compare', '/constructor-details', '/team-principal',
     '/constructors', '/driver-details', '/drivers', '/history', '/community', '/favorites', '/next-race',
     '/quali-results', '/race-details', '/race-results', '/reaction-game', '/reflex-grid-game', '/race-game',
@@ -26,6 +35,8 @@ class Visit(BaseModel):
 
 @router.post("/visit")
 async def record_visit(body: Visit, request: Request, response: Response):
+    if analytics_disabled(response):
+        return {'ok': True}
     # Browsers send this on cross-origin requests; don't accept third-party traffic.
     if request.headers.get("sec-fetch-site") == "cross-site":
         raise HTTPException(403, "Cross-site tracking is not supported")
@@ -83,6 +94,8 @@ class NotificationEntry(Visit):
 
 @router.post('/notification-entry')
 async def notification_entry(body: NotificationEntry, request: Request, response: Response):
+    if analytics_disabled(response):
+        return {'ok': True}
     if request.headers.get('sec-fetch-site') == 'cross-site':
         raise HTTPException(403, 'Cross-site tracking is not supported')
     user_id = None
@@ -123,6 +136,8 @@ async def notification_entry(body: NotificationEntry, request: Request, response
 
 @router.post('/event')
 async def record_event(body: ProductEvent, request: Request, response: Response):
+    if analytics_disabled(response):
+        return {'ok': True}
     if request.headers.get('sec-fetch-site') == 'cross-site':
         raise HTTPException(403, 'Cross-site tracking is not supported')
     user_id = None

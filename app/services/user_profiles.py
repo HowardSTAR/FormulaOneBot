@@ -69,7 +69,15 @@ async def identities(database=None):
     return result
 
 
-async def profile(user_id, viewer_id, season=None):
+async def profile_is_public(user_id):
+    row = await (await db.conn.execute('''SELECT 1 FROM engagement_shares s
+        JOIN engagement_share_consents c ON c.token=s.token
+        WHERE s.owner_id=? AND s.kind='profile' AND s.revoked=0 AND s.expires>? LIMIT 1''',
+        (user_id, time.time()))).fetchone()
+    return row is not None
+
+
+async def profile(user_id, viewer_id, season=None, *, publication_preview=False):
     people = await identities()
     if user_id not in people:
         return None
@@ -77,7 +85,9 @@ async def profile(user_id, viewer_id, season=None):
     if season is None:
         season = datetime.now(timezone.utc).year
     own = user_id == viewer_id
-    # Only publish scored answers. Pending predictions belong to their author.
+    if not own and not publication_preview and not await profile_is_public(user_id):
+        return None
+    # Visitors see score summaries, never submitted answers or favourites.
     rows = await (await db.conn.execute("""
         SELECT p.*, r.event_name FROM race_predictions p
         LEFT JOIN prediction_round_results r ON r.season=p.season AND r.round=p.round
@@ -85,6 +95,9 @@ async def profile(user_id, viewer_id, season=None):
         ORDER BY p.round DESC
     """, (user_id, season, own))).fetchall()
     predictions = [{k: v for k, v in dict(row).items() if k not in {'user_id', 'breakdown_json'}} for row in rows]
+    if not own:
+        public_fields = {'season', 'round', 'points', 'max_points', 'event_name'}
+        predictions = [{k: v for k, v in item.items() if k in public_fields} for item in predictions]
     scored = [p for p in predictions if p['points'] is not None]
     best = max(scored, key=lambda p: (p['points'], -p['round']), default=None)
     records = []
@@ -108,7 +121,8 @@ async def profile(user_id, viewer_id, season=None):
             'avatar_options': profile_avatar.OPTIONS,
             **({'profile_guide_seen': bool(guide), 'email': user['email'],
                 'email_verified': bool(user['email_verified'])} if own else {}),
-            'favorites': {'drivers': sorted(favorite_drivers), 'teams': sorted(favorite_teams)}}
+            'favorites': {'drivers': sorted(favorite_drivers) if own else [],
+                          'teams': sorted(favorite_teams) if own else []}}
 
 
 async def finish_profile_guide(user_id, status):

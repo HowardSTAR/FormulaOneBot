@@ -1,4 +1,5 @@
 import { useLanguage as usePageLanguage } from '../../helpers/language';
+import { RegistrationLegalNotice } from '../../components/RegistrationLegalNotice';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { apiAssetUrl, apiRequest } from '../../helpers/api';
 import { avatarUrl, type Avatar } from '../profile/avatar';
@@ -174,6 +175,7 @@ export default function RegistrationWizard({ value, onChange, busy, error, onCom
         {step === 3 && <p className="registration-step-summary">{translatePage("Профиль «")}{value.display_name}{translatePage("» · Пилоты: ")}{value.favorite_drivers.length}{translatePage(" · Команды: ")}{value.favorite_teams.length}{translatePage(". После регистрации откроется профиль со знакомством с сайтом. Код из письма можно ввести там.")}</p>}
       </div>
       <footer className="registration-step-footer">
+        {step === 3 && <RegistrationLegalNotice />}
         {error && <p ref={errorNotice} tabIndex={-1} className="registration-step-error" role="alert">{translatePage(error)}</p>}
         <div><button type="button" className="account-secondary" disabled={busy} onClick={() => step ? setStep(step - 1) : onClose()}>{step ? translatePage("Назад") : translatePage("К email и паролю")}</button>
           <button className="account-primary" disabled={busy}>{busy ? translatePage("Создаём профиль…") : step === 3 ? translatePage("Создать профиль") : translatePage("Продолжить")}</button></div>

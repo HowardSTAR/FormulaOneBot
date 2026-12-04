@@ -1,13 +1,47 @@
 import { useLanguage as usePageLanguage } from '../helpers/language';
 import { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { apiRequest } from '../helpers/api';
 import { loadShareImage, sendCard, sharingEvent, type ShareCard, type ShareOptions } from '../helpers/sharing';
 import './sharing.css';
 
 export function ShareComposer({options, onClose}: {options: ShareOptions; onClose: () => void}) {
+  const [accepted, setAccepted] = useState(false);
+  if (!accepted) return <ShareConsent kind={options.kind} onAccept={() => setAccepted(true)} onClose={onClose} />;
   return options.kind === 'race'
     ? <RaceShareComposer key={options.track_id} options={options} onClose={onClose} />
     : <CardShareComposer key={JSON.stringify(options)} options={options} onClose={onClose} />;
+}
+
+function ShareConsent({kind, onAccept, onClose}: {kind: ShareOptions['kind']; onAccept: () => void; onClose: () => void}) {
+  const { t } = usePageLanguage();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const personal = ['profile', 'prediction', 'race', 'league'].includes(kind);
+  useEffect(() => {
+    const previous = document.activeElement as HTMLElement | null;
+    const element = dialog.current;
+    element?.showModal();
+    return () => { element?.close(); previous?.focus(); };
+  }, []);
+  const description = kind === 'profile'
+    ? 'По ссылке будут доступны ваш ник, аватар, оформление, статус поддержки, баллы по сезонам, опубликованные игровые результаты и награды. Избранное и ответы прогнозов останутся личными.'
+    : kind === 'prediction'
+      ? 'По ссылке будут доступны ваш ник, баллы и угаданные категории выбранного прогноза. Ответы прогноза останутся личными.'
+      : kind === 'race'
+        ? 'По ссылке будут доступны ваш ник, результат и траектория выбранного заезда. Другие участники смогут проехать с вашим призраком.'
+        : kind === 'league'
+          ? 'Ссылка откроет приглашение в выбранную лигу. Получатель сам подтвердит вступление.'
+          : 'Будет создана общедоступная карточка с фактами и ссылкой на выбранный раздел.';
+  return <dialog ref={dialog} className="share-dialog" aria-labelledby="share-consent-heading"
+    onCancel={event => { event.preventDefault(); onClose(); }}>
+    <header><h2 id="share-consent-heading">{t(personal ? 'Разрешить публикацию?' : 'Создать публичную ссылку?')}</h2>
+      <button type="button" onClick={onClose} aria-label={t('Закрыть отправку')}>×</button></header>
+    <p>{t(description)}</p>
+    <p>{t('Ссылка действует 30 дней и доступна каждому, кто её получит. Её можно отозвать в разделе «Сообщество». Копии у получателей могут сохраниться.')}</p>
+    <p><Link to="/privacy" target="_blank" rel="noreferrer">{t('Обработка и удаление данных')}</Link></p>
+    <div className="share-actions"><button type="button" onClick={onClose}>{t('Отмена')}</button>
+      <button type="button" className="share-primary" onClick={onAccept}>{t(personal ? 'Разрешить публикацию' : 'Создать ссылку')}</button></div>
+  </dialog>;
 }
 
 async function copyRaceLink(card: ShareCard): Promise<boolean> {
@@ -37,12 +71,11 @@ function RaceShareComposer({options, onClose}: {options: ShareOptions; onClose: 
   useEffect(() => {
     let active = true;
     // Reuse the pending creation during StrictMode's effect replay.
-    request.current ??= apiRequest<ShareCard>('/api/engagement/shares', {...options, consent: true}, 'POST', 150000);
+    request.current ??= apiRequest<ShareCard>('/api/engagement/shares', {...options, consent: true, consent_version: '2026-12-02'}, 'POST', 150000);
     void request.current.then(async created => {
       if (!active) return;
       setCard(created);
-      const copied = await copyRaceLink(created);
-      if (active) setStatus(copied ? 'Ссылка скопирована' : 'Нажмите «Скопировать» или скопируйте ссылку из поля.');
+      setStatus('Нажмите «Скопировать» или скопируйте ссылку из поля.');
     }).catch(e => {
       if (active) setError(e instanceof Error ? e.message : 'Не удалось создать карточку');
     });
@@ -90,8 +123,8 @@ function CardShareComposer({options, onClose}: {options: ShareOptions; onClose: 
   }, []);
   useEffect(() => {
     let active = true;
-    // A click on Share creates the card; effect replay must not create a second one.
-    request.current ??= apiRequest<ShareCard>('/api/engagement/shares', {...options, consent: true}, 'POST', 150000);
+    // Publication is confirmed before this component mounts.
+    request.current ??= apiRequest<ShareCard>('/api/engagement/shares', {...options, consent: true, consent_version: '2026-12-02'}, 'POST', 150000);
     void request.current.then(async created => {
       if (!active) return;
       setCard(created);
