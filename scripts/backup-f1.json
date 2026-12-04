@@ -1,0 +1,20 @@
+{
+  "host": "45.88.177.198",
+  "port": 22,
+  "user": "root",
+  "known_hosts": "backup-f1.known_hosts",
+  "age_recipient": "age1sj4vg03dcw7x2tj75utrsms7ykzmkpqr2l6j64huux43gfwa85lsget2n9",
+  "mac": {
+    "destination": "/Users/vislavdis/Library/Mobile Documents/com~apple~CloudDocs/backup_f1",
+    "ssh_identity": "~/.ssh/turbotears_backup",
+    "age": "/opt/homebrew/bin/age",
+    "time": "04:00"
+  },
+  "windows": {
+    "destination": "D:/backup - f1",
+    "ssh_identity": "%USERPROFILE%/.ssh/turbotears_backup",
+    "recovery_identity": "%USERPROFILE%/.turbotears-backup/recovery.agekey",
+    "age": "age.exe",
+    "time": "04:30"
+  }
+}

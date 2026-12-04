@@ -90,3 +90,6 @@ artifacts/championship-*.log
 # Frozen frontend local builds
 legacy/**/node_modules/
 legacy/**/dist/
+
+# macOS folder metadata.
+.DS_Store

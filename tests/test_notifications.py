@@ -110,7 +110,7 @@ def test_voting_results_deadline_matches_moscow_wednesday():
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("has_prediction_window", [True, False])
-async def test_two_hour_qualifying_reminder_is_replaced_by_prediction_closing(has_prediction_window):
+async def test_two_hour_qualifying_reminder_survives_prediction_closing(has_prediction_window):
     now = datetime.now(timezone.utc)
     event = {
         "round": 8, "event_name": "Test Grand Prix", "location": "Test",
@@ -125,7 +125,7 @@ async def test_two_hour_qualifying_reminder_is_replaced_by_prediction_closing(ha
          patch("app.utils.notifications.get_all_group_chats", new_callable=AsyncMock, return_value=[]), \
          patch("app.utils.notifications.safe_send_message", new_callable=AsyncMock) as send:
         await check_and_send_notifications(bot=object())
-    assert send.await_count == (0 if has_prediction_window else 1)
+    assert send.await_count == 1
 
 
 @pytest.mark.asyncio
@@ -215,7 +215,6 @@ async def test_check_and_send_results_does_not_mark_round_when_delivery_failed()
     with patch("app.utils.notifications.get_season_schedule_short_async", new_callable=AsyncMock) as m_sched, \
             patch("app.utils.notifications.get_last_notified_round", new_callable=AsyncMock) as m_last_notified, \
             patch("app.utils.notifications.get_race_results_async", new_callable=AsyncMock) as m_race_res, \
-            patch("app.utils.notifications.get_last_notified_voting_invite_round", new_callable=AsyncMock) as m_voting_inv, \
             patch("app.utils.notifications.get_users_favorites_for_notifications", new_callable=AsyncMock) as m_favs, \
             patch("app.utils.notifications.get_all_group_chats", new_callable=AsyncMock) as m_groups, \
             patch("app.utils.notifications.get_users_with_settings", side_effect=users_side_effect) as m_users, \
@@ -227,7 +226,6 @@ async def test_check_and_send_results_does_not_mark_round_when_delivery_failed()
         m_sched.return_value = schedule
         m_last_notified.return_value = None
         m_race_res.return_value = results_df
-        m_voting_inv.return_value = 5
         m_favs.return_value = {}
         m_groups.return_value = []
         m_driver_st.return_value = pd.DataFrame()
@@ -408,7 +406,6 @@ async def test_check_and_send_results_does_not_mark_round_when_rows_unparseable(
     with patch("app.utils.notifications.get_season_schedule_short_async", new_callable=AsyncMock) as m_sched, \
             patch("app.utils.notifications.get_last_notified_round", new_callable=AsyncMock) as m_last_notified, \
             patch("app.utils.notifications.get_race_results_async", new_callable=AsyncMock) as m_race_res, \
-            patch("app.utils.notifications.get_last_notified_voting_invite_round", new_callable=AsyncMock) as m_voting_inv, \
             patch("app.utils.notifications.get_users_favorites_for_notifications", new_callable=AsyncMock) as m_favs, \
             patch("app.utils.notifications.get_all_group_chats", new_callable=AsyncMock) as m_groups, \
             patch("app.utils.notifications.get_users_with_settings", side_effect=users_side_effect), \
@@ -417,7 +414,6 @@ async def test_check_and_send_results_does_not_mark_round_when_rows_unparseable(
         m_sched.return_value = schedule
         m_last_notified.return_value = None
         m_race_res.return_value = results_df
-        m_voting_inv.return_value = 6
         m_favs.return_value = {}
         m_groups.return_value = []
         m_driver_st.return_value = pd.DataFrame()
@@ -458,7 +454,7 @@ async def test_check_and_notify_quali_does_not_mark_round_when_no_rows():
 
 
 @pytest.mark.asyncio
-async def test_check_and_send_results_fallbacks_to_all_users_when_notifications_only_empty():
+async def test_check_and_send_results_skips_empty_recipients():
     """Legacy-режим: если notifications_only пуст, пост-гоночная рассылка идёт всем пользователям."""
     now = datetime.now(timezone.utc)
     schedule = [{
@@ -478,8 +474,8 @@ async def test_check_and_send_results_fallbacks_to_all_users_when_notifications_
     with patch("app.utils.notifications.get_season_schedule_short_async", new_callable=AsyncMock) as m_sched, \
             patch("app.utils.notifications.get_last_notified_round", new_callable=AsyncMock) as m_last_notified, \
             patch("app.utils.notifications.get_race_results_async", new_callable=AsyncMock) as m_race_res, \
-            patch("app.utils.notifications.get_last_notified_voting_invite_round", new_callable=AsyncMock) as m_voting_inv, \
             patch("app.utils.notifications.get_users_favorites_for_notifications", new_callable=AsyncMock) as m_favs, \
+            patch("app.utils.notifications.has_web_members", new_callable=AsyncMock, return_value=False), \
             patch("app.utils.notifications.get_all_group_chats", new_callable=AsyncMock) as m_groups, \
             patch("app.utils.notifications.get_users_with_settings", side_effect=users_side_effect), \
             patch("app.utils.notifications.get_driver_standings_async", new_callable=AsyncMock) as m_driver_st, \
@@ -490,7 +486,6 @@ async def test_check_and_send_results_fallbacks_to_all_users_when_notifications_
         m_sched.return_value = schedule
         m_last_notified.return_value = None
         m_race_res.return_value = results_df
-        m_voting_inv.return_value = 7
         m_favs.return_value = {}
         m_groups.return_value = []
         m_driver_st.return_value = pd.DataFrame()
@@ -499,7 +494,7 @@ async def test_check_and_send_results_fallbacks_to_all_users_when_notifications_
 
         await check_and_send_results(bot=object())
 
-    assert m_send_photo.await_count >= 1
+    m_send_photo.assert_not_awaited()
     assert m_set_notified.await_count == 1
 
 
@@ -556,7 +551,6 @@ async def test_race_results_include_spoiler_favorites_below_image(monkeypatch, n
     with patch("app.utils.notifications.get_season_schedule_short_async", new_callable=AsyncMock) as m_sched, \
             patch("app.utils.notifications.get_last_notified_round", new_callable=AsyncMock) as m_last, \
             patch("app.utils.notifications.get_race_results_async", new_callable=AsyncMock) as m_results, \
-            patch("app.utils.notifications.get_last_notified_voting_invite_round", new_callable=AsyncMock) as m_invite, \
             patch("app.utils.notifications.get_users_favorites_for_notifications", new_callable=AsyncMock) as m_favs, \
             patch("app.utils.notifications.get_all_group_chats", new_callable=AsyncMock) as m_groups, \
             patch("app.utils.notifications.get_users_with_settings", side_effect=users_side_effect), \
@@ -570,7 +564,6 @@ async def test_race_results_include_spoiler_favorites_below_image(monkeypatch, n
         m_sched.return_value = schedule
         m_last.return_value = None
         m_results.return_value = results_df
-        m_invite.return_value = 9
         m_favs.return_value = {111: {"drivers": ["VER"], "teams": ["Red Bull"]}}
         m_groups.return_value = [-100] if group else []
         m_standings.return_value = pd.DataFrame()

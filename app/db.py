@@ -115,7 +115,7 @@ async def get_or_create_user(telegram_id) -> int:
             return row['id'] if hasattr(row, 'keys') else row[0]
 
     # Создаем, заполняя именно telegram_id
-    await db.conn.execute("INSERT OR IGNORE INTO users (telegram_id) VALUES (?)", (tg_id,))
+    await db.conn.execute("INSERT OR IGNORE INTO users (telegram_id, reminder_sessions, notification_topics, notification_channel) VALUES (?, 0, 0, 'inbox')", (tg_id,))
     await db.conn.commit()
 
     # Возвращаем внутренний id базы
@@ -133,7 +133,7 @@ async def get_user_settings(telegram_id) -> dict:
     await get_or_create_user(tg_id)
 
     # Ищем по telegram_id и достаем новый столбец notifications_enabled
-    async with db.conn.execute("SELECT timezone, notify_before, notifications_enabled, reminder_sessions, results_spoiler, notify_before_mask, race_recap_enabled FROM users WHERE telegram_id = ?",
+    async with db.conn.execute("SELECT timezone, notify_before, notifications_enabled, reminder_sessions, results_spoiler, notify_before_mask, race_recap_enabled, notification_channel FROM users WHERE telegram_id = ?",
                                (tg_id,)) as cursor:
         row = await cursor.fetchone()
         if row:
@@ -144,6 +144,7 @@ async def get_user_settings(telegram_id) -> dict:
                 "reminder_sessions": row[3],
                 "results_spoiler": bool(row[4]),
                 "race_recap_enabled": bool(row[6]),
+                "notification_channel": row[7],
                 "timezone": row['timezone'] if 'timezone' in keys else row[0] or "Europe/Moscow",
                 "notify_before": row['notify_before'] if 'notify_before' in keys else (
                     row[1] if row[1] is not None else 60),

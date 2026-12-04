@@ -1,3 +1,5 @@
+from html import escape
+
 from aiogram import Router, F, types
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import Command
@@ -10,6 +12,10 @@ from app.db import get_user_settings, update_user_setting, toggle_notification_i
 from app.db import db
 from app.utils.bot_language import telegram_language
 from app.session_reminders import SESSION_OPTIONS
+from app.services.companion import CHANNELS
+from app.services.session_alerts import SESSION_LABELS, next_alert, quiet_at, upcoming_for_settings
+from app.utils.time_tools import format_race_time
+from app.utils.mini_app_links import mini_app_button
 from app.utils.safe_send import safe_answer_callback
 
 settings_router = Router()
@@ -101,6 +107,10 @@ async def _show_main_settings(message_or_callback, state: FSMContext, user_id: i
     intervals = user_settings["notify_before_minutes"]
     notifications_enabled = user_settings.get("notifications_enabled", False)
     results_spoiler = user_settings.get("results_spoiler", False)
+    channel = user_settings.get("notification_channel")
+    channel_labels = {key: (ru, en) for key, ru, en in CHANNELS}
+    delivery = channel_labels.get(channel, ("Подключённые каналы", "Connected channels"))
+    english = await telegram_language(user_id) == "en"
 
     # 2. Форматируем часовой пояс
     tz_label = "Неизвестно"
@@ -122,6 +132,7 @@ async def _show_main_settings(message_or_callback, state: FSMContext, user_id: i
         "⚙️ <b>Настройки TurboTears</b>\n\n"
         f"🌍 <b>Часовой пояс:</b> {tz_label}\n"
         f"{reminder_line}"
+        f"<b>Доставка:</b> {delivery[0]}\n"
         f"<b>Звук сообщений Telegram:</b> {notif_status}\n\n"
         f"<b>Результаты:</b> {'фото скрыты спойлером' if results_spoiler else 'видны сразу'}\n\n"
         "Сообщения приходят в обоих режимах. «Без звука» отключает только звук в Telegram.\n\n"
@@ -137,7 +148,7 @@ async def _show_main_settings(message_or_callback, state: FSMContext, user_id: i
     kb.button(text="Язык / Language", callback_data="language:open")
     kb.button(text="❌ Закрыть", callback_data="close_settings")
     kb.button(text="🏁 Выбрать сессии для напоминаний", callback_data="change_sessions")
-    if await telegram_language(user_id) == "en":
+    if english:
         sound = "🔔 On" if notifications_enabled else "🔕 Silent"
         results = "photos hidden behind spoilers" if results_spoiler else "shown immediately"
         reminder_times = ", ".join(f"{minutes} min" for minutes in intervals)
@@ -146,6 +157,7 @@ async def _show_main_settings(message_or_callback, state: FSMContext, user_id: i
             "⚙️ <b>TurboTears settings</b>\n\n"
             f"🌍 <b>Time zone:</b> {tz}\n"
             f"{reminders}\n"
+            f"<b>Delivery:</b> {delivery[1]}\n"
             f"<b>Telegram message sound:</b> {sound}\n"
             f"<b>Results:</b> {results}\n\n"
             "Messages still arrive in silent mode. Notifications are silent from 21:00 to 10:00 in your time zone.\n\n"
@@ -159,17 +171,46 @@ async def _show_main_settings(message_or_callback, state: FSMContext, user_id: i
         kb.button(text="Language / Язык", callback_data="language:open")
         kb.button(text="❌ Close", callback_data="close_settings")
         kb.button(text="🏁 Select sessions for reminders", callback_data="change_sessions")
+    if intervals and user_settings.get("reminder_sessions"):
+        try:
+            now, schedule = await upcoming_for_settings()
+            upcoming = next_alert(schedule, user_settings["reminder_sessions"], intervals, now)
+        except Exception:
+            upcoming = None
+            line = "The reminder schedule is unavailable." if english else "Расписание напоминаний временно недоступно."
+        else:
+            line = "There are no upcoming reminders." if english else "Ближайших напоминаний пока нет."
+        if upcoming:
+            due, start, kind, event = upcoming
+            session = SESSION_LABELS[kind][int(english)]
+            title = "Next reminder" if english else "Ближайшее напоминание"
+            start_label, due_label = ("Starts", "Reminder") if english else ("Старт", "Напомним")
+            line = (f"<b>{title}</b>\n{session} · {escape(str(event.get('event_name') or 'Grand Prix'))}"
+                    f"\n{start_label} {escape(format_race_time(start.isoformat(), tz))}\n{due_label} {escape(format_race_time(due.isoformat(), tz))}")
+            if channel in (None, "telegram"):
+                audible = notifications_enabled and not quiet_at(due, tz)
+                delivery_label = ("with sound" if audible else "silent") if english else ("со звуком" if audible else "без звука")
+                line += f" · Telegram · {delivery_label}"
+            else:
+                line += f" · {delivery[int(english)]}"
+        text += f"\n\n{line}"
+    kb.button(text="Notification preferences" if english else "Категории и доставка", callback_data="companion:settings")
     kb.adjust(1)  # Кнопки в один столбец
 
+    keyboard = kb.as_markup()
+    if channel == "web":
+        push = await mini_app_button(message_or_callback.bot, "Enable device push" if english else "Включить push на устройстве", "/notifications")
+        if push:
+            keyboard.inline_keyboard.insert(0, push.inline_keyboard[0])
     await state.update_data(settings=user_settings)
 
     if isinstance(message_or_callback, types.CallbackQuery):
         try:
-            await message_or_callback.message.edit_text(text, reply_markup=kb.as_markup(), parse_mode="HTML")
+            await message_or_callback.message.edit_text(text, reply_markup=keyboard, parse_mode="HTML")
         except TelegramBadRequest:
             pass  # Игнорируем ошибку, если текст не изменился (пользователь спамит по кнопке)
     else:
-        await message_or_callback.answer(text, reply_markup=kb.as_markup(), parse_mode="HTML")
+        await message_or_callback.answer(text, reply_markup=keyboard, parse_mode="HTML")
 
     await state.set_state(SettingsSG.main_menu)
 
@@ -218,6 +259,13 @@ async def show_notify_settings(callback, state):
     await state.set_state(SettingsSG.choosing_notify)
 
 
+@settings_router.callback_query(F.data == "companion:settings", SettingsSG.main_menu)
+async def choose_delivery(callback: types.CallbackQuery, state: FSMContext):
+    from app.handlers.companion import open_alert_settings
+    await safe_answer_callback(callback)
+    await open_alert_settings(callback, state)
+
+
 async def show_session_settings(callback, state):
     settings = await get_user_settings(callback.from_user.id)
     mask = settings["reminder_sessions"]
@@ -229,20 +277,20 @@ async def show_session_settings(callback, state):
             label = labels[bit]
         kb.button(text=f"{'✅' if mask & bit else '⬜'} {label}", callback_data=f"session_toggle:{bit}", style="success" if mask & bit else None)
     recap_enabled = settings.get("race_recap_enabled", False)
-    recap_label = "Race recap" if english else "Рекап гонки"
+    recap_label = "Recap in the results card" if english else "Разбор в карточке итогов"
     kb.button(text=f"{'✅' if recap_enabled else '⬜'} {recap_label}", callback_data="race_recap_toggle",
               style="success" if recap_enabled else None)
     kb.button(text="« Back" if english else "« Назад", callback_data="back_to_settings")
     kb.adjust(1)
     text = (
         "🏁 Напоминания о сессиях\n\nВыберите нужные сессии. Изменения сохраняются сразу и действуют в боте и на сайте.\n"
-        "Итоги гонки приходят всем. Включите «Рекап гонки», чтобы отдельно получать разбор и интересные моменты."
+        "Включите разбор, чтобы добавить главные моменты в сообщение с итогами."
     )
     if english:
         text = (
             "🏁 Session reminders\n\n"
             "Choose the sessions you want reminders for. Changes are saved immediately and apply to the bot and the website.\n"
-            "Everyone receives the race results. Turn on Race recap to also get the race analysis and highlights."
+            "Turn on the recap to add highlights to the results message."
         )
     await callback.message.edit_text(text, reply_markup=kb.as_markup())
     await state.set_state(SettingsSG.choosing_sessions)

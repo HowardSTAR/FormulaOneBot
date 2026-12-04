@@ -14,7 +14,7 @@ from app.bot import create_bot_and_dispatcher
 from app.config import get_settings
 from app.db import db
 from app.f1_data import init_redis_cache, close_redis_cache
-from app.handlers import account_link, menu, start, races, drivers, teams, favorites, secret, settings, compare, feedback, groups, insights, telegram_features, guest
+from app.handlers import account_link, menu, start, races, drivers, teams, favorites, secret, settings, compare, feedback, groups, insights, telegram_features, guest, companion
 from app.middlewares.error_logging import ErrorLoggingMiddleware
 from app.middlewares.language import LanguageMiddleware
 
@@ -110,6 +110,7 @@ async def main():
         menu.router,  # navigation must win over year/feedback text-input states
         insights.router,
         start.router,
+        companion.router,
         races.router,
         drivers.router,
         teams.router,

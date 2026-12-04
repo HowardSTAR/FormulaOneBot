@@ -1,237 +1,247 @@
-import { useLanguage as usePageLanguage } from '../helpers/language';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { apiRequest } from '../helpers/api';
 import { useAuthState } from '../helpers/auth';
-import { HomeIcon } from '../pages/index/HomeIcon';
-import { useHeroData } from '../context/useHeroData';
-import { formatTimezoneLabel, getDisplayTimezone } from '../helpers/timezone';
-import { ONBOARDING_CHANGED, ONBOARDING_START, onboardingSteps, readOnboarding, saveOnboarding } from '../helpers/onboarding';
+import { useLanguage } from '../helpers/language';
+import {
+  interests, notificationChannels, notificationTopics, ONBOARDING_CHANGED, ONBOARDING_START,
+  readOnboarding, saveOnboarding, type Channel, type CompanionPreferences, type Interest,
+} from '../helpers/onboarding';
 import './first-visit-guide.css';
 
-type Phase = 'leaving' | 'loading' | 'entering' | 'ready';
-const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const sessions = [
+  { bit: 4, label: 'Гонка' }, { bit: 1, label: 'Практики FP1–FP3' },
+  { bit: 2, label: 'Квалификация' }, { bit: 8, label: 'Спринт-квалификация' },
+  { bit: 16, label: 'Спринт' },
+];
 
-/** A guided workspace: the real page scrolls beside/above the instructions. */
 export function FirstVisitGuide() {
-  const { t: translatePage } = usePageLanguage();
-  const navigate = useNavigate();
+  const { t } = useLanguage();
   const { pathname } = useLocation();
-  const { loaded } = useHeroData();
+  const navigate = useNavigate();
   const auth = useAuthState();
-  const steps = useMemo(() => onboardingSteps.filter(item => !('memberOnly' in item) || auth.signedIn), [auth.signedIn]);
-  const [stage, setStage] = useState<number | null>(() => readOnboarding() ? null : 0);
-  const [started, setStarted] = useState(false);
-  const [phase, setPhase] = useState<Phase>('loading');
-  const phaseRef = useRef<Phase>('loading');
-  const changingRoute = useRef(false);
-  const changeTimer = useRef<number | null>(null);
-  const panel = useRef<HTMLElement>(null);
-  const active = stage !== null && auth.loaded && (started || pathname === '/' && loaded);
-  // A sign-in change can shorten the tour while it is open.
-  const currentStage = Math.min(stage ?? 0, steps.length - 1);
-  const step = steps[currentStage];
-  const timezone = formatTimezoneLabel(getDisplayTimezone());
-  const updatePhase = useCallback((next: Phase) => { phaseRef.current = next; setPhase(next); }, []);
+  const body = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLElement | null>(null);
+  const title = useRef<HTMLHeadingElement>(null);
+  const offered = useRef({ guest: false, account: false });
+  const seeded = useRef(false);
+  const isHome = pathname === '/';
+  const [open, setOpen] = useState(false);
+  const [step, setStep] = useState(1);
+  const [pref, setPref] = useState<CompanionPreferences | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const [interest, setInterest] = useState<Interest>(() => readOnboarding()?.interest ?? 'weekend');
+  const [channel, setChannel] = useState<Channel>('inbox');
+  const [sessionMask, setSessionMask] = useState(0);
+  const [topics, setTopics] = useState(0);
+  const [sound, setSound] = useState(false);
+  const accountMode = auth.signedIn && pref !== null;
+  const [attempt, setAttempt] = useState(0);
+  const canLoad = isHome || open;
 
-  const finish = useCallback((status: 'completed' | 'skipped') => {
-    if (changeTimer.current !== null) window.clearTimeout(changeTimer.current);
-    changingRoute.current = false;
-    saveOnboarding(status);
-    setStage(null);
-    setStarted(false);
-    updatePhase('loading');
-    if (status === 'completed') navigate('/', { replace: true });
-  }, [navigate, updatePhase]);
-
+  const replay = useEffectEvent(() => {
+    trigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setStep(1);
+    setError('');
+    setOpen(true);
+    setAttempt(value => value + 1);
+    if (!isHome) navigate('/');
+  });
   useEffect(() => {
-    const start = () => {
-      if (changeTimer.current !== null) window.clearTimeout(changeTimer.current);
-      changingRoute.current = true;
-      setStarted(true);
-      setStage(0);
-      updatePhase('loading');
-      navigate(steps[0].route, { replace: true });
-    };
+    const start = () => replay();
     window.addEventListener(ONBOARDING_START, start);
     return () => window.removeEventListener(ONBOARDING_START, start);
-  }, [navigate, steps, updatePhase]);
+  }, []);
 
-  const goTo = (index: number) => {
-    if (!active) {
-      setStarted(true);
-      setStage(index);
-      updatePhase('loading');
-      navigate(steps[index].route, { replace: true });
+  useEffect(() => {
+    if (!auth.loaded || !canLoad) return;
+    if (!auth.signedIn) {
+      if (!offered.current.guest && !readOnboarding()) {
+        offered.current.guest = true;
+        setOpen(true);
+      }
       return;
     }
-    if (phaseRef.current !== 'ready') return;
-    setStarted(true);
-    changingRoute.current = true;
-    updatePhase('leaving');
-    changeTimer.current = window.setTimeout(() => {
-      setStage(index);
-      updatePhase('loading');
-      navigate(steps[index].route, { replace: true });
-    }, reducedMotion() ? 0 : 180);
-  };
+    let active = true;
+    setLoading(true);
+    void apiRequest<CompanionPreferences>('/api/account/companion').then(current => {
+      if (!active) return;
+      setPref(current);
+      seeded.current = false;
+      setInterest(current.companion_interest && current.companion_interest !== 'skipped' ? current.companion_interest : readOnboarding()?.interest ?? 'weekend');
+      const firstRun = !current.companion_interest && !current.reminder_sessions && !current.notification_topics && current.notification_channel === 'inbox';
+      const defaultChannel = current.telegram_linked ? 'telegram' : 'inbox';
+      setChannel(firstRun ? defaultChannel : current.notification_channel ?? defaultChannel);
+      setSessionMask(current.reminder_sessions);
+      setTopics(current.notification_topics);
+      setSound(Boolean(current.notifications_enabled));
+      if (!offered.current.account && !current.companion_interest) {
+        offered.current.account = true;
+        setStep(1);
+        setOpen(true);
+      }
+    }).catch(() => {
+      if (active) setError('Не удалось загрузить настройки. Попробуйте ещё раз.');
+    }).finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [auth.loaded, auth.signedIn, canLoad, attempt]);
 
   useLayoutEffect(() => {
-    if (!active) return;
+    if (!open) return;
     const root = document.documentElement;
-    const previousFocus = document.activeElement;
-    const overflow = root.style.overflow;
-    const previousHeight = root.style.getPropertyValue('--onboarding-panel-height');
-    root.style.overflow = 'hidden';
     root.dataset.onboardingActive = 'true';
-    const measure = () => root.style.setProperty('--onboarding-panel-height', `${panel.current?.offsetHeight || 210}px`);
-    measure();
-    const observer = new ResizeObserver(measure);
-    if (panel.current) observer.observe(panel.current);
-    const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') finish('skipped'); };
-    window.addEventListener('keydown', escape);
     window.dispatchEvent(new Event(ONBOARDING_CHANGED));
-    panel.current?.focus({ preventScroll: true });
     return () => {
-      observer.disconnect();
-      window.removeEventListener('keydown', escape);
-      if (changeTimer.current !== null) window.clearTimeout(changeTimer.current);
-      root.style.overflow = overflow;
-      if (previousHeight) root.style.setProperty('--onboarding-panel-height', previousHeight);
-      else root.style.removeProperty('--onboarding-panel-height');
       delete root.dataset.onboardingActive;
-      delete root.dataset.onboardingPhase;
       window.dispatchEvent(new Event(ONBOARDING_CHANGED));
-      if (previousFocus instanceof HTMLElement && previousFocus !== document.body && previousFocus.isConnected) previousFocus.focus({ preventScroll: true });
     };
-  }, [active, finish]);
-
-  useLayoutEffect(() => {
-    if (active) document.documentElement.dataset.onboardingPhase = phase;
-  }, [active, phase]);
+  }, [open]);
 
   useEffect(() => {
-    if (!active || pathname === step.route || changingRoute.current) return;
-    // Follow page navigation, including deliberate exits to detail pages.
-    const index = steps.findIndex(item => item.route === pathname);
-    const frame = requestAnimationFrame(() => {
-      if (index < 0) finish('skipped');
-      else { setStage(index); updatePhase('loading'); }
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [active, pathname, step.route, steps, finish, updatePhase]);
+    if (!open) return;
+    body.current?.scrollTo(0, 0);
+    title.current?.focus({ preventScroll: true });
+  }, [open, step]);
 
   useEffect(() => {
-    if (!active || pathname !== step.route) return;
-    const preview = document.querySelector<HTMLElement>('.app-content');
-    const scope = document.querySelector<HTMLElement>('.app-page-main');
-    const toolbar = preview?.querySelector<HTMLElement>('.home-toolbar');
-    let target: HTMLElement | undefined;
-    let prepared = false;
-    let positionTargets: HTMLElement[] = [];
-    let scrollingFrame: number | undefined;
-    const frameElement = document.createElement('div');
-    frameElement.className = 'first-visit-target-frame';
-    frameElement.setAttribute('aria-hidden', 'true');
-    document.body.append(frameElement);
-    const measure = () => {
-      if (!target || !preview || !target.isConnected) { frameElement.hidden = true; return; }
-      const rect = target.getBoundingClientRect(), viewport = preview.getBoundingClientRect();
-      const left = Math.max(rect.left - 5, viewport.left + 4);
-      const toolbarBottom = toolbar?.getBoundingClientRect().bottom ?? viewport.top;
-      const top = Math.max(rect.top - 5, viewport.top + 4, toolbarBottom + 8);
-      const right = Math.min(rect.right + 5, viewport.right - 4, window.innerWidth - 4);
-      const bottom = Math.min(rect.bottom + 5, viewport.bottom - 4, window.innerHeight - 4);
-      frameElement.hidden = right <= left || bottom <= top;
-      Object.assign(frameElement.style, { left: `${left}px`, top: `${top}px`, width: `${Math.max(0, right - left)}px`, height: `${Math.max(0, bottom - top)}px` });
-    };
-    const requestMeasure = () => {
-      if (scrollingFrame !== undefined) cancelAnimationFrame(scrollingFrame);
-      scrollingFrame = requestAnimationFrame(measure);
-    };
-    const sizes = new ResizeObserver(requestMeasure);
-    if (scope) sizes.observe(scope);
-    if (preview) sizes.observe(preview);
-    preview?.addEventListener('scroll', requestMeasure, { passive: true });
-    window.addEventListener('resize', requestMeasure);
-    let enterTimer: number | undefined;
-    const unmark = () => {
-      target?.classList.remove('first-visit-highlight');
-      if (target) { delete target.dataset.tourRoute; sizes.unobserve(target); }
-      positionTargets.forEach(node => node.classList.remove('first-visit-position'));
-      positionTargets = [];
-    };
-    const prepare = () => {
-      if (!preview || !scope || scope.querySelector('.route-loading')) return;
-      const visible = (node: HTMLElement) => node.getBoundingClientRect().height > 0 && getComputedStyle(node).visibility !== 'hidden';
-      // Selectors are ordered by teaching priority, rather than DOM order.
-      const candidate = step.target.split(',').flatMap(selector => Array.from(scope.querySelectorAll<HTMLElement>(selector.trim())).filter(visible))[0]
-        || Array.from(scope.querySelectorAll<HTMLElement>('h1, h2')).find(visible);
-      if (!candidate) return;
-      if (candidate !== target) {
-        unmark();
-        target = candidate;
-        target.classList.add('first-visit-highlight');
-        target.dataset.tourRoute = step.route;
-        sizes.observe(target);
-        prepared = false;
+    if (!open || !isHome) return;
+    if (step === 2) {
+      if (window.matchMedia('(min-width: 900px)').matches) {
+        document.querySelector('.app-content')?.scrollTo({ top: 0, behavior: 'instant' });
       }
-      if ('positions' in step) {
-        positionTargets = Array.from(scope.querySelectorAll<HTMLElement>(step.positions));
-        positionTargets.forEach(node => node.classList.add('first-visit-position'));
-      }
-      requestMeasure();
-      if (prepared) return;
-      prepared = true;
-      preview.scrollTo({ top: 0, behavior: 'instant' });
-      const rect = target.getBoundingClientRect();
-      const targetTop = rect.top - preview.getBoundingClientRect().top;
-      // Keep the heading and surrounding context when the control is already
-      // visible. Only bring deeper sections to the top of the workspace.
-      const toolbarSpace = toolbar ? toolbar.offsetHeight + (parseFloat(getComputedStyle(toolbar).top) || 0) + 16 : 0;
-      const top = rect.height > (preview.clientHeight - toolbarSpace) * .5
-        ? Math.max(0, targetTop - toolbarSpace - 20)
-        : Math.max(0, targetTop + rect.height - preview.clientHeight + 20);
-      preview.scrollTo({ top, behavior: reducedMotion() ? 'instant' : 'smooth' });
-      updatePhase('entering');
-      if (enterTimer !== undefined) window.clearTimeout(enterTimer);
-      enterTimer = window.setTimeout(() => {
-        changingRoute.current = false;
-        updatePhase('ready');
-      }, reducedMotion() ? 0 : 340);
+      return;
+    }
+    // The frame stays attached to the schedule during native scrolling.
+    const page = document.querySelector('.route-home');
+    if (!page) return;
+    const reveal = () => {
+      const target = page.querySelector('.home-schedule > summary');
+      if (!target) return false;
+      target.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+      return true;
     };
-    const frame = requestAnimationFrame(prepare);
-    const observer = new MutationObserver(prepare);
-    if (scope) observer.observe(scope, { childList: true, subtree: true });
-    return () => {
-      cancelAnimationFrame(frame);
-      if (enterTimer !== undefined) window.clearTimeout(enterTimer);
-      observer.disconnect();
-      unmark();
-      sizes.disconnect();
-      if (scrollingFrame !== undefined) cancelAnimationFrame(scrollingFrame);
-      preview?.removeEventListener('scroll', requestMeasure);
-      window.removeEventListener('resize', requestMeasure);
-      frameElement.remove();
-    };
-  }, [active, pathname, step, updatePhase]);
+    if (reveal()) return;
+    const observer = new MutationObserver(() => { if (reveal()) observer.disconnect(); });
+    observer.observe(page, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, [open, isHome, step]);
 
-  return <>
-    {active && createPortal(<aside ref={panel} className="first-visit-guide first-visit-card" tabIndex={-1} aria-label={translatePage("Знакомство с приложением")} aria-describedby="first-visit-description" data-phase={phase}>
-      <div className="first-visit-top"><span>{translatePage("Короткое знакомство")}</span><span className="first-visit-count">{currentStage + 1} / {steps.length}</span>
-        <button type="button" className="first-visit-close" aria-label={translatePage("Закрыть знакомство")} onClick={() => finish('skipped')}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6" /></svg></button></div>
-      <div className="first-visit-progress" aria-hidden="true">{steps.map((item, index) => <i key={`${item.route}:${item.title}`} className={index <= currentStage ? 'is-done' : ''} />)}</div>
-      <div className="first-visit-copy" key={`${step.route}:${step.title}`} aria-live="polite" aria-atomic="true">
-        <h2>{translatePage(step.title)}</h2><p id="first-visit-description">{'guestText' in step && !auth.signedIn ? step.guestText : 'desktopText' in step ? <><span className="first-visit-mobile-copy">{translatePage(step.text)}</span><span className="first-visit-desktop-copy">{step.desktopText}</span></> : translatePage(step.text)}</p>
-        {currentStage === 0 && <small className="first-visit-timezone">{translatePage("Время сессий: ")}{timezone}</small>}
-      </div>
-      <div className="first-visit-actions">
-        {currentStage > 0 && <button type="button" className="first-visit-secondary" disabled={phase !== 'ready'} aria-label={translatePage("Назад")} onClick={() => goTo(currentStage - 1)}><span className="first-visit-back-icon"><HomeIcon name="chevronRight" /></span></button>}
-        <button type="button" className="first-visit-primary" disabled={phase !== 'ready'} onClick={() => currentStage === steps.length - 1 ? finish('completed') : goTo(currentStage + 1)}>
-          {phase === 'leaving' || phase === 'loading' ? translatePage("Открываем…") : currentStage === steps.length - 1 ? translatePage("На главную") : translatePage("Дальше")}<HomeIcon name="chevronRight" />
-        </button>
-      </div>
-      <small className="first-visit-note">{translatePage("Страницу можно прокручивать и пробовать её элементы.")}</small>
-    </aside>, document.body)}
-  </>;
+  const dismiss = useEffectEvent(() => { void finish(true); });
+  useEffect(() => {
+    if (!open) return;
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !event.defaultPrevented && !document.querySelector('dialog[open]')) dismiss();
+    };
+    window.addEventListener('keydown', escape);
+    return () => window.removeEventListener('keydown', escape);
+  }, [open]);
+
+  async function finish(skip: boolean) {
+    if (saving) return;
+    if (accountMode) {
+      setSaving(true);
+      setError('');
+      try {
+        if (!skip || !pref.companion_interest) {
+          await apiRequest('/api/account/companion', skip ? { interest: 'skipped' } :
+            { interest, channel, topics, sessions: sessionMask, sound }, 'POST');
+        }
+      } catch {
+        if (!skip) {
+          setError('Не удалось сохранить настройки. Попробуйте ещё раз.');
+          return;
+        }
+      } finally {
+        setSaving(false);
+      }
+    }
+    if (!auth.signedIn) saveOnboarding(skip ? 'skipped' : 'completed', skip ? undefined : interest);
+    setOpen(false);
+    if (skip) {
+      requestAnimationFrame(() => {
+        const previous = trigger.current;
+        const destination = previous?.isConnected ? previous : document.getElementById('page-content');
+        destination?.focus({ preventScroll: true });
+        trigger.current = null;
+      });
+    } else {
+      navigate(accountMode && channel === 'web' ? '/notifications' : interests[interest].route);
+    }
+  }
+
+  function next() {
+    if (!seeded.current && !pref?.companion_interest && !sessionMask && !topics) {
+      seeded.current = true;
+      setSessionMask(interest === 'weekend' ? 4 : 0);
+      setTopics(interest === 'weekend' ? 1 : interest === 'predictions' ? 2 : 0);
+    }
+    setStep(2);
+  }
+
+  if (!open) return null;
+  return <aside className="first-visit-guide first-visit-setup" aria-labelledby="companion-title" data-step={step}>
+    <header className="companion-header">
+      <h2 id="companion-title" ref={title} tabIndex={-1}>
+        {t(step === 1 ? 'Ваш путеводитель по уик-энду' : 'Уведомления по вашему выбору')}
+      </h2>
+      <button type="button" className="companion-close" aria-label={t('Закрыть знакомство')} disabled={saving} onClick={() => void finish(true)}>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6" /></svg>
+      </button>
+    </header>
+    <div className="companion-body" ref={body}>
+      {step === 1 ? <>
+        <p>{t('TurboTears подскажет время старта. В боте — напоминания, здесь — календарь, результаты и лиги.')}</p>
+        <fieldset className="companion-choices">
+          <legend>{t('Что вам интереснее?')}</legend>
+          {Object.entries(interests).map(([value, item]) => <label key={value}>
+            <input name="companion-interest" type="radio" checked={interest === value} onChange={() => setInterest(value as Interest)} />
+            <span>{t(item.label)}</span>
+          </label>)}
+        </fieldset>
+      </> : accountMode ? <>
+        <p>{t('Выберите события и канал. Интервалы напоминаний можно изменить в настройках.')}</p>
+        <fieldset className="companion-choices companion-choices-grid">
+          <legend>{t('О чём напоминать')}</legend>
+          {sessions.map(({ bit, label }) => <label key={bit}>
+            <input name="companion-sessions" type="checkbox" value={bit} checked={Boolean(sessionMask & bit)} onChange={() => setSessionMask(value => value ^ bit)} />
+            <span>{t(label)}</span>
+          </label>)}
+        </fieldset>
+        <fieldset className="companion-choices companion-choices-grid">
+          <legend>{t('Что ещё получать')}</legend>
+          {notificationTopics.map(({ bit, label }) => <label key={bit}>
+            <input name="companion-topics" type="checkbox" value={bit} checked={Boolean(topics & bit)} onChange={() => setTopics(value => value ^ bit)} />
+            <span>{t(label)}</span>
+          </label>)}
+        </fieldset>
+        <fieldset className="companion-choices">
+          <legend><label htmlFor="companion-channel">{t('Куда отправлять')}</label></legend>
+          <select id="companion-channel" name="companion-channel" value={channel}
+            onChange={event => setChannel(event.target.value as Channel)}>
+            {notificationChannels.filter(item => item.value !== 'telegram' || pref.telegram_linked).map(({ value, label }) =>
+              <option key={value} value={value}>{t(label)}</option>)}
+          </select>
+          {channel === 'telegram' && <label>
+            <input name="companion-sound" type="checkbox" checked={sound} onChange={event => setSound(event.target.checked)} />
+            <span>{t('Со звуком')}</span>
+          </label>}
+        </fieldset>
+      </> : !auth.signedIn ? <>
+        <p>{t('Войдите, чтобы выбрать напоминания о гонках и практиках, итоги и прогнозы. Расписание и справочник доступны сразу.')}</p>
+        <Link className="companion-sign-in" to="/account?returnPath=%2F"
+          onClick={() => { saveOnboarding('completed', interest); setOpen(false); }}>{t('Войти для уведомлений')}</Link>
+      </> : null}
+      {loading && <p role="status">{t('Загружаем ваши настройки…')}</p>}
+      {error && <p role="alert">{t(error)} {auth.signedIn && !pref && <button type="button" onClick={() => setAttempt(value => value + 1)}>{t('Повторить загрузку')}</button>}</p>}
+    </div>
+    <div className="first-visit-actions">
+      {step === 2 && <button type="button" disabled={saving} onClick={() => setStep(1)}>{t('Назад')}</button>}
+      <button type="button" className="first-visit-primary" disabled={loading || saving || (step === 2 && auth.signedIn && !pref)}
+        onClick={() => step === 1 ? next() : void finish(false)}>
+        {t(step === 1 ? 'Дальше' : saving ? 'Сохраняем настройки…' : accountMode ? 'Сохранить' : 'Открыть раздел')}
+      </button>
+    </div>
+  </aside>;
 }

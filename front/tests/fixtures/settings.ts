@@ -8,10 +8,16 @@ export function settingsPreview(query: URLSearchParams) {
     notifications_enabled: state !== 'settings-empty',
     reminder_sessions: state === 'settings-empty' ? 0 : 31, results_spoiler: false };
   return async (url: URL, init?: RequestInit): Promise<Response | null> => {
-    if (url.pathname !== '/api/account/settings') return null;
     const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), {
       status, headers: { 'Content-Type': 'application/json' },
     });
+    if (url.pathname === '/api/account/reminder-schedule') {
+      return json({ push_enabled: state === 'settings-push', sessions: [
+        { event: 'Abu Dhabi Grand Prix', kind: 'practice1', label: 'Практика 1', english: 'Practice 1',
+          start: new Date(Date.now() + 86400000 * 2).toISOString() },
+      ] });
+    }
+    if (url.pathname !== '/api/account/settings') return null;
     if (init?.method === 'POST') {
       if (state === 'settings-saving') await new Promise(resolve => setTimeout(resolve, 1500));
       if (saveFailures-- > 0) return json({ detail: 'Не удалось сохранить настройки. Попробуйте ещё раз.' }, 503);

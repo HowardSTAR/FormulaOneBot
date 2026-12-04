@@ -30,6 +30,7 @@ const fixtureLocation = { austin: 'Остин', mexico: 'Мехико', singapor
 const fixtureCountry = { austin: 'США', mexico: 'Мексика', singapore: 'Сингапур' }[venue];
 let profileFailures = scenario === 'profile-error' ? 1 : 0;
 const member = ['member', 'linked'].includes(query.get('auth') || '');
+let companionInterest: string | null = query.get('tour') === '1' ? null : 'skipped';
 const linked = query.get('auth') === 'linked';
 const demoVotes: Record<number, number> = {};
 let previewRead = false;
@@ -150,6 +151,17 @@ window.fetch = async (input, init) => {
   if (query.get('page') === 'notifications') {
     const response = await notificationsFixture(url);
     if (response) return response;
+  }
+  if (url.pathname === '/api/account/companion') {
+    if (!member) return json({}, 401);
+    if (init?.method === 'POST') {
+      companionInterest = JSON.parse(String(init.body)).interest;
+      return json({ status: 'ok' });
+    }
+    return json({
+      companion_interest: companionInterest, telegram_linked: linked, notification_channel: 'inbox',
+      notification_topics: 0, reminder_sessions: 0, notifications_enabled: false,
+    });
   }
   if (url.pathname === '/api/contact-admin') {
     if (scenario === 'contact-sending') await new Promise(resolve => setTimeout(resolve, 1500));

@@ -198,3 +198,8 @@
 
 .settings-language { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 16px; }
 .settings-language h2 { margin: 0; }
+
+.settings-next-reminder { margin: 14px 0; padding: 14px 0; border-block: 1px solid var(--design-line); }
+.settings-next-reminder h3 { margin: 0 0 6px; color: var(--design-ink); font-size: 1rem; }
+.settings-next-reminder p { margin: 4px 0 0; color: var(--design-muted); line-height: 1.45; }
+.settings-next-reminder strong { overflow-wrap: anywhere; }

@@ -142,7 +142,7 @@ async def test_pending_telegram_removed_interval_is_cancelled(api_client):
 
 
 @pytest.mark.asyncio
-async def test_multi_intervals_do_not_bypass_prediction_closing_suppression(monkeypatch):
+async def test_multi_intervals_keep_qualifying_separate_from_prediction_closing(monkeypatch):
     from app.utils import notifications as n
     when = (datetime.now(timezone.utc) + timedelta(minutes=120)).isoformat()
     event = dict(round=16, event_name="Test", quali_start_utc=when, race_start_utc=when,
@@ -156,4 +156,4 @@ async def test_multi_intervals_do_not_bypass_prediction_closing_suppression(monk
     sent = AsyncMock(return_value=True)
     monkeypatch.setattr(n, "safe_send_message", sent)
     await n.check_and_send_notifications(None)
-    assert {call.kwargs['delivery_key'] for call in sent.await_args_list} == {'reminder:2026:16:race:120', 'reminder:2026:16:practice2:60'}
+    assert {call.kwargs['delivery_key'] for call in sent.await_args_list} == {'reminder:2026:16:race:120', 'reminder:2026:16:practice2:60', 'reminder:2026:16:quali:120'}

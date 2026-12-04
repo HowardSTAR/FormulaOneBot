@@ -1,0 +1,118 @@
+"""Shared planning rules for session reminders and forecast deadlines."""
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from app.services.reminder_status import parse_utc, session_phase
+from app.session_reminders import SESSION_BITS, reminder_enabled, session_enabled
+
+SESSION_LABELS = {
+    "practice1": ("Практика 1", "Practice 1"), "practice2": ("Практика 2", "Practice 2"),
+    "practice3": ("Практика 3", "Practice 3"), "quali": ("Квалификация", "Qualifying"),
+    "sprint_quali": ("Спринт-квалификация", "Sprint qualifying"), "sprint": ("Спринт", "Sprint"),
+    "race": ("Гонка", "Race"),
+}
+QUIET_START_HOUR = 21
+QUIET_END_HOUR = 10
+
+
+def quiet_at(instant, name):
+    try:
+        zone = ZoneInfo(name)
+    except (TypeError, ValueError, ZoneInfoNotFoundError):
+        zone = ZoneInfo("Europe/Moscow")
+    hour = instant.astimezone(zone).hour
+    return hour >= QUIET_START_HOUR or hour < QUIET_END_HOUR
+
+
+def upcoming_sessions(schedule, now):
+    for event in schedule:
+        if not event.get("round") or event.get("is_testing"):
+            continue
+        for kind in SESSION_BITS:
+            start = parse_utc(event.get(f"{kind}_start_utc"))
+            if start and start > now and session_phase(event, kind, now)[0] == "before":
+                yield event, kind, start
+
+
+def next_alert(schedule, sessions, intervals, now):
+    candidates = (
+        (due, start, kind, event)
+        for event, kind, start in upcoming_sessions(schedule, now)
+        if session_enabled(sessions, kind)
+        for minutes in intervals
+        if (due := start - timedelta(minutes=minutes)) >= now
+    )
+    return min(candidates, key=lambda item: item[:3], default=None)
+
+
+async def upcoming_for_settings():
+    from app.f1_data import get_season_schedule_short_async
+
+    now = datetime.now(timezone.utc)
+    schedule = await get_season_schedule_short_async(now.year) or []
+    if now.month == 12 and not any(upcoming_sessions(schedule, now)):
+        schedule = await get_season_schedule_short_async(now.year + 1) or []
+    return now, schedule
+
+
+def forecast_kind(event, start, kind, minutes):
+    if kind not in {"quali", "sprint_quali"}:
+        return False
+    from app.services.prediction_service import PREDICTION_CLOSING_LEAD, get_prediction_window
+
+    opens, deadline = get_prediction_window(event)
+    return bool(opens and deadline == start and opens <= start - PREDICTION_CLOSING_LEAD
+                and timedelta(minutes=minutes) == PREDICTION_CLOSING_LEAD)
+
+
+def subscribed_to_deadline(user, season, round_num, kind, lead):
+    return bool(kind and session_enabled(user["reminder_sessions"], kind) and reminder_enabled(
+        user["notify_before_mask"], user["notify_before"], f"reminder:{season}:{round_num}:{kind}:{lead}",
+    ))
+
+
+def forecast_note(language):
+    return ("Predictions close at the start." if language == "en" else "Приём прогнозов закроется со стартом.")
+
+
+def without_forecast_note(body):
+    for language in ("ru", "en"):
+        suffix = "\n\n" + forecast_note(language)
+        if body.endswith(suffix):
+            return body[:-len(suffix)]
+    return body
+
+
+async def telegram_deadline_guard(conn, row, user, now):
+    """Prefer an actual combined receipt; give the reminder worker a short head start."""
+    key = row["event_key"]
+    if not key.startswith("prediction:closing:"):
+        return None
+    from app.services.prediction_service import PREDICTION_CLOSING_LEAD
+    from app.services.schedule_changes import reminder_key
+
+    _, _, season, round_num, *_ = key.split(":")
+    session = await (await conn.execute(
+        """SELECT * FROM session_reminder_schedule WHERE season=? AND round=?
+           AND kind IN ('quali','sprint_quali') AND (starts=? OR previous_start=?)
+           ORDER BY starts=? DESC LIMIT 1""",
+        (season, round_num, row["expires"], row["expires"], row["expires"]),
+    )).fetchone()
+    minutes = int(PREDICTION_CLOSING_LEAD.total_seconds() / 60)
+    if session and (session["cancelled"] or session["starts"] != row["expires"]):
+        return "cancelled", "schedule_changed", None, 0
+    if not session or not subscribed_to_deadline(user, season, round_num, session["kind"], minutes):
+        return None
+    combined_key = reminder_key(season, round_num, session["kind"], minutes, session) + f":{row['telegram_id']}"
+    found = await (await conn.execute(
+        """SELECT 1 FROM telegram_deliveries d JOIN delivery_payloads p USING(event_key)
+           WHERE d.event_key=? AND d.telegram_id=? AND d.status NOT IN ('cancelled','failed','expired','blocked')
+           AND json_extract(p.payload,'$.actions[0].kwargs._forecast_deadline') IS NOT NULL""",
+        (combined_key, row["telegram_id"]),
+    )).fetchone()
+    if found:
+        return "cancelled", "merged_with_session", None, 0
+    wait_until = row["expires"] - PREDICTION_CLOSING_LEAD.total_seconds() + 100
+    if now < wait_until:
+        return "retry", "waiting_for_session_reminder", None, wait_until
+    return None

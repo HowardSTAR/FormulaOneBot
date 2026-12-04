@@ -235,6 +235,8 @@ class SettingsRequest(BaseModel):
     notifications_enabled: bool = False
     reminder_sessions: Optional[int] = Field(default=None, ge=0, le=31, strict=True)
     results_spoiler: Optional[bool] = None
+    notification_topics: Optional[int] = Field(default=None, ge=0, le=31, strict=True)
+    notification_channel: Literal["telegram", "web", "inbox"] | None = None
     race_recap_enabled: Optional[bool] = Field(default=None, strict=True)
     notify_before_minutes: Optional[List[int]] = Field(default=None, max_length=5)
 
@@ -245,6 +247,14 @@ class SettingsRequest(BaseModel):
             from app.session_reminders import interval_mask, reminder_intervals
             return reminder_intervals(interval_mask(value))
         return value
+
+
+class CompanionRequest(BaseModel):
+    interest: Literal["weekend", "predictions", "guide", "skipped"] | None = None
+    channel: Literal["telegram", "web", "inbox"] | None = None
+    topics: int | None = Field(default=None, ge=0, le=31, strict=True)
+    sessions: int | None = Field(default=None, ge=0, le=31, strict=True)
+    sound: bool | None = Field(default=None, strict=True)
 
 
 class PredictionProfileRequest(BaseModel):
@@ -290,6 +300,28 @@ async def save_account_language(preference: LanguagePreference, user_id: int = D
     return preference
 
 
+@web_app.get("/api/account/companion")
+async def api_companion(user_id: int = Depends(get_prediction_user_id)):
+    from app.services.companion import preferences
+    preference = await preferences(user_id)
+    if preference is None:
+        raise HTTPException(404, "Account not found")
+    preference["telegram_linked"] = bool(preference.pop("telegram_id"))
+    return preference
+
+
+@web_app.post("/api/account/companion")
+async def api_save_companion(settings: CompanionRequest, user_id: int = Depends(get_prediction_user_id)):
+    from app.services.companion import preferences, save
+    preference = await preferences(user_id)
+    if preference is None:
+        raise HTTPException(404, "Account not found")
+    if settings.channel == "telegram" and not preference["telegram_id"]:
+        raise HTTPException(409, "Link your Telegram account first")
+    await save(user_id, **settings.model_dump(exclude_unset=True))
+    return {"status": "ok"}
+
+
 @web_app.get("/api/settings")
 async def api_get_settings(user_id: Optional[int] = Depends(get_optional_user_id)):
     """Получить текущие настройки пользователя. Для гостя возвращает дефолт."""
@@ -308,9 +340,25 @@ async def api_save_settings(
     return await api_save_account_settings(settings, account_id)
 
 
+@web_app.get("/api/account/reminder-schedule")
+async def api_reminder_schedule(user_id: int = Depends(get_prediction_user_id)):
+    from app.services.session_alerts import SESSION_LABELS, upcoming_for_settings, upcoming_sessions
+    from app.services.web_notifications import push_config
+
+    now, schedule = await upcoming_for_settings()
+    async with db.conn.execute("SELECT 1 FROM web_push_subscriptions WHERE user_id=? LIMIT 1", (user_id,)) as cursor:
+        push_enabled = push_config()["enabled"] and await cursor.fetchone() is not None
+    return {
+        "push_enabled": push_enabled,
+        "sessions": [{"event": event.get("event_name"), "kind": kind, "label": SESSION_LABELS[kind][0],
+                      "english": SESSION_LABELS[kind][1], "start": start.isoformat()}
+                     for event, kind, start in upcoming_sessions(schedule, now)],
+    }
+
+
 @web_app.get("/api/account/settings")
 async def api_account_settings(user_id: int = Depends(get_prediction_user_id)):
-    async with db.conn.execute("SELECT timezone,notify_before,notifications_enabled,reminder_sessions,results_spoiler,notify_before_mask,race_recap_enabled FROM users WHERE id=?", (user_id,)) as cursor:
+    async with db.conn.execute("SELECT timezone,notify_before,notifications_enabled,reminder_sessions,results_spoiler,notify_before_mask,race_recap_enabled,notification_topics,notification_channel,(telegram_id IS NOT NULL) AS telegram_linked FROM users WHERE id=?", (user_id,)) as cursor:
         row = await cursor.fetchone()
     if row is None:
         raise HTTPException(404, "Account not found")
@@ -328,9 +376,9 @@ async def api_save_account_settings(settings: SettingsRequest, user_id: int = De
     mask = interval_mask(minutes) if minutes is not None else None
     legacy = minutes[0] if minutes else settings.notify_before
     async with db.write_lock:
-        await db.conn.execute("UPDATE users SET timezone=?,notify_before=?,notify_before_mask=COALESCE(?,notify_before_mask),notifications_enabled=?,reminder_sessions=COALESCE(?,reminder_sessions),results_spoiler=COALESCE(?,results_spoiler),race_recap_enabled=COALESCE(?,race_recap_enabled),updated_at=CURRENT_TIMESTAMP WHERE id=?",
+        await db.conn.execute("UPDATE users SET timezone=?,notify_before=?,notify_before_mask=COALESCE(?,notify_before_mask),notifications_enabled=?,reminder_sessions=COALESCE(?,reminder_sessions),results_spoiler=COALESCE(?,results_spoiler),race_recap_enabled=COALESCE(?,race_recap_enabled),notification_topics=COALESCE(?,notification_topics),notification_channel=COALESCE(?,notification_channel),updated_at=CURRENT_TIMESTAMP WHERE id=?",
                               (settings.timezone,legacy,mask,int(settings.notifications_enabled),settings.reminder_sessions,
-                               settings.results_spoiler,settings.race_recap_enabled,user_id))
+                               settings.results_spoiler,settings.race_recap_enabled,settings.notification_topics,settings.notification_channel,user_id))
         await db.conn.commit()
     return {"status": "ok"}
 

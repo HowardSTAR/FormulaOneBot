@@ -1,6 +1,7 @@
 import json
 import time
 from datetime import datetime, timezone
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from typing import Literal
@@ -29,6 +30,52 @@ async def inbox(before: int = Query(0, ge=0), user_id: int = Depends(require_hyb
         unread = await (await conn.execute(f"SELECT COUNT(*) FROM web_notifications WHERE user_id=? AND read_at IS NULL AND {visible}", (user_id,))).fetchone()
         items = [{**{k:r[k] for k in r.keys() if k not in {'event_key', 'expires'}}, "historical_snapshot": '-results' in r['url'] or r['url'].startswith(('/predictions', '/voting')) or r['event_key'].startswith(('weekly-race:', 'weekly-overtaken:')), "priority": r["event_key"].split(":")[1] if r["event_key"].startswith("admin-error:") else None,
                   "reminder": reminder_metadata(r['event_key'], r['expires'])} for r in rows[:30]]
+        from app.services.companion import delivery_allowed
+        from app.services.session_alerts import without_forecast_note
+        owner = await (await conn.execute(
+            "SELECT id,notification_channel,notification_topics,timezone,language FROM users WHERE id=?", (user_id,),
+        )).fetchone()
+        for item, row in zip(items, rows):
+            if not item["reminder"]:
+                continue
+            _, season, round_num, kind, *_ = row["event_key"].split(":")
+            snapshot = await (await conn.execute(
+                "SELECT starts,cancelled FROM session_reminder_schedule WHERE season=? AND round=? AND kind=?",
+                (season, round_num, kind),
+            )).fetchone()
+            if snapshot and (snapshot["cancelled"] or snapshot["starts"] != row["expires"]):
+                from app.services.session_alerts import SESSION_LABELS
+                english = owner["language"] == "en"
+                label = SESSION_LABELS[kind][int(english)]
+                if snapshot["cancelled"]:
+                    if snapshot["cancelled"] == 2:
+                        item["reminder"]["start_utc"] = None
+                        item["title"] = f"{label} · " + ("postponed" if english else "перенос")
+                        item["body"] = "New start time to be confirmed." if english else "Новое время старта уточняется."
+                        item["reminder"]["updated"] = True
+                        continue
+                    item["reminder"]["cancelled"] = True
+                    item["title"] = f"{label} · " + ("cancelled" if english else "отмена")
+                    item["body"] = "The session has been cancelled." if english else "Сессия отменена."
+                elif snapshot["starts"]:
+                    item["reminder"] = reminder_metadata(row["event_key"], snapshot["starts"])
+                    try:
+                        zone = ZoneInfo(owner["timezone"])
+                    except (ValueError, TypeError, ZoneInfoNotFoundError):
+                        zone = ZoneInfo("Europe/Moscow")
+                    start = datetime.fromtimestamp(snapshot["starts"], zone)
+                    item["title"] = f"{label} · " + ("new start time" if english else "новое время старта")
+                    item["body"] = f"{start:%d.%m.%Y, %H:%M} · {zone}"
+                item["reminder"]["updated"] = True
+                continue
+            body = without_forecast_note(item["body"])
+            if body == item["body"]:
+                continue
+            _, season, round_num, *_ = row["event_key"].split(":")
+            if row["expires"] and row["expires"] > time.time() and await delivery_allowed(conn, owner, f"prediction-closing:{season}:{round_num}", "inbox"):
+                item["prediction_url"] = "/predictions?tab=form"
+            else:
+                item["body"] = body
         return {"items":items, "next_before":rows[29]["id"] if len(rows)>30 else None, "unread":unread[0], "push":push_config()}
 
 
@@ -39,7 +86,7 @@ def reminder_metadata(event_key, expires):
         return None
     from app.services.reminder_status import SESSION_MINUTES
     parts = event_key.split(':')
-    kind = parts[3] if len(parts) == 5 else ''
+    kind = parts[3] if len(parts) >= 5 else ''
     if kind not in SESSION_MINUTES:
         return None
     try:

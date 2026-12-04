@@ -13,11 +13,17 @@ import { SettingsDayClock } from './SettingsDayClock';
 import './settings.css';
 import { Link, useBlocker } from 'react-router-dom';
 import { FIXED_TIMEZONE_OPTIONS, timezoneName } from '../../helpers/presentation';
+import { notificationChannels, notificationTopics, type Channel } from '../../helpers/onboarding';
 import { NOTIFY_OPTIONS, selectedIntervals, toggleInterval } from '../../helpers/reminderIntervals';
 
-type SettingsResponse = { timezone?: string; notify_before?: number; notify_before_minutes?: number[]; notifications_enabled?: boolean; reminder_sessions?: number; results_spoiler?: boolean; race_recap_enabled?: boolean };
+type SettingsResponse = { timezone?: string; notify_before?: number; notify_before_minutes?: number[]; notifications_enabled?: boolean; reminder_sessions?: number; results_spoiler?: boolean; race_recap_enabled?: boolean; notification_topics?: number; notification_channel?: Channel | null; telegram_linked?: boolean };
+type ReminderSchedule = {
+  push_enabled: boolean;
+  sessions: { event: string | null; kind: string; label: string; english: string; start: string }[];
+};
+const SESSION_BITS: Record<string, number> = { practice1: 1, practice2: 1, practice3: 1, quali: 2, race: 4, sprint_quali: 8, sprint: 16 };
 const SESSION_OPTIONS = [
-  { bit: 1, icon: 'drivers', label: "Свободные заезды", detail: "FP1, FP2 и FP3" },
+  { bit: 1, icon: 'drivers', label: "Практики", detail: "FP1, FP2 и FP3" },
   { bit: 2, icon: 'quali', label: "Квалификация", detail: "Борьба за стартовую решётку" },
   { bit: 8, icon: 'sprintQuali', label: "Спринт-квалификация", detail: "Стартовая решётка спринта" },
   { bit: 16, icon: 'sprint', label: "Спринт", detail: "Короткая гонка" },
@@ -33,8 +39,12 @@ function SettingsPage({ embedded = false }: { embedded?: boolean }) {
   const [notifyBeforeMinutes, setNotifyBeforeMinutes] = useState<number[]>([60]);
   const [notificationsEnabled, setNotificationsEnabled] = useState(false);
   const [reminderSessions, setReminderSessions] = useState(31);
+  const [notificationTopicMask, setNotificationTopicMask] = useState(31);
+  const [notificationChannel, setNotificationChannel] = useState<Channel | null>(null);
+  const [telegramLinked, setTelegramLinked] = useState(false);
   const [raceRecapEnabled, setRaceRecapEnabled] = useState(false);
   const [resultsSpoiler, setResultsSpoiler] = useState(false);
+  const [reminderSchedule, setReminderSchedule] = useState<ReminderSchedule | 'unavailable' | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [clockTick, setClockTick] = useState(() => Date.now());
   const [toast, setToast] = useState(false);
@@ -42,7 +52,7 @@ function SettingsPage({ embedded = false }: { embedded?: boolean }) {
   const [error, setError] = useState("");
   const [saved, setSaved] = useState('');
   const [attempt, setAttempt] = useState(0);
-  const draft = JSON.stringify({timezone, notify_before: notifyBeforeMinutes[0] ?? notifyBefore, notify_before_minutes: notifyBeforeMinutes, notifications_enabled: notificationsEnabled, reminder_sessions: reminderSessions, results_spoiler: resultsSpoiler, race_recap_enabled: raceRecapEnabled});
+  const draft = JSON.stringify({timezone, notify_before: notifyBeforeMinutes[0] ?? notifyBefore, notify_before_minutes: notifyBeforeMinutes, notifications_enabled: notificationsEnabled, reminder_sessions: reminderSessions, results_spoiler: resultsSpoiler, race_recap_enabled: raceRecapEnabled, notification_topics: notificationTopicMask, notification_channel: notificationChannel});
   const dirty = loaded && draft !== saved;
   const blocker = useBlocker(({currentLocation, nextLocation}) => dirty && currentLocation.pathname !== nextLocation.pathname);
   useEffect(() => {
@@ -93,7 +103,10 @@ function SettingsPage({ embedded = false }: { embedded?: boolean }) {
         setReminderSessions(s.reminder_sessions ?? 31);
         setResultsSpoiler(Boolean(s.results_spoiler));
         setRaceRecapEnabled(Boolean(s.race_recap_enabled));
-        setSaved(JSON.stringify({timezone: s.timezone || 'Etc/GMT-3', notify_before: intervals[0] ?? s.notify_before ?? 60, notify_before_minutes: intervals, notifications_enabled: Boolean(s.notifications_enabled), reminder_sessions: s.reminder_sessions ?? 31, results_spoiler: Boolean(s.results_spoiler), race_recap_enabled: Boolean(s.race_recap_enabled)}));
+        setNotificationTopicMask(s.notification_topics ?? 31);
+        setNotificationChannel(s.notification_channel ?? null);
+        setTelegramLinked(Boolean(s.telegram_linked));
+        setSaved(JSON.stringify({timezone: s.timezone || 'Etc/GMT-3', notify_before: intervals[0] ?? s.notify_before ?? 60, notify_before_minutes: intervals, notifications_enabled: Boolean(s.notifications_enabled), reminder_sessions: s.reminder_sessions ?? 31, results_spoiler: Boolean(s.results_spoiler), race_recap_enabled: Boolean(s.race_recap_enabled), notification_topics: s.notification_topics ?? 31, notification_channel: s.notification_channel ?? null}));
         setLoaded(true);
       })
       .catch(() => { if (!cancelled) setError("Не удалось загрузить настройки. Попробуйте повторить запрос."); });
@@ -101,6 +114,44 @@ function SettingsPage({ embedded = false }: { embedded?: boolean }) {
       cancelled = true;
     };
   }, [attempt]);
+
+  useEffect(() => {
+    if (!auth.signedIn || !loaded) return;
+    let active = true;
+    void apiRequest<ReminderSchedule>('/api/account/reminder-schedule').then(result => {
+      if (active) setReminderSchedule(result);
+    }).catch(() => { if (active) setReminderSchedule('unavailable'); });
+    return () => { active = false; };
+  }, [auth.signedIn, loaded, attempt]);
+
+  const upcoming = useMemo(() => {
+    if (!reminderSchedule || reminderSchedule === 'unavailable') return null;
+    let next: { session: ReminderSchedule['sessions'][number]; due: Date; start: Date } | null = null;
+    for (const session of reminderSchedule.sessions ?? []) {
+      if (!(reminderSessions & SESSION_BITS[session.kind])) continue;
+      const start = new Date(session.start);
+      for (const minutes of notifyBeforeMinutes) {
+        const due = new Date(+start - minutes * 60_000);
+        if (+due >= clockTick && (!next || due < next.due)) next = { session, due, start };
+      }
+    }
+    return next;
+  }, [reminderSchedule, reminderSessions, notifyBeforeMinutes, clockTick]);
+  let reminderZone = timezone;
+  try { new Intl.DateTimeFormat('en-GB', { timeZone: timezone }); }
+  catch { reminderZone = 'Europe/Moscow'; }
+  const reminderTime = (date: Date) => new Intl.DateTimeFormat(language === 'en' ? 'en-GB' : 'ru-RU', {
+    timeZone: reminderZone, weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit',
+  }).format(date);
+  const telegramDelivery = telegramLinked && (notificationChannel === 'telegram' || notificationChannel === null);
+  const pushDelivery = reminderSchedule !== 'unavailable' && reminderSchedule?.push_enabled
+    && (notificationChannel === 'web' || notificationChannel === null);
+  const delivery = [
+    ...(telegramDelivery ? ['Telegram'] : []), ...(pushDelivery ? [t('Push на устройстве')] : []),
+  ].join(' · ') || t('Только история на сайте');
+  const dueHour = upcoming ? Number(new Intl.DateTimeFormat('en-GB', { timeZone: reminderZone, hour: 'numeric', hourCycle: 'h23' }).format(upcoming.due)) : null;
+  const reminderSound = telegramDelivery && dueHour !== null
+    ? t(notificationsEnabled && dueHour >= 10 && dueHour < 21 ? 'Со звуком' : 'Без звука') : '';
 
   const saveSettings = async () => {
     if (saving || !loaded || !dirty) return;
@@ -184,8 +235,8 @@ function SettingsPage({ embedded = false }: { embedded?: boolean }) {
               {loaded && notifyBeforeMinutes.length === 0 && <p role="status">{t('Напоминания о старте выключены. Результаты и другие сообщения остаются без изменений.')}</p>}
             </fieldset>
             <fieldset className="settings-sessions" disabled={!loaded || saving} aria-describedby="settings-sessions-hint">
-              <legend>{t('Сессии и рекап гонки')}</legend>
-              <p id="settings-sessions-hint">{t('Итоги гонки приходят всем. Рекап можно включить отдельно.')}</p>
+              <legend>{t('Напоминания о старте')}</legend>
+              <p id="settings-sessions-hint">{t('Выберите сессии, за которыми следите.')}</p>
               <div className="settings-session-grid">
               {SESSION_OPTIONS.map(({ bit, icon, label, detail }) => (
                 <label key={bit} className={`settings-session${bit === 4 ? ' settings-session-race' : ''}`}>
@@ -194,14 +245,39 @@ function SettingsPage({ embedded = false }: { embedded?: boolean }) {
                   <input name="reminder_sessions" value={bit} type="checkbox" checked={Boolean(reminderSessions & bit)} onChange={() => { hapticSelection(); setReminderSessions((current) => current ^ bit); }} />
                 </label>
               ))}
-              <label className="settings-session">
-                <HomeIcon name="history" />
-                <span><strong>{t('Рекап гонки')}</strong><small>{t('Отдельный разбор и интересные моменты после гонки')}</small></span>
-                <input name="race_recap_enabled" type="checkbox" checked={raceRecapEnabled} onChange={(event) => { hapticSelection(); setRaceRecapEnabled(event.target.checked); }} />
-              </label>
               </div>
               {loaded && reminderSessions === 0 && <p role="status">{t('Напоминания о начале сессий отключены. Остальные уведомления остаются без изменений.')}</p>}
             </fieldset>
+          </section>
+
+          <section className="settings-panel" aria-labelledby="settings-topics-heading">
+            <h2 id="settings-topics-heading">{t('Категории и доставка')}</h2>
+            <fieldset className="settings-sessions" disabled={!loaded || saving}>
+              <legend>{t('Что ещё получать')}</legend>
+              <div className="settings-session-grid">
+                {notificationTopics.map(({ bit, label }) => <label key={bit} className="settings-session">
+                  <span><strong>{t(label)}</strong></span>
+                  <input name="notification_topics" type="checkbox" value={bit} checked={Boolean(notificationTopicMask & bit)} onChange={() => setNotificationTopicMask(value => value ^ bit)} />
+                </label>)}
+              </div>
+              <label className="settings-toggle-row">
+                <span><strong>{t('Разбор в карточке итогов')}</strong><small>{t('Telegram добавит главные моменты в сообщение с итогами гонки.')}</small></span>
+                <input name="race_recap_enabled" className="settings-switch" type="checkbox" role="switch" disabled={!(notificationTopicMask & 1)}
+                  checked={raceRecapEnabled} onChange={event => setRaceRecapEnabled(event.target.checked)} />
+              </label>
+            </fieldset>
+            <div className="settings-timezone">
+              <label htmlFor="settings-notification-channel">{t('Куда отправлять')}</label>
+              <CustomSelect id="settings-notification-channel" ariaLabel={t('Куда отправлять')}
+                options={[
+                  ...(notificationChannel === null ? [{ value: 'legacy', label: t('Подключённые каналы') }] : []),
+                  ...notificationChannels.filter(item => item.value !== 'telegram' || telegramLinked).map(item => ({ value: item.value, label: t(item.label) })),
+                ]}
+                value={notificationChannel ?? 'legacy'} disabled={!loaded || saving}
+                onChange={value => setNotificationChannel(value as Channel)} />
+              {notificationChannel === 'web' && <Link to="/notifications">{t('Включить push на устройстве')}</Link>}
+              {!telegramLinked && <Link to="/account">{t('Привязать Telegram')}</Link>}
+            </div>
           </section>
 
           <section className="settings-panel" aria-labelledby="settings-messages-heading">
@@ -228,8 +304,20 @@ function SettingsPage({ embedded = false }: { embedded?: boolean }) {
 
         <aside className="settings-summary" aria-labelledby="settings-summary-heading">
           <h2 id="settings-summary-heading">{t('Ваш гоночный день')}</h2>
-          <SettingsDayClock time={timePreview} minutes={localMinutes} loaded={loaded} sound={notificationsEnabled} quiet={quietNow} draft={dirty} />
           <p className="settings-summary-state"><span aria-hidden="true" />{!loaded ? t('Загружаем настройки…') : dirty ? t('Предпросмотр изменений') : t('Сохранённые настройки')}</p>
+          <div className="settings-next-reminder">
+            <h3>{t('Ближайшее напоминание')}</h3>
+            {!loaded || !reminderSchedule ? <p>{t('Загружаем расписание…')}</p>
+              : !notifyBeforeMinutes.length || !reminderSessions ? <p>{t('Напоминания о старте выключены.')}</p>
+              : reminderSchedule === 'unavailable' ? <p>{t('Расписание напоминаний временно недоступно.')}</p>
+              : upcoming ? <>
+                <strong>{language === 'en' ? upcoming.session.english : upcoming.session.label}{upcoming.session.event && ` · ${upcoming.session.event}`}</strong>
+                <p>{t('Старт {{0}}', [reminderTime(upcoming.start)])}</p>
+                <p>{t('Напомним {{0}}', [reminderTime(upcoming.due)])} · {delivery}{reminderSound && ` · ${reminderSound}`}</p>
+                {notificationChannel === 'web' && !pushDelivery && <p>{t('Push ещё нужно включить на устройстве.')}</p>}
+              </> : <p>{t('Ближайших напоминаний в расписании пока нет.')}</p>}
+          </div>
+          <SettingsDayClock time={timePreview} minutes={localMinutes} loaded={loaded} sound={notificationsEnabled} quiet={quietNow} draft={dirty} />
           <dl>
             <div><dt>{t('Часовой пояс')}</dt><dd>{loaded ? timezoneLabel : '—'}</dd></div>
             <div><dt>{t('Напоминания')}</dt><dd>{!loaded ? '—' : notifyBeforeMinutes.length && reminderSessions ? language === 'en' ? `${notifyLabel} before` : translatePage("За {{0}}", [(notifyLabel)]) : t('Отключены')}</dd></div>

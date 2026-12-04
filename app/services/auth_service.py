@@ -312,7 +312,7 @@ class AuthService:
                 if existing:
                     raise EmailAlreadyRegistered("Этот email уже зарегистрирован. Войдите в аккаунт.")
                 cursor = await conn.execute(
-                    "INSERT INTO users(email, password_hash, email_verified, display_name) VALUES (?, ?, 0, ?)",
+                    "INSERT INTO users(email, password_hash, email_verified, display_name, reminder_sessions, notification_topics, notification_channel) VALUES (?, ?, 0, ?, 0, 0, 'inbox')",
                     (normalized, password_hash, name or None),
                 )
                 user_id = int(cursor.lastrowid)

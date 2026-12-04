@@ -87,7 +87,7 @@ async def record_telegram_activity(
     assert database.conn is not None
     async with database.transaction() as conn:
         await conn.execute(
-            "INSERT OR IGNORE INTO users(telegram_id) VALUES (?)",
+            "INSERT OR IGNORE INTO users(telegram_id, reminder_sessions, notification_topics, notification_channel) VALUES (?, 0, 0, 'inbox')",
             (int(telegram_id),),
         )
         async with conn.execute(

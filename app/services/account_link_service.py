@@ -288,7 +288,7 @@ class AccountLinkService:
         async with self.database.write_lock:
             try:
                 await conn.execute("BEGIN IMMEDIATE")
-                await conn.execute("INSERT OR IGNORE INTO users(telegram_id) VALUES (?)", (int(telegram_id),))
+                await conn.execute("INSERT OR IGNORE INTO users(telegram_id,reminder_sessions,notification_topics,notification_channel) VALUES (?,0,0,'inbox')", (int(telegram_id),))
                 await conn.execute(
                     "UPDATE telegram_login_codes SET status = 'cancelled' WHERE telegram_id = ? AND status = 'pending'",
                     (int(telegram_id),),

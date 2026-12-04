@@ -15,7 +15,7 @@ router = Router()
 @router.message(CommandStart())
 async def cmd_start(message: Message, state: FSMContext):
     if message.chat.type != "private":
-        await message.answer(bot_text("В группе используйте /f1. Полное меню F1Hub доступно в личном чате с ботом."))
+        await message.answer(bot_text("В группе используйте /f1. Полное меню TurboTears доступно в личном чате с ботом."))
         return
     await state.clear()
     user_id = await get_or_create_user(message.from_user.id)
@@ -31,46 +31,35 @@ async def cmd_start(message: Message, state: FSMContext):
             hint = bot_text("Откройте карточку и выберите, участвовать ли.")
             await message.answer(f"{card['title']}\n{card['headline']}\n\n{hint}", reply_markup=keyboard, parse_mode=None)
         except ValueError:
-            await message.answer(bot_text('Приглашение истекло или отозвано. Откройте F1Hub, чтобы начать своё соревнование.'))
+            await message.answer(bot_text('Приглашение истекло или отозвано. Откройте TurboTears, чтобы начать своё соревнование.'))
         return
 
     language = await get_language(user_id)
     if language is None:
         await message.answer(
-            "🏁 <b>Добро пожаловать в F1Hub!</b>\nВыберите язык.\n\n"
-            "🏁 <b>Welcome to F1Hub!</b>\nChoose your language.",
+            "🏁 <b>Добро пожаловать в TurboTears!</b>\nВыберите язык.\n\n"
+            "🏁 <b>Welcome to TurboTears!</b>\nChoose your language.",
             reply_markup=language_keyboard(welcome=True),
             parse_mode="HTML",
         )
         return
-    await send_welcome(message, language)
+    await welcome_or_setup(message, state, user_id, language)
+
+
+async def welcome_or_setup(message: Message, state: FSMContext, user_id: int, language: Language):
+    from app.handlers.companion import begin
+    from app.services.companion import preferences
+    current = await preferences(user_id)
+    if current and not current["companion_interest"]:
+        await begin(message, state, user_id, language)
+    else:
+        await send_welcome(message, language)
 
 
 async def send_welcome(message: Message, language: Language):
-    welcome_text = (
-        "🏁 <b>Добро пожаловать в F1Hub!</b>\n\n"
-        "<b>Уик-энд</b> — расписание и рекап.\n"
-        "<b>Прогнозы</b> — ваш выбор, очки и лиги.\n"
-        "<b>Разделы</b> — статистика, история, пилоты и игры.\n"
-        "<b>Моё</b> — избранное, настройки и обратная связь.\n\n"
-        "Выберите кнопку внизу."
-    )
-
-    if language == "en":
-        welcome_text = (
-            "🏁 <b>Welcome to F1Hub!</b>\n\n"
-            "<b>Race weekend</b> — schedule and recap.\n"
-            "<b>Predictions</b> — your picks, points and leagues.\n"
-            "<b>Sections</b> — statistics, history, drivers and games.\n"
-            "<b>My F1Hub</b> — favorites, settings and feedback.\n\n"
-            "Choose an option below."
-        )
-
-    await message.answer(
-        welcome_text,
-        reply_markup=main_keyboard(language),
-        parse_mode="HTML"
-    )
+    text = ("Open <b>Race weekend</b> for the next session. The Mini App has the full calendar, results and leagues."
+            if language == "en" else "В <b>Уик-энде</b> — ближайшая сессия. В Mini App — весь календарь, результаты и лиги.")
+    await message.answer(text, reply_markup=main_keyboard(language), parse_mode="HTML")
 
 
 @router.message(F.text == '🤝 С друзьями')

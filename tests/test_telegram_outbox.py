@@ -329,7 +329,7 @@ async def test_rich_rejection_keeps_image_and_persists_text_step(queue, monkeypa
 
 
 @pytest.mark.asyncio
-async def test_pending_legacy_recap_is_cancelled_and_opt_out_cancels_new_recap(queue):
+async def test_pending_standalone_recaps_are_cancelled(queue):
     from app.services.delivery_adapters import queued_message
 
     for user in (1, 2):
@@ -340,7 +340,32 @@ async def test_pending_legacy_recap_is_cancelled_and_opt_out_cancels_new_recap(q
 
     bot = SimpleNamespace(send_message=AsyncMock(return_value=SimpleNamespace(message_id=1)))
     await outbox.drain(bot)
-    assert bot.send_message.await_count == 1
-    assert bot.send_message.await_args.kwargs["chat_id"] == 2
+    bot.send_message.assert_not_awaited()
+    assert await outbox.delivery_counts("race-recap-text:2026:22:2") == {"cancelled": 1}
     assert await outbox.delivery_counts("race-recap-text:2026:22:1") == {"cancelled": 1}
     assert await outbox.delivery_counts("race-recap:2026:22:2") == {"cancelled": 1}
+
+
+@pytest.mark.asyncio
+async def test_saved_forecast_and_changed_preferences_cancel_queued_alerts(queue):
+    event = 'prediction:closing:2026:19'
+    results = 'race-photo:2026:19'
+    end = time.time() + 3600
+    await outbox.enqueue(event, 'Forecast deadline', None, [(1, 'UTC'), (2, 'UTC'), (3, 'UTC')], end)
+    await outbox.enqueue(results, 'Race results', None, [(1, 'UTC'), (2, 'UTC')], end)
+    await queue.conn.execute("""INSERT INTO race_predictions
+        (user_id,season,round,pole_driver,winner_driver,second_driver,third_driver,
+         fourth_driver,fifth_driver,fastest_lap_driver,first_retirement_driver,safety_car)
+        SELECT id,2026,19,'A','A','B','C','D','E','F','G',0 FROM users WHERE telegram_id=1""")
+    await queue.conn.execute("UPDATE users SET notification_topics=2 WHERE telegram_id=2")
+    await queue.conn.execute("UPDATE users SET notification_channel='web' WHERE telegram_id=3")
+    await queue.conn.commit()
+    bot = SimpleNamespace(send_message=AsyncMock(return_value=SimpleNamespace(message_id=10)))
+
+    await outbox.drain(bot)
+
+    assert { (call.kwargs['chat_id'], call.kwargs['text']) for call in bot.send_message.await_args_list } == {
+        (2, 'Forecast deadline'), (1, 'Race results'),
+    }
+    assert await outbox.delivery_counts(event) == {'sent': 1, 'cancelled': 2}
+    assert await outbox.delivery_counts(results) == {'sent': 1, 'cancelled': 1}

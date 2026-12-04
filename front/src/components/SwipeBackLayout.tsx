@@ -108,7 +108,6 @@ export function SwipeBackLayout() {
       <RouteContext />
       <a className="design-skip" href="#page-content">{t('Перейти к содержимому')}</a>
       {!mobile && <AppHeader />}
-      <FirstVisitGuide />
       <div className="app-content">
         {(!mobile || routeKey === 'menu') && <HomeToolbar desktop={!mobile} />}
         <section className={`app-page-main route-${routeKey}`} id="page-content" tabIndex={-1}>
@@ -122,6 +121,7 @@ export function SwipeBackLayout() {
         {(!homeFrame || resetPassword || routeKey === 'favorites' || notifications || voting || community) && <LegalFooter />}
         <HomeDock />
       </div>
+      <FirstVisitGuide />
     </div>
   );
 }

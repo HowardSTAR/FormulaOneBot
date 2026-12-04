@@ -46,3 +46,5 @@
   .weekend-result-controls > .weekend-session-select { grid-column: 1; grid-row: 1; }
   .weekend-result-controls > .weekend-result-switch { grid-column: 1; grid-row: 2; }
 }
+
+.weekend-session-page .weekend-voting-link { display: inline-flex; align-items: center; min-height: 44px; margin-top: 8px; }

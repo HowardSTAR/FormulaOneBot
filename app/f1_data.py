@@ -303,16 +303,9 @@ def get_season_schedule_short(season: int) -> list[dict]:
 
     races: list[dict] = []
 
-    def _is_event_cancelled(row_data) -> bool:
-        # FastF1 не всегда даёт отдельный флаг отмены, поэтому ищем маркеры в доступных полях.
-        parts = [
-            str(row_data.get("EventFormat") or ""),
-            str(row_data.get("EventName") or ""),
-            str(row_data.get("OfficialEventName") or ""),
-        ]
-        text = " ".join(parts).lower()
-        cancel_markers = ("cancel", "cancell", "abandon", "postpon", "отмен")
-        return any(marker in text for marker in cancel_markers)
+    def event_markers(row_data) -> str:
+        return " ".join(str(row_data.get(field) or "") for field in
+                        ("EventFormat", "EventName", "OfficialEventName")).lower()
 
     for _, row in schedule.iterrows():
         try:
@@ -336,11 +329,25 @@ def get_season_schedule_short(season: int) -> list[dict]:
             sprint_quali_dt_utc = None
             first_session_dt_utc = None
             practice_start_utc: dict[int, str] = {}
+            session_statuses = {}
+            status_names = {
+                "Race": "race_status", "Qualifying": "qualifying_status", "Sprint": "sprint_status",
+                "Sprint Qualifying": "sprint_qualifying_status", "Sprint Shootout": "sprint_qualifying_status",
+            }
             for i in range(1, 9):
                 name_col = f"Session{i}"
                 date_col = f"Session{i}DateUtc"
                 if name_col in row and date_col in row:
                     sess_name = str(row[name_col]) if pd.notna(row[name_col]) else ""
+                    status_value = row.get(f"Session{i}Status")
+                    explicit_status = str(status_value).strip().lower() if pd.notna(status_value) else ""
+                    annotated = re.fullmatch(r"(.+?)\s*\((cancelled|canceled|postponed|delayed)\)", sess_name, re.IGNORECASE)
+                    if annotated:
+                        sess_name, explicit_status = annotated[1], annotated[2].lower()
+                    practice_match = re.fullmatch(r"(?:Free )?Practice ([123])", sess_name)
+                    status_key = f"practice{practice_match[1]}_status" if practice_match else status_names.get(sess_name)
+                    if status_key and explicit_status in {"cancelled", "canceled", "postponed", "delayed"}:
+                        session_statuses[status_key] = explicit_status
                     if pd.notna(row[date_col]):
                         session_dt_utc = row[date_col].to_pydatetime()
                         if session_dt_utc.tzinfo is None:
@@ -355,7 +362,6 @@ def get_season_schedule_short(season: int) -> list[dict]:
                             sprint_dt_utc = session_dt_utc
                         if sess_name in ("Sprint Qualifying", "Sprint Shootout"):
                             sprint_quali_dt_utc = session_dt_utc
-                        practice_match = re.fullmatch(r"(?:Free )?Practice ([123])", sess_name)
                         if practice_match:
                             practice_start_utc[int(practice_match.group(1))] = session_dt_utc.isoformat()
 
@@ -393,6 +399,7 @@ def get_season_schedule_short(season: int) -> list[dict]:
                     sprint_quali_dt_utc = sprint_quali_dt_utc.replace(tzinfo=timezone.utc)
                 sprint_quali_start_utc = sprint_quali_dt_utc.isoformat()
 
+            markers = event_markers(row)
             races.append({
                 "round": round_num,
                 "event_name": event_name,
@@ -409,7 +416,11 @@ def get_season_schedule_short(season: int) -> list[dict]:
                 "practice3_start_utc": practice_start_utc.get(3),
                 "available_practice_sessions": sorted(practice_start_utc),
                 "is_sprint_weekend": bool(sprint_dt_utc or sprint_quali_dt_utc),
-                "is_cancelled": _is_event_cancelled(row),
+                "is_cancelled": any(marker in markers for marker in ("cancel", "abandon", "postpon", "отмен", "перенес")),
+                **session_statuses,
+                "is_postponed": any(marker in markers for marker in ("postpon", "перенес")) and not any(
+                    marker in markers for marker in ("cancel", "abandon", "отмен")
+                ),
             })
         except Exception:
             continue

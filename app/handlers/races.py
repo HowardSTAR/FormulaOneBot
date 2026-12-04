@@ -1,9 +1,11 @@
-from app.utils.localized_text import bot_text
+from app.utils.localized_text import BOT_LANGUAGE, bot_text
 import asyncio
 
 import pandas as pd
 from collections import defaultdict
 from datetime import datetime, timezone
+from html import escape
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from aiogram import Router, F
 from aiogram.enums import ChatType
@@ -152,11 +154,55 @@ async def weekend_schedule(callback: CallbackQuery):
     is_group = callback.message.chat.type in (ChatType.GROUP, ChatType.SUPERGROUP)
     kb_rows = [[InlineKeyboardButton(text=bot_text("🔙 Вернуться"), callback_data=f"back_to_race_{season}")]]
     if not is_group:
+        if sessions:
+            kb_rows.insert(0, [InlineKeyboardButton(
+                text="Schedule card" if BOT_LANGUAGE.get() == "en" else "Карточка расписания",
+                callback_data=f"schedule_card:{season}:{round_num}",
+            )])
         kb_rows.insert(0, [InlineKeyboardButton(text=bot_text("⚙️ Настройки"), callback_data=f"settings_race_{season}")])
     kb = InlineKeyboardMarkup(inline_keyboard=kb_rows)
 
     await callback.message.edit_text(text, parse_mode="HTML", reply_markup=kb)
     await safe_answer_callback(callback)
+
+
+@router.callback_query(F.data.regexp(r"^schedule_card:[0-9]{4}:[0-9]{1,2}$"), F.message.chat.type == "private")
+async def weekend_schedule_card(callback: CallbackQuery):
+    from app.utils.weekend_card import render_weekend_card
+
+    _, season, round_num = callback.data.split(":")
+    season, round_num = int(season), int(round_num)
+    await safe_answer_callback(callback)
+    sessions = await asyncio.to_thread(get_weekend_schedule, season, round_num)
+    if not sessions:
+        await callback.message.answer(bot_text("Нет расписания"))
+        return
+    settings = await get_user_settings(callback.from_user.id)
+    try:
+        zone = ZoneInfo(settings["timezone"])
+    except (KeyError, ZoneInfoNotFoundError):
+        zone = ZoneInfo("Europe/Moscow")
+    events = await get_season_schedule_short_async(season)
+    event = next((event for event in events or [] if event.get("round") == round_num), {})
+    english = BOT_LANGUAGE.get() == "en"
+    name = str(event.get("event_name") or bot_text("Этап {{0}}", str(round_num)))
+    try:
+        circuit = "Sepang Grand Prix" if "sepang" in str(event.get("location", "")).lower() else name
+        photo = await asyncio.to_thread(
+            render_weekend_card, bot_text(name), sessions, zone, BOT_LANGUAGE.get(),
+            circuit=circuit, location=event.get("location"), round_num=round_num, season=season,
+        )
+    except (OSError, ValueError, KeyError):
+        await callback.message.answer("The schedule card is unavailable." if english else "Карточка расписания недоступна.")
+        return
+    lines = [f"<b>{escape(name)}</b>"]
+    for session in sessions:
+        label = session["name"] if english else SESSION_NAME_RU.get(session["name"], session["name"])
+        local = datetime.fromisoformat(session["utc_iso"]).astimezone(zone)
+        lines.append(f"{escape(label)} · {local:%d.%m, %H:%M}")
+    lines.append(escape(str(zone)))
+    await callback.message.answer_photo(BufferedInputFile(photo, filename="weekend.png"),
+                                        caption="\n".join(lines), parse_mode="HTML", disable_notification=True)
 
 
 @router.callback_query(F.data.startswith("quali_"))

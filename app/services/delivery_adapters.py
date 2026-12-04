@@ -130,15 +130,8 @@ async def dispatch(bot, row):
     if key.startswith('race-recap:'):
         return 'cancelled', 'legacy_duplicate_race_results', None, 0
     async with connection() as conn:
-        if key.startswith('race-recap-text:'):
-            preference = await (await conn.execute(
-                'SELECT race_recap_enabled FROM users WHERE telegram_id=? AND archived_at IS NULL',
-                (row['telegram_id'],),
-            )).fetchone()
-            if not preference or not preference[0]:
-                return 'cancelled', 'preference_changed', None, 0
         progress = await (await conn.execute('SELECT step FROM delivery_progress WHERE event_key=? AND recipient=?', (row['event_key'],row['telegram_id']))).fetchone()
-        owner = await (await conn.execute('SELECT timezone,reminder_sessions,role,notify_before,notify_before_mask FROM users WHERE telegram_id=? AND archived_at IS NULL',(row['telegram_id'],))).fetchone()
+        owner = await (await conn.execute('SELECT id,language,notification_channel,notification_topics,timezone,reminder_sessions,role,notify_before,notify_before_mask,race_recap_enabled FROM users WHERE telegram_id=? AND archived_at IS NULL',(row['telegram_id'],))).fetchone()
     if row['event_key'].startswith('reminder:') and row['telegram_id'] > 0:
         parts = row['event_key'].split(':')
         if not owner or len(parts) < 5 or not session_enabled(owner['reminder_sessions'],parts[3]) or not reminder_enabled(owner['notify_before_mask'], owner['notify_before'], row['event_key']):
@@ -150,12 +143,36 @@ async def dispatch(bot, row):
     if action['method'] == 'edit_message_text':
         from app.services.reminder_status import dispatch_reminder_edit
         return await dispatch_reminder_edit(bot, row, kwargs)
+    if action['method'] == 'edit_message_caption':
+        if not owner or not owner['race_recap_enabled']:
+            return 'cancelled', 'preference_changed', None, 0
+        if isinstance(kwargs.get('reply_markup'), dict):
+            kwargs['reply_markup'] = InlineKeyboardMarkup.model_validate(kwargs['reply_markup'])
+        result = await bot.edit_message_caption(chat_id=row['telegram_id'], **kwargs)
+        return 'sent', None, result.message_id, 0
     timezone_name = owner['timezone'] if owner else row['timezone']
     if row['telegram_id'] < 0:
         timezone_name = GROUP_TIMEZONE
     kwargs['disable_notification'] = bool(kwargs.get('disable_notification')) or is_quiet_hours(timezone_name)
     if isinstance(kwargs.get('reply_markup'),dict):
         kwargs['reply_markup'] = InlineKeyboardMarkup.model_validate(kwargs['reply_markup'])
+    deadline = kwargs.pop('_forecast_deadline', None)
+    if deadline and owner:
+        from app.services.companion import delivery_allowed
+        from app.services.session_alerts import forecast_note
+        from app.utils.mini_app_links import mini_app_button
+        season, round_num = deadline
+        async with connection() as conn:
+            show_forecast = await delivery_allowed(conn, owner, f"prediction:closing:{season}:{round_num}", "telegram")
+        if show_forecast:
+            english = owner["language"] == "en"
+            button = await mini_app_button(bot, "Make a prediction" if english else "Сделать прогноз", "/predictions", tab="form")
+            if button:
+                existing = kwargs.get('reply_markup')
+                kwargs['reply_markup'] = InlineKeyboardMarkup(
+                    inline_keyboard=[*(existing.inline_keyboard if existing else []), *button.inline_keyboard],
+                )
+            kwargs["text"] += "\n\n" + forecast_note(owner["language"])
     if action['method'] == 'send_media_group':
         kwargs['media'] = [InputMediaPhoto.model_validate(item) for item in kwargs['media']]
     if action['method'] not in {'send_message','send_photo','send_media_group','send_rich_message'}:
@@ -201,21 +218,42 @@ async def dispatch(bot, row):
 
 
 async def dispatch_push(row, payload):
-    from app.services.web_notifications import connection, validate_subscription, push_config
+    from app.services.telegram_outbox import connection
+    from app.services.web_notifications import validate_subscription, push_config
+    from app.services.schedule_changes import current_delivery
     from app.session_reminders import session_enabled, reminder_enabled
     from pywebpush import webpush, WebPushException
     async with connection() as conn:
-        sub = await (await conn.execute('SELECT s.subscription,u.role,u.reminder_sessions,u.notify_before,u.notify_before_mask FROM web_push_subscriptions s JOIN users u ON u.id=s.user_id WHERE s.id=? AND u.archived_at IS NULL', (row['telegram_id'],))).fetchone()
+        sub = await (await conn.execute('SELECT s.subscription,u.id,u.role,u.reminder_sessions,u.notify_before,u.notify_before_mask,u.notification_channel,u.notification_topics,u.results_spoiler,u.language FROM web_push_subscriptions s JOIN users u ON u.id=s.user_id WHERE s.id=? AND u.archived_at IS NULL', (row['telegram_id'],))).fetchone()
+        from app.services.companion import delivery_allowed, topic_for
+        if not await current_delivery(conn, payload['event_key'], payload.get('session_expires')):
+            return 'cancelled', 'schedule_changed', None, 0
+        if sub and not await delivery_allowed(conn, sub, payload['event_key'], 'web'):
+            return 'cancelled', 'preference_changed', None, 0
+        if sub and payload['event_key'].startswith('reminder:') and 'data' in payload:
+            from app.services.session_alerts import without_forecast_note
+            _, season, round_num, *_ = payload['event_key'].split(":")
+            body = payload['data']['body']
+            session_only = without_forecast_note(body)
+            if body != session_only:
+                closing = f"prediction-closing:{season}:{round_num}"
+                if await delivery_allowed(conn, sub, closing, "web"):
+                    payload['data']['prediction_url'] = '/predictions?tab=form'
+                    payload['data']['prediction_label'] = "Make a prediction" if sub['language'] == "en" else "Сделать прогноз"
+                else:
+                    payload['data']['body'] = session_only
     if not sub:
         return 'cancelled','subscription_removed',None,0
     key = payload['event_key']
     if key.startswith('admin-error:') and sub['role'] not in {'admin','superadmin'}:
         return 'cancelled','role_changed',None,0
-    if key.startswith('reminder:') and (len(key.split(':')) != 5 or not session_enabled(sub['reminder_sessions'], key.split(':')[3]) or not reminder_enabled(sub['notify_before_mask'], sub['notify_before'], key)):
+    if key.startswith('reminder:') and (len(key.split(':')) < 5 or not session_enabled(sub['reminder_sessions'], key.split(':')[3]) or not reminder_enabled(sub['notify_before_mask'], sub['notify_before'], key)):
         return 'cancelled','preference_changed',None,0
     if not push_config()['enabled']:
         return 'retry','push_not_configured',None,time.time()+300
     try:
+        if sub['results_spoiler'] and topic_for(key) in (1, 16):
+            payload['data']['body'] = "Results are available in the app." if sub['language'] == "en" else "Итоги доступны в приложении."
         subscription = json.loads(sub['subscription'])
         validate_subscription(subscription)
         await asyncio.to_thread(webpush, subscription_info=subscription,

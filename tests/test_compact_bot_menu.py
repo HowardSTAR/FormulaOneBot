@@ -342,6 +342,16 @@ async def test_first_start_offers_both_languages_and_remembers_choice(navigation
 
     await dispatcher.feed_update(bot, Update(update_id=1, callback_query=clicked(bot, buttons[1].callback_data)))
     assert await menu.telegram_language(ACTOR.id) == "en"
+    from app.handlers import companion
+    from app.services.companion import preferences
+
+    assert "race weekend guide" in session.methods[-1].text
+    await companion.choose_interest(clicked(bot, "companion:interest:weekend"), state)
+    await companion.change_alerts(clicked(bot, "companion:sessions:1"), state)
+    await companion.change_alerts(clicked(bot, "companion:save"), state)
+    saved = await preferences(await start.get_or_create_user(ACTOR.id))
+    assert saved["companion_interest"] == "weekend" and saved["reminder_sessions"] == 5
+    assert saved["notification_channel"] == "telegram" and saved["notification_topics"] == 1
     assert isinstance(session.methods[-1], SendMessage)
     assert session.methods[-1].reply_markup.keyboard[0][0].text == "🏁 Race weekend"
     await dispatcher.feed_update(bot, Update(update_id=2, message=user_message(bot, "🏁 Race weekend")))

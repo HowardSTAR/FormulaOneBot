@@ -156,8 +156,8 @@ async def save_language_choice(callback: CallbackQuery, state: FSMContext):
     await state.clear()
     await callback.message.edit_text("Язык: русский" if language == "ru" else "Language: English")
     if origin == "welcome":
-        from app.handlers.start import send_welcome
-        await send_welcome(callback.message, language)
+        from app.handlers.start import welcome_or_setup
+        await welcome_or_setup(callback.message, state, user_id, language)
     else:
         await open_main_menu(callback.message, state, language)
 

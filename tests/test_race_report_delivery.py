@@ -32,7 +32,7 @@ def report(monkeypatch):
         'get_driver_standings_async': drivers, 'get_constructor_standings_async': teams,
         'get_users_with_settings': [(111, 'UTC', 60, 1, 0, 0), (222, 'UTC', 60, 1, 0, 0)],
         'get_users_favorites_for_notifications': {111: {'drivers': ['VER'], 'teams': ['Red Bull']}},
-        'get_all_group_chats': [], 'get_last_notified_voting_invite_round': 17,
+        'get_all_group_chats': [],
         'web_classification': None, 'publish_web': None, 'mini_app_button': None,
     }.items():
         monkeypatch.setattr(n, name, AsyncMock(return_value=value))
@@ -55,7 +55,7 @@ def test_favorites_distinguish_race_points_from_total_and_unknown():
 
 
 @pytest.mark.asyncio
-async def test_late_recap_is_text_only_and_reaches_only_opted_in_users(db_session, report, monkeypatch):
+async def test_late_recap_edits_the_original_card_for_opted_in_users(db_session, report, monkeypatch):
     monkeypatch.setenv('TELEGRAM_RICH_MESSAGES', '1')
     n.get_users_with_settings.return_value = [
         (111, 'UTC', 60, 1, 0, True, 0, 'ru', True), (222, 'UTC', 60, 1, 31, False, 0, 'ru', False),
@@ -69,6 +69,7 @@ async def test_late_recap_is_text_only_and_reaches_only_opted_in_users(db_sessio
     load.assert_not_awaited()
     season = datetime.now(timezone.utc).year
     assert await n.get_last_notified_round(season) == 17
+    await deliver_race_cards(db_session, season, [(111, 'ru', True)])
     await n.check_and_notify_race_recap(None)
     assert await n.get_last_notified_recap_round(season) is None
     load.return_value = ready
@@ -78,12 +79,13 @@ async def test_late_recap_is_text_only_and_reaches_only_opted_in_users(db_sessio
     batches = await (await db_session.conn.execute('SELECT event_key FROM telegram_delivery_batches')).fetchall()
     assert {row[0] for row in batches} == {
         *(f'race-photo:{season}:17:{user}' for user in (111, 222, -999)),
-        f'race-recap-text:{season}:17:111',
+        f'race-recap-edit:{season}:17:111',
     }
-    payload = await (await db_session.conn.execute('SELECT payload FROM delivery_payloads WHERE event_key=?', (f'race-recap-text:{season}:17:111',))).fetchone()
+    payload = await (await db_session.conn.execute('SELECT payload FROM delivery_payloads WHERE event_key=?', (f'race-recap-edit:{season}:17:111',))).fetchone()
     actions = json.loads(payload[0])['actions']
-    assert [action['method'] for action in actions] == ['send_message']
-    assert 'Круг 8' in actions[0]['kwargs']['text'] and 'tg-spoiler' in actions[0]['kwargs']['text']
+    assert [action['method'] for action in actions] == ['edit_message_caption']
+    assert actions[0]['kwargs']['message_id'] == 111
+    assert 'Круг 8' in actions[0]['kwargs']['caption'] and 'tg-spoiler' in actions[0]['kwargs']['caption']
 
 
 @pytest.mark.asyncio
@@ -173,6 +175,19 @@ async def test_race_delivery_keeps_classification_in_recipient_language(db_sessi
             assert actions[0]['kwargs']['has_spoiler'] is True
 
 
+async def deliver_race_cards(database, season, users):
+    await database.conn.executemany(
+        "INSERT INTO users(telegram_id,language,race_recap_enabled,results_spoiler) VALUES(?,?,1,?)",
+        users,
+    )
+    for telegram_id, _, _ in users:
+        await database.conn.execute(
+            "UPDATE telegram_deliveries SET status='sent',message_id=? WHERE event_key=?",
+            (telegram_id, f'race-photo:{season}:17:{telegram_id}'),
+        )
+    await database.conn.commit()
+
+
 @pytest.mark.asyncio
 async def test_opted_in_highlights_are_personalized_and_localized(db_session, report, monkeypatch):
     n.get_users_with_settings.return_value = [
@@ -184,12 +199,13 @@ async def test_opted_in_highlights_are_personalized_and_localized(db_session, re
     monkeypatch.setattr(n, 'get_race_recap', AsyncMock(return_value={'status':'ready', 'items':[],
         'commentary': {'status': 'ready'}, 'chronicle': candidates[:1], 'highlight_candidates': candidates}))
     season = datetime.now(timezone.utc).year
-    await n.set_last_notified_round(season, 17)
+    await n.check_and_send_results(None)
+    await deliver_race_cards(db_session, season, [(111, 'ru', False), (222, 'en', False)])
     await n.check_and_notify_race_recap(None)
     for user in (111, 222):
         row = await (await db_session.conn.execute('SELECT payload FROM delivery_payloads WHERE event_key=?',
-                     (f'race-recap-text:{season}:17:{user}',))).fetchone()
-        text = json.loads(row[0])['actions'][0]['kwargs']['text']
+                     (f'race-recap-edit:{season}:17:{user}',))).fetchone()
+        text = json.loads(row[0])['actions'][0]['kwargs']['caption']
         assert ('VER retained pass' in text) is (user == 111)
         if user == 222:
             assert 'Lap 4: Max Verstappen received a 5-second penalty.' in text

@@ -75,13 +75,15 @@ async def _saved_prediction_score(season: int, round_num: int) -> dict | None:
             "max_points": saved["max_points"], "scored": scored}
 
 
-async def _queue_prediction(bot, event, kind, text, keyboard, users, *, english):
+async def _queue_prediction(bot, event, kind, text, keyboard, users, *, english, revision=0):
     now = datetime.now(timezone.utc)
     _, deadline = get_prediction_window(event)
     expires = deadline or now + timedelta(hours=2 if kind == 'closing' else 24)
     if kind in {'results', 'results-updated'}:
         expires = now + timedelta(days=7)
     key = f"prediction:{kind}:{event.get('season', now.year)}:{event['round']}"
+    if revision:
+        key += f":v{revision}"
     await enqueue(key, text, keyboard, users, expires.timestamp(), english=english)
     # The separate worker will finish queued recipients after a restart/failure.
     await drain(bot, event_key=key)
@@ -190,31 +192,40 @@ async def queue_verified_result_update(season: int, round_num: int, event_name: 
     )
 
 
-async def _send_prediction_closing(bot: Bot, event: dict, users: list[tuple]) -> bool:
+async def _send_prediction_closing(bot: Bot, event: dict, users: list[tuple], *, snapshot=None) -> bool:
     season, round_num = event['season'], int(event['round'])
     _, deadline = get_prediction_window(event)
 
     async def message(language):
         with bot_locale(language):
-            text = bot_text(
-                "⏳ <b>До закрытия прогнозов осталось 2 часа!</b>\n\n🏁 {{0}}\n\n"
-                "Времени осталось мало! Укажите поул, первую пятёрку, лучший круг, первый сход "
-                "и машину безопасности. Если прогноз уже сделан — ещё можно его проверить и изменить.",
-                html.escape(event.get("event_name") or bot_text("Гран-при")),
-            )
+            english = language == "en"
+            event_name = html.escape(event.get("event_name") or bot_text("Гран-при"))
+            label = "Save your prediction" if english else "Сохраните прогноз"
+            text = f"<b>{event_name} · {label}</b>"
             if deadline:
-                text += bot_text("\n\n🔒 Закрытие: ") + telegram_time(deadline) + bot_text("\nДо закрытия: ") + telegram_time(deadline, relative=True)
-            return text, await mini_app_button(bot, bot_text("🔮 Сделать прогноз"), "/predictions", tab="form")
+                deadline_label = "Closes" if english else "Приём закроется"
+                text += f"\n{deadline_label} {telegram_time(deadline)}"
+            return text, await mini_app_button(bot, "Make a prediction" if english else "Сделать прогноз", "/predictions", tab="form")
 
     text, keyboard = await message("ru")
     english = await message("en")
-    await publish_web(f"prediction-closing:{season}:{round_num}", "До закрытия прогнозов осталось 2 часа", text, "/predictions?tab=form")
+    from app.services.schedule_changes import reminder_key
+    from app.services.session_alerts import forecast_kind
+    minutes = int(PREDICTION_CLOSING_LEAD.total_seconds() / 60)
+    kind = next((kind for kind in ("sprint_quali", "quali")
+                 if parse_utc(event.get(f"{kind}_start_utc")) == deadline
+                 and forecast_kind(event, deadline, kind, minutes)), None)
+    revision = snapshot["revision"] if snapshot else 0
+    merge_session = (event, kind, minutes, reminder_key(season, round_num, kind, minutes, snapshot)) if kind else None
+    key = f"prediction-closing:{season}:{round_num}" + (f":v{revision}" if revision else "")
+    await publish_web(key, "Дедлайн прогнозов", text, "/predictions?tab=form",
+                      expires=deadline.timestamp() if deadline else None, merge_session=merge_session)
     remaining = []
     for telegram_id, tz, *_ in users:
         if await was_reminder_sent(telegram_id, season, round_num, False, 21000):
             continue
         remaining.append((telegram_id, tz))
-    await _queue_prediction(bot, event, 'closing', text, keyboard, remaining, english=english)
+    await _queue_prediction(bot, event, 'closing', text, keyboard, remaining, english=english, revision=revision)
     return True  # Safely enqueued, not a claim that every recipient received it.
 
 
@@ -227,6 +238,9 @@ async def check_and_notify_predictions(bot: Bot, *, not_before: datetime | None 
     if not schedule:
         return
     notification_users = await get_users_with_settings(notifications_only=True)
+    from app.services.schedule_changes import observe
+    from app.services.telegram_outbox import connection
+    snapshots = await observe(season, schedule, now) if db.conn else {}
 
     for event in schedule:
         if event.get("is_cancelled") or event.get("is_testing") or not event.get("round"):
@@ -237,18 +251,28 @@ async def check_and_notify_predictions(bot: Bot, *, not_before: datetime | None 
         race_at = parse_utc(event.get("race_start_utc"))
 
         closing_at = deadline - PREDICTION_CLOSING_LEAD if deadline else None
-        if opens_at and closing_at and opens_at <= closing_at <= now and not state.get("closing_sent", False):
-            # A short scheduler window prevents late reminders and restart spam.
+        if opens_at and closing_at and opens_at <= closing_at <= now:
+            kind = next((kind for kind in ("sprint_quali", "quali")
+                         if deadline == parse_utc(event.get(f"{kind}_start_utc"))), None)
+            snapshot = snapshots.get((round_num, kind))
+            revision = snapshot["revision"] if snapshot else 0
             stale = now >= min(deadline, closing_at + timedelta(minutes=5)) or (
                 not_before is not None and closing_at < not_before
             )
-            if not stale:
-                # The closing invitation replaces an unsent opening invitation.
-                if not state["opened_sent"]:
+            already_queued = state.get("closing_sent", False)
+            if revision and not stale and snapshot and not snapshot["cancelled"]:
+                async with connection() as conn:
+                    already_queued = await (await conn.execute(
+                        "SELECT 1 FROM telegram_delivery_batches WHERE event_key=?",
+                        (f"prediction:closing:{season}:{round_num}:v{revision}",),
+                    )).fetchone() is not None
+            if not already_queued and (not snapshot or not snapshot["cancelled"]):
+                if not stale and not state["opened_sent"]:
                     await mark_notification_state(season, round_num, "opened_sent")
                     state["opened_sent"] = True
-            if stale or await _send_prediction_closing(bot, {**event, "season": season}, notification_users):
-                await mark_notification_state(season, round_num, "closing_sent")
+                options = {"snapshot": snapshot} if snapshot else {}
+                if stale or await _send_prediction_closing(bot, {**event, "season": season}, notification_users, **options):
+                    await mark_notification_state(season, round_num, "closing_sent")
 
         if not state["opened_sent"] and opens_at and deadline and opens_at <= now < deadline:
             logger.info(

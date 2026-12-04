@@ -10,7 +10,7 @@ import { notificationBody, NOTIFICATIONS_CHANGED_EVENT } from '../../helpers/not
 import { reminderBody, reminderClock, type ReminderTiming } from '../../helpers/reminderClock';
 import { visibleInterval } from '../../helpers/visibleInterval';
 
-type Item = { id: number; title: string; body: string; url: string; created_at: number; read_at: number | null; reminder?: ReminderTiming | null; historical_snapshot?: boolean; priority?: "minimal" | "low" | "medium" | "critical" | "blocking" | null };
+type Item = { id: number; title: string; body: string; url: string; created_at: number; read_at: number | null; reminder?: ReminderTiming | null; prediction_url?: string; historical_snapshot?: boolean; priority?: "minimal" | "low" | "medium" | "critical" | "blocking" | null };
 const priorityNames = { minimal: "Минимальный", low: "Низкий", medium: "Средний", critical: "Критический", blocking: "Блокирующий" };
 type Inbox = { items: Item[]; unread: number; next_before: number | null; push: { enabled: boolean; public_key: string } };
 function groupNotifications(items: Item[]) {
@@ -183,11 +183,12 @@ export default function NotificationsPage() {
                     {!item.read_at && <span className="notification-new">{translatePage("Не прочитано")}</span>}
                   </div>
                   {item.priority && <span className={`notification-priority priority-${item.priority}`}>{priorityNames[item.priority]}{translatePage(" приоритет")}</span>}
-                  <h3>{clock ? translatePage("Сессия уик-энда") : translatePage(item.title)}</h3>
+                  <h3>{clock && !item.reminder?.updated ? translatePage("Сессия уик-энда") : translatePage(item.title)}</h3>
                   {clock && <div className={`notification-clock phase-${clock.phase}`} aria-label={translatePage("Статус сессии")}><HomeIcon name="clock" /><strong>{translatePage(clock.label)}</strong>{clock.estimated && <small>{translatePage("По расписанию")}</small>}</div>}
                   <p className="notification-body">{preview}</p>
                   <span className="notification-open">{item.historical_snapshot ? translatePage("Актуальный результат") : clock ? translatePage("Расписание сессий") : translatePage("Открыть")}<HomeIcon name="chevronRight" /></span>
                 </Link>
+                {item.prediction_url && <Link className="notifications-button notification-prediction" to={item.prediction_url}>{translatePage('Сделать прогноз')}</Link>}
                 {long && <details className="notification-full"><summary>{translatePage("Показать сообщение целиком")}</summary><p className="notification-body">{body}</p></details>}
                 {item.copies > 1 && <p className="notifications-note">{translatePage("Объединено сообщений: ")}{item.copies}</p>}
                 {presentation.uncertainPoints && <p className="notifications-warning">{translatePage("Очки в этом архивном сообщении не подтверждены. Проверьте актуальную классификацию по ссылке выше.")}</p>}

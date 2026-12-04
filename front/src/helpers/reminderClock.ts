@@ -1,5 +1,6 @@
-export type ReminderTiming = {kind: string; start_utc: string | null; duration_minutes: number};
+export type ReminderTiming = {kind: string; start_utc: string | null; duration_minutes: number; cancelled?: boolean; updated?: boolean};
 export function reminderClock(reminder: ReminderTiming, now: number) {
+  if (reminder.cancelled) return {phase: 'cancelled', label: 'Сессия отменена', estimated: false};
   const start = reminder.start_utc ? Date.parse(reminder.start_utc) : NaN;
   if (!Number.isFinite(start) || !Number.isFinite(now)) return {phase: 'unknown', label: 'Время старта уточняется', estimated: false};
   const seconds = Math.max(0, Math.ceil((start - now) / 1000));
@@ -22,6 +23,6 @@ export function reminderBody(body: string): string {
   return body.split('\n').map(line => {
     const match = line.match(/^.*?\s+старт:\s*(.+)$/i);
     if (match) return match[1];
-    return line.replace(/Скоро\s+(?=свободные заезды|квалификация|спринт|гонка)/i, '');
+    return line.replace(/Скоро\s+(?=свободные заезды|практика|квалификация|спринт|гонка)/i, '');
   }).join('\n').trim();
 }

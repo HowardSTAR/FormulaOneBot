@@ -546,5 +546,7 @@
   "🦖 В этом году гонки либо еще не придумали, либо пилоты ездили на динозаврах.": "This year, races have either not been invented yet, or the pilots have been riding dinosaurs.",
   "🧪 Итоги тестов: {{0}}\n{{1}}\n\n{{2}}\n\n📊 Подробности: /next_race": "🧪 Testing results: {{0}}\n{{1}}\n\n{{2}}\n\n📊 Details: /next_race",
   "🧪 Тест: ": "⁇  Test: ",
-  "🧪 Тест: 🗳 <b>Итоги голосования</b>\n\n🏁 {{0}} (этап {{1}})\n\nПо мнению нашего сообщества этап оценили на: <b>{{2}}</b>\nЛучшим пилотом стал: <b>{{3}}</b>": "Test:  ⁇ <b>Results of voting</b>\n\n🏁 {{0}} (stage) {{1}})\n\nIn the opinion of our community, the stage was assessed on: <b>{{2}}</b>\nThe best driver was: <b>{{3}}</b>"
+  "🧪 Тест: 🗳 <b>Итоги голосования</b>\n\n🏁 {{0}} (этап {{1}})\n\nПо мнению нашего сообщества этап оценили на: <b>{{2}}</b>\nЛучшим пилотом стал: <b>{{3}}</b>": "Test:  ⁇ <b>Results of voting</b>\n\n🏁 {{0}} (stage) {{1}})\n\nIn the opinion of our community, the stage was assessed on: <b>{{2}}</b>\nThe best driver was: <b>{{3}}</b>",
+  "В группе используйте /f1. Полное меню TurboTears доступно в личном чате с ботом.": "Use /f1 in groups. The full TurboTears menu is available in a private chat with the bot.",
+  "Приглашение истекло или отозвано. Откройте TurboTears, чтобы начать своё соревнование.": "The invitation expired or was revoked. Open TurboTears to start your own competition."
 }

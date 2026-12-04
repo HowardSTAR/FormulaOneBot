@@ -39,11 +39,13 @@ async def store(tmp_path, monkeypatch):
     monkeypatch.setattr(service, "db", SimpleNamespace(db_path=tmp_path/"notifications.db"))
     monkeypatch.setattr('app.services.telegram_outbox.db', service.db)
     async with service.connection() as conn:
-        await conn.executescript("""CREATE TABLE users(id INTEGER PRIMARY KEY,archived_at TEXT,role TEXT DEFAULT 'user',timezone TEXT DEFAULT 'UTC',notify_before INTEGER DEFAULT 60,notify_before_mask INTEGER,reminder_sessions INTEGER DEFAULT 31,language TEXT);
+        await conn.executescript("""CREATE TABLE users(id INTEGER PRIMARY KEY,archived_at TEXT,role TEXT DEFAULT 'user',timezone TEXT DEFAULT 'UTC',notify_before INTEGER DEFAULT 60,notify_before_mask INTEGER,reminder_sessions INTEGER DEFAULT 31,language TEXT,results_spoiler INTEGER DEFAULT 0);
         INSERT INTO users(id,archived_at) VALUES(1,NULL),(2,NULL);
         CREATE TABLE favorite_drivers(user_id INTEGER,driver_code TEXT);
         CREATE TABLE favorite_teams(user_id INTEGER,constructor_name TEXT);
         INSERT INTO favorite_drivers VALUES(1,'NOR');""")
+        from app.migrations.companion import upgrade
+        await upgrade(conn)
         await conn.execute('ALTER TABLE users ADD COLUMN telegram_id INTEGER')
         await conn.execute('CREATE TABLE group_chats(chat_id INTEGER PRIMARY KEY)')
         await service.initialize(conn)
@@ -251,3 +253,54 @@ async def test_inbox_categories_keep_private_counts_and_historical_context(store
     reminders = await inbox(before=0, user_id=1, category='reminders')
     assert len(reminders['items']) == 1 and reminders['items'][0]['historical_snapshot'] is False
     assert not (await inbox(before=0, user_id=1, category='admin'))['items']
+
+
+@pytest.mark.asyncio
+async def test_web_merges_forecast_and_session_and_corrects_old_inbox_after_move(db_session):
+    from datetime import datetime, timedelta, timezone
+    from app.api.web_notifications_api import inbox
+    from app.services.schedule_changes import observe
+    from app.services.session_alerts import forecast_note
+
+    now = datetime.now(timezone.utc)
+    start = now + timedelta(hours=2)
+    users = [(50001, 120, "web"), (50002, 60, "web")]
+    await db_session.conn.executemany(
+        "INSERT INTO users(telegram_id,notify_before,notification_channel) VALUES(?,?,?)", users,
+    )
+    async with db_session.conn.execute("SELECT id FROM users WHERE telegram_id>=50001 AND telegram_id<=50002 ORDER BY telegram_id") as cursor:
+        first, second = [row[0] for row in await cursor.fetchall()]
+    await db_session.conn.executemany(
+        "INSERT INTO web_notification_members VALUES(?,?)", [(first, time.time()-1), (second, time.time()-1)],
+    )
+    await db_session.conn.commit()
+    event = dict(season=now.year, round=8, event_name="Example Grand Prix", quali_start_utc=start.isoformat())
+    key = f"reminder:{now.year}:8:quali:120"
+    closing = f"prediction-closing:{now.year}:8"
+    await observe(now.year, [event], now)
+    for order in ('session', 'closing'):
+        if order == 'session':
+            await service.publish(key, 'Qualifying', 'Starts soon', '/race-details', user_id=first,
+                                  expires=start.timestamp(), forecast=True)
+        else:
+            await service.publish(closing, 'Deadline', 'Submit a prediction', '/predictions',
+                                  expires=start.timestamp(), merge_session=(event, 'quali', 120, key))
+    first_items = (await inbox(before=0, user_id=first, category='all'))['items']
+    second_items = (await inbox(before=0, user_id=second, category='all'))['items']
+    assert len(first_items) == len(second_items) == 1
+    assert first_items[0]['prediction_url'] == '/predictions?tab=form'
+    assert second_items[0]['title'] == 'Deadline'
+
+    await db_session.conn.execute("""INSERT INTO race_predictions
+        (user_id,season,round,pole_driver,winner_driver,second_driver,third_driver,
+         fourth_driver,fifth_driver,fastest_lap_driver,first_retirement_driver,safety_car)
+        VALUES(?,?,8,'A','A','B','C','D','E','F','G',0)""", (first, now.year))
+    await db_session.conn.commit()
+    saved = (await inbox(before=0, user_id=first, category='all'))['items'][0]
+    assert 'prediction_url' not in saved and forecast_note('ru') not in saved['body']
+
+    updated_start = start + timedelta(hours=2)
+    await observe(now.year, [dict(event, quali_start_utc=updated_start.isoformat())], now+timedelta(seconds=1))
+    item = (await inbox(before=0, user_id=first, category='all'))['items'][0]
+    assert item['reminder']['start_utc'] == updated_start.isoformat()
+    assert 'новое время старта' in item['title']

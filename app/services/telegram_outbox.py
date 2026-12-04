@@ -39,7 +39,9 @@ CREATE TABLE IF NOT EXISTS delivery_progress (
  PRIMARY KEY(event_key,recipient)
 );
 """
-SCHEMA += notification_clicks_schema
+from app.services.schedule_changes import SCHEMA as session_schedule_schema
+
+SCHEMA += notification_clicks_schema + session_schedule_schema
 
 
 @asynccontextmanager
@@ -144,11 +146,24 @@ async def drain(bot=None, *, event_key=None, event_prefix=None, limit=50):
                 (now,event_key,event_key,event_prefix,event_prefix,event_prefix,
                  bool(bot is not None and telegram_ready)))).fetchone()
             language = None
-            if row and row['has_english'] and row['telegram_id'] > 0:
+            allowed = True
+            guard = None
+            if row and row['channel'] != 'webpush' and row['telegram_id'] > 0:
+                from app.services.companion import delivery_allowed
                 preference = await (await conn.execute(
-                    'SELECT language FROM users WHERE telegram_id=? AND archived_at IS NULL', (row['telegram_id'],),
+                    'SELECT id,language,notification_channel,notification_topics,reminder_sessions,notify_before,notify_before_mask FROM users '
+                    'WHERE telegram_id=? AND archived_at IS NULL', (row['telegram_id'],),
                 )).fetchone()
-                language = preference['language'] if preference else None
+                if preference:
+                    language = preference['language']
+                    allowed = await delivery_allowed(conn, preference, row['event_key'], 'telegram')
+                    if allowed and row['event_key'].startswith('prediction:closing:'):
+                        from app.services.session_alerts import telegram_deadline_guard
+                        guard = await telegram_deadline_guard(conn, row, preference, now)
+            stale = False
+            if row and row['channel'] != 'webpush':
+                from app.services.schedule_changes import current_delivery
+                stale = not await current_delivery(conn, row['event_key'], row['expires'])
             if row:
                 await conn.execute("UPDATE telegram_deliveries SET status='sending',attempts=attempts+1,updated=? WHERE event_key=? AND telegram_id=?", (now,row['event_key'],row['telegram_id']))
             await conn.commit()
@@ -156,7 +171,13 @@ async def drain(bot=None, *, event_key=None, event_prefix=None, limit=50):
             return
         status, error, message_id, retry_at = 'sent', None, None, 0
         try:
-            if row['has_english']:
+            if stale:
+                status, error = 'cancelled', 'schedule_changed'
+            elif not allowed:
+                status, error = 'cancelled', 'preference_changed'
+            elif guard:
+                status, error, message_id, retry_at = guard
+            elif row['has_english']:
                 variant = json.loads(row['payload'])
                 text_row = dict(row)
                 if language == 'en':

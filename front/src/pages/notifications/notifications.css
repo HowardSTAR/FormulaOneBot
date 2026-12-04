@@ -114,3 +114,5 @@
   .notification-new::before { background: CanvasText; }
   #root .notifications-page :is(.notifications-button, .custom-select-trigger) { border: 1px solid ButtonText; }
 }
+
+.notification-prediction { display: inline-flex; align-items: center; width: fit-content; min-height: 44px; }

@@ -49,7 +49,7 @@ async def test_existing_accounts_migrate_with_all_sessions(tmp_path):
 @pytest.mark.asyncio
 async def test_account_settings_shared_with_bot_and_legacy_client(api_client):
     from app.db import get_user_settings, update_user_setting
-    assert (await api_client.get("/api/account/settings")).json()["reminder_sessions"] == 31
+    assert (await api_client.get("/api/account/settings")).json()["reminder_sessions"] == 0
     body = {"timezone": "Europe/Moscow", "notify_before": 60, "notifications_enabled": False, "reminder_sessions": 0, "results_spoiler": True}
     assert (await api_client.post("/api/account/settings", json=body)).status_code == 200
     assert (await get_user_settings(999888))["reminder_sessions"] == 0
@@ -87,3 +87,18 @@ async def test_bot_filters_and_deduplicates_practices(monkeypatch):
     assert sent.await_count == 4
     assert [call.args[1] for call in sent.call_args_list] == [1,1,1,3]
     assert all(f"FP{i}" in sent.call_args_list[i-1].args[2] for i in (1,2,3))
+
+
+@pytest.mark.asyncio
+async def test_companion_preferences_are_shared_and_skip_preserves_them(api_client):
+    first = (await api_client.get("/api/account/companion")).json()
+    assert first["companion_interest"] is None and first["notification_topics"] == 0
+    response = await api_client.post("/api/account/companion", json={
+        "interest": "weekend", "channel": "telegram", "topics": 1, "sessions": 5, "sound": False,
+    })
+    assert response.status_code == 200
+    assert (await api_client.post("/api/account/companion", json={"interest": "skipped"})).status_code == 200
+    settings = (await api_client.get("/api/account/settings")).json()
+    assert settings["reminder_sessions"] == 5
+    assert settings["notification_topics"] == 1
+    assert settings["notification_channel"] == "telegram"

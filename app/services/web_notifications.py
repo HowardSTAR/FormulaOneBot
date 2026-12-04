@@ -53,7 +53,8 @@ async def connection():
 async def initialize(conn):
     await conn.executescript(SCHEMA)
     from app.services.notification_clicks import SCHEMA as notification_clicks_schema
-    await conn.executescript(notification_clicks_schema)
+    from app.services.schedule_changes import SCHEMA as session_schedule_schema
+    await conn.executescript(notification_clicks_schema + session_schedule_schema)
 
 def push_config():
     public = os.getenv("WEB_PUSH_PUBLIC_KEY", "")
@@ -82,7 +83,7 @@ async def has_members():
         except aiosqlite.OperationalError:
             return False
 
-async def publish(event_key: str, title: str, body: str, url: str, *, user_id=None, rows=None, expires=None):
+async def publish(event_key: str, title: str, body: str, url: str, *, user_id=None, rows=None, expires=None, forecast=False, merge_session=None):
     """Called only by live event triggers; existing startup watermarks stay authoritative."""
     if not await has_members():
         return
@@ -95,24 +96,47 @@ async def publish(event_key: str, title: str, body: str, url: str, *, user_id=No
         await conn.execute("INSERT OR IGNORE INTO web_notification_events VALUES(?,?)", (event_key,now))
         event_time = (await (await conn.execute("SELECT created_at FROM web_notification_events WHERE event_key=?", (event_key,))).fetchone())[0]
         from app.services.notification_clicks import tracked_url
-        url = await tracked_url(conn, event_key, url, 'web')
+        from app.services.companion import delivery_allowed
         members = await (await conn.execute(
-            "SELECT m.user_id FROM web_notification_members m JOIN users u ON u.id=m.user_id WHERE u.archived_at IS NULL AND m.joined_at<=?"
+            "SELECT u.id,u.notification_channel,u.notification_topics,u.results_spoiler,u.language,u.reminder_sessions,u.notify_before,u.notify_before_mask,u.timezone FROM web_notification_members m JOIN users u ON u.id=m.user_id WHERE u.archived_at IS NULL AND m.joined_at<=?"
             + (" AND m.user_id=?" if user_id is not None else ""), (event_time,user_id) if user_id is not None else (event_time,),
         )).fetchall()
         for member in members:
-            uid = member[0]
-            personalized = text
-            if rows:
+            uid = member["id"]
+            if not await delivery_allowed(conn, member, event_key, "inbox"):
+                continue
+            hidden = bool(rows and member["results_spoiler"])
+            personalized = ("Open the results when you’re ready." if member["language"] == "en" else "Откройте результаты, когда будете готовы.") if hidden else text
+            if rows and not hidden:
                 drivers = {r[0].upper() for r in await (await conn.execute("SELECT driver_code FROM favorite_drivers WHERE user_id=?", (uid,))).fetchall()}
                 teams = {favorite_team_name(r[0]).lower() for r in await (await conn.execute("SELECT constructor_name FROM favorite_teams WHERE user_id=?", (uid,))).fetchall()}
                 favorites = [r for r in rows if str(r.get("code", "")).upper() in drivers or favorite_team_name(str(r.get("team", ""))).lower() in teams]
                 if favorites:
                     personalized += "\n\n⭐ Ваше избранное\n" + "\n".join(f"P{r.get('position', '—')} · {r.get('name', '')} · {r.get('team', '')}" for r in favorites)
-            cursor = await conn.execute("INSERT OR IGNORE INTO web_notifications(user_id,event_key,title,body,url,created_at) VALUES(?,?,?,?,?,?)", (uid,event_key,title,personalized,url,now))
+            destination, item_key, item_title, item_expires = url, event_key, title, expires
+            if merge_session:
+                from app.services.session_alerts import subscribed_to_deadline
+                from app.utils.notifications import get_notification_text
+                event, kind, minutes, session_key = merge_session
+                if subscribed_to_deadline(member, event['season'], event['round'], kind, minutes):
+                    item_key = session_key
+                    destination = f"/race-details?season={event['season']}&round={event['round']}"
+                    item_title = "Session starting soon" if member["language"] == "en" else "Скоро сессия"
+                    reminder = get_notification_text(event, member["timezone"], minutes,
+                                                     event_kind=kind, language=member["language"] or "ru")
+                    personalized = html.unescape(re.sub(r"<[^>]*>", "", reminder))
+                    await conn.execute("INSERT OR IGNORE INTO web_notification_events VALUES(?,?)", (item_key, now))
+            if item_key.startswith("reminder:") and (forecast or merge_session):
+                from app.services.session_alerts import forecast_note
+                _, season, round_num, *_ = item_key.split(":")
+                if await delivery_allowed(conn, member, f"prediction-closing:{season}:{round_num}", "inbox"):
+                    personalized += "\n\n" + forecast_note(member["language"])
+            tracked_destination = await tracked_url(conn, item_key, destination, 'web')
+            cursor = await conn.execute("INSERT OR IGNORE INTO web_notifications(user_id,event_key,title,body,url,created_at) VALUES(?,?,?,?,?,?)",
+                                        (uid,item_key,item_title,personalized,tracked_destination,now))
             if cursor.rowcount:
-                if expires is not None:
-                    await conn.execute('INSERT INTO web_notification_expirations VALUES(?,?)', (cursor.lastrowid, expires))
+                if item_expires is not None:
+                    await conn.execute('INSERT INTO web_notification_expirations VALUES(?,?)', (cursor.lastrowid, item_expires))
                 await conn.execute("INSERT OR IGNORE INTO web_push_outbox(notification_id,subscription_id,next_attempt) SELECT ?,id,? FROM web_push_subscriptions WHERE user_id=?", (cursor.lastrowid,now,uid))
         await conn.commit()
 
@@ -128,7 +152,7 @@ async def dispatch_push(*, not_before: float):
             WHERE o.done=0 ORDER BY n.id LIMIT 100''')).fetchall()
     for job in jobs:
         # Existing queued work survives restart, but not its original TTL.
-        payload = {'event_key':job['event_key'], 'data':{'title':job['title'],'body':job['body'][:600],
+        payload = {'event_key':job['event_key'], 'session_expires':job['expires'], 'data':{'title':job['title'],'body':job['body'][:600],
                     'url':job['url'],'tag':f"notification-{job['notification_id']}"}}
         await enqueue(f"webpush:{job['notification_id']}:{job['subscription_id']}", '', None,
                       [(job['subscription_id'],'UTC')],min(job['expires'] or job['created_at']+3600,job['created_at']+3600),channel='webpush',payload=payload,
@@ -150,13 +174,16 @@ async def classification(season, round_num, title, route, rows):
         value = row.get('display', row.get('points'))
         return '—' if value is None or str(value).strip().lower() in ('', 'none', 'nan') or row.get('data_complete') is False else str(value)
     body = "\n".join(f"P{r.get('position', '—')} · {r.get('name', '')} · {r.get('team', '')} · {display(r)}" for r in rows)
-    await publish_safely(f"{season}:{round_num}:{route}", title, body, f"/{route}?season={season}&round={round_num}", rows=rows)
+    await publish_safely(f"{season}:{round_num}:{route}", title, body, f"/{route}?season={season}&round={round_num}&mode=archive", rows=rows)
 
 async def poll_web_notifications(*, not_before: float):
     """Web-only accounts get the same upcoming-session reminder text and preferences."""
     from datetime import datetime, timezone
     from app.f1_data import get_season_schedule_short_async
     from app.utils.notifications import get_notification_text
+    from app.services.schedule_changes import observe, reminder_key
+    from app.services.reminder_status import session_phase
+    from app.services.session_alerts import forecast_kind
     if not await has_members():
         return
     # Existing deliveries must not depend on the schedule provider being online.
@@ -164,6 +191,7 @@ async def poll_web_notifications(*, not_before: float):
     now = time.time()
     season = datetime.now(timezone.utc).year
     schedule = await get_season_schedule_short_async(season) or []
+    snapshots = await observe(season, schedule, datetime.fromtimestamp(now, timezone.utc))
     async with connection() as conn:
         members = await (await conn.execute("SELECT u.id,u.timezone,u.notify_before,u.notify_before_mask,u.reminder_sessions,u.language,m.joined_at FROM web_notification_members m JOIN users u ON u.id=m.user_id WHERE u.archived_at IS NULL")).fetchall()
     for event in schedule:
@@ -172,6 +200,8 @@ async def poll_web_notifications(*, not_before: float):
         from app.session_reminders import SESSION_BITS, session_enabled, reminder_intervals
         for kind in SESSION_BITS:
             if event.get("is_testing") and kind != "race":
+                continue
+            if session_phase(event, kind, datetime.fromtimestamp(now, timezone.utc))[0] != "before":
                 continue
             value = event.get(f"{kind}_start_utc")
             if not value:
@@ -195,5 +225,6 @@ async def poll_web_notifications(*, not_before: float):
                         display_event = await enrich_event(event, season, phase='race' if kind == 'race' else 'weekend', schedule=schedule)
                     language = user["language"] or "ru"
                     text = get_notification_text(display_event,user["timezone"] or "Europe/Moscow",(start.timestamp()-now)/60,event_kind=kind,language=language)
-                    await publish_safely(f"reminder:{season}:{event['round']}:{kind}:{minutes}", "Session starting soon" if language == "en" else "Скоро сессия", text,
-                        f"/race-details?season={season}&round={event['round']}", user_id=user["id"], expires=start.timestamp())
+                    key = reminder_key(season, event["round"], kind, minutes, snapshots.get((event["round"], kind)))
+                    await publish_safely(key, "Session starting soon" if language == "en" else "Скоро сессия", text,
+                        f"/race-details?season={season}&round={event['round']}", user_id=user["id"], expires=start.timestamp(), forecast=forecast_kind(event, start, kind, minutes))

@@ -1,7 +1,7 @@
 """Shared reminder categories. Persisted bits must never be renumbered."""
 
 SESSION_OPTIONS = (
-    (1, "Свободные заезды (FP1, FP2, FP3)"),
+    (1, "Практики (FP1, FP2, FP3)"),
     (2, "Квалификация"),
     (4, "Гонка"),
     (8, "Спринт-квалификация"),
