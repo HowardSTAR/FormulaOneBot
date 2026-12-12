@@ -1,5 +1,6 @@
 """Website inbox and a durable, bounded Web Push outbox. No Telegram dependency."""
 import base64
+import hashlib
 import html
 import logging
 import os
@@ -142,23 +143,31 @@ async def publish(event_key: str, title: str, body: str, url: str, *, user_id=No
 
 
 
+def subscription_key(row):
+    # A rowid can be reused after unsubscribe. Bind queued work to this registration.
+    identity = f"{row['user_id']}:{row['created_at']}:{row['subscription']}"
+    return hashlib.sha256(identity.encode()).hexdigest()
+
+
 async def dispatch_push(*, not_before: float):
     """Bridge existing transactional producers into the common delivery engine."""
     from app.services.telegram_outbox import enqueue, drain
     async with connection() as conn:
-        jobs = await (await conn.execute('''SELECT o.notification_id,o.subscription_id,o.attempts,n.title,n.body,n.url,n.event_key,n.created_at,e.expires
+        jobs = await (await conn.execute('''SELECT o.notification_id,o.subscription_id,o.attempts,n.title,n.body,n.url,n.event_key,n.created_at AS published,e.expires,s.user_id,s.created_at,s.subscription
             FROM web_push_outbox o JOIN web_notifications n ON n.id=o.notification_id
+            JOIN web_push_subscriptions s ON s.id=o.subscription_id AND s.user_id=n.user_id
             LEFT JOIN web_notification_expirations e ON e.notification_id=n.id
             WHERE o.done=0 ORDER BY n.id LIMIT 100''')).fetchall()
     for job in jobs:
         # Existing queued work survives restart, but not its original TTL.
-        payload = {'event_key':job['event_key'], 'session_expires':job['expires'], 'data':{'title':job['title'],'body':job['body'][:600],
+        key = subscription_key(job)
+        payload = {'subscription_key': key, 'event_key':job['event_key'], 'session_expires':job['expires'], 'data':{'title':job['title'],'body':job['body'][:600],
                     'url':job['url'],'tag':f"notification-{job['notification_id']}"}}
-        await enqueue(f"webpush:{job['notification_id']}:{job['subscription_id']}", '', None,
-                      [(job['subscription_id'],'UTC')],min(job['expires'] or job['created_at']+3600,job['created_at']+3600),channel='webpush',payload=payload,
+        await enqueue(f"webpush:{job['notification_id']}:{job['subscription_id']}:{key}", '', None,
+                      [(job['subscription_id'],'UTC')],min(job['expires'] or job['published']+3600,job['published']+3600),channel='webpush',payload=payload,
                       initial_status='unknown' if job['attempts'] else 'pending')
         async with connection() as conn:
-            await conn.execute('UPDATE web_push_outbox SET done=1 WHERE notification_id=? AND subscription_id=?', (job['notification_id'],job['subscription_id']))
+            await conn.execute('UPDATE web_push_outbox SET done=1 WHERE notification_id=? AND subscription_id=? AND EXISTS (SELECT 1 FROM web_push_subscriptions s WHERE s.id=subscription_id AND s.user_id=? AND s.created_at=?)', (job['notification_id'],job['subscription_id'],job['user_id'],job['created_at']))
             await conn.commit()
     await drain(limit=30)
 

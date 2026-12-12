@@ -134,9 +134,10 @@ async def test_pending_push_removed_interval_is_cancelled(store, monkeypatch):
     from app.services.delivery_adapters import dispatch_push
     monkeypatch.setitem(sys.modules, 'pywebpush', SimpleNamespace(webpush=lambda **kwargs: pytest.fail('Push must not be sent'), WebPushException=Exception))
     async with store.connection() as conn:
+        key = store.subscription_key(await (await conn.execute('SELECT * FROM web_push_subscriptions')).fetchone())
         await conn.execute('UPDATE users SET notify_before_mask=1 WHERE id=1')
         await conn.commit()
-    result = await dispatch_push({'telegram_id': 1}, {'event_key': 'reminder:2026:16:race:60'})
+    result = await dispatch_push({'telegram_id': 1}, {'subscription_key':key,'event_key': 'reminder:2026:16:race:60'})
     assert result[:2] == ('cancelled','preference_changed')
 
 
@@ -213,11 +214,12 @@ async def test_legacy_attempt_and_expired_reminder_are_not_replayed(store,monkey
     await store.publish('reminder:2026:1:quali:5','Soon','Body','/notifications',expires=time.time()-1)
     async with store.connection() as conn:
         await conn.execute("UPDATE web_push_outbox SET attempts=1 WHERE notification_id IN (SELECT id FROM web_notifications WHERE event_key='legacy')")
+        key = store.subscription_key(await (await conn.execute('SELECT * FROM web_push_subscriptions')).fetchone())
         ids = await (await conn.execute('SELECT notification_id,subscription_id FROM web_push_outbox ORDER BY notification_id')).fetchall()
         await conn.commit()
     await store.dispatch_push(not_before=time.time())
-    assert await delivery_counts(f'webpush:{ids[0][0]}:{ids[0][1]}') == {'unknown':1}
-    assert await delivery_counts(f'webpush:{ids[1][0]}:{ids[1][1]}') == {'expired':1}
+    assert await delivery_counts(f'webpush:{ids[0][0]}:{ids[0][1]}:{key}') == {'unknown':1}
+    assert await delivery_counts(f'webpush:{ids[1][0]}:{ids[1][1]}:{key}') == {'expired':1}
 
 
 @pytest.mark.asyncio
@@ -304,3 +306,16 @@ async def test_web_merges_forecast_and_session_and_corrects_old_inbox_after_move
     item = (await inbox(before=0, user_id=first, category='all'))['items'][0]
     assert item['reminder']['start_utc'] == updated_start.isoformat()
     assert 'новое время старта' in item['title']
+
+
+async def test_push_cannot_follow_reused_subscription_id(store, monkeypatch):
+    from app.services.delivery_adapters import dispatch_push
+    monkeypatch.setitem(sys.modules, 'pywebpush', SimpleNamespace(webpush=lambda **kw: pytest.fail("unexpected push"), WebPushException=Exception))
+    async with store.connection() as conn:
+        old = await (await conn.execute("SELECT * FROM web_push_subscriptions")).fetchone()
+        await conn.execute("DELETE FROM web_push_subscriptions")
+        await conn.execute("INSERT INTO web_push_subscriptions VALUES (1,2,?,?,?)",
+                           (old["endpoint"],old["subscription"],time.time()))
+        await conn.commit()
+    result = await dispatch_push({"telegram_id":1}, {"event_key":"old", "subscription_key":store.subscription_key(old)})
+    assert result[:2] == ("cancelled","subscription_changed")

@@ -219,12 +219,12 @@ async def dispatch(bot, row):
 
 async def dispatch_push(row, payload):
     from app.services.telegram_outbox import connection
-    from app.services.web_notifications import validate_subscription, push_config
+    from app.services.web_notifications import validate_subscription, push_config, subscription_key
     from app.services.schedule_changes import current_delivery
     from app.session_reminders import session_enabled, reminder_enabled
     from pywebpush import webpush, WebPushException
     async with connection() as conn:
-        sub = await (await conn.execute('SELECT s.subscription,u.id,u.role,u.reminder_sessions,u.notify_before,u.notify_before_mask,u.notification_channel,u.notification_topics,u.results_spoiler,u.language FROM web_push_subscriptions s JOIN users u ON u.id=s.user_id WHERE s.id=? AND u.archived_at IS NULL', (row['telegram_id'],))).fetchone()
+        sub = await (await conn.execute('SELECT s.subscription,s.user_id,s.created_at,u.id,u.role,u.reminder_sessions,u.notify_before,u.notify_before_mask,u.notification_channel,u.notification_topics,u.results_spoiler,u.language FROM web_push_subscriptions s JOIN users u ON u.id=s.user_id WHERE s.id=? AND u.archived_at IS NULL', (row['telegram_id'],))).fetchone()
         from app.services.companion import delivery_allowed, topic_for
         if not await current_delivery(conn, payload['event_key'], payload.get('session_expires')):
             return 'cancelled', 'schedule_changed', None, 0
@@ -244,6 +244,8 @@ async def dispatch_push(row, payload):
                     payload['data']['body'] = session_only
     if not sub:
         return 'cancelled','subscription_removed',None,0
+    if payload.get('subscription_key') != subscription_key(sub):
+        return 'cancelled', 'subscription_changed', None, 0
     key = payload['event_key']
     if key.startswith('admin-error:') and sub['role'] not in {'admin','superadmin'}:
         return 'cancelled','role_changed',None,0
@@ -264,7 +266,8 @@ async def dispatch_push(row, payload):
         code = exc.response.status_code if exc.response is not None else None
         if code in {404,410}:
             async with connection() as conn:
-                await conn.execute('DELETE FROM web_push_subscriptions WHERE id=?',(row['telegram_id'],))
+                await conn.execute('DELETE FROM web_push_subscriptions WHERE id=? AND user_id=? AND created_at=? AND subscription=?',
+                                   (row['telegram_id'],sub['user_id'],sub['created_at'],sub['subscription']))
                 await conn.commit()
             return 'blocked','subscription_expired',None,0
         if code == 429:
