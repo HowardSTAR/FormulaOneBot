@@ -810,6 +810,31 @@ async def save_race_game_score(
     return cursor.lastrowid if return_score_id else True
 
 
+async def get_race_game_ghost(track_id: str) -> dict | None:
+    """A replay may win a tie, but must never replace a faster lap without telemetry."""
+    if not db.conn:
+        await db.connect()
+    async with db.conn.execute("""
+        SELECT p.display_name, s.time_ms, s.telemetry_json
+        FROM race_game_scores s JOIN reaction_leaderboard_profiles p USING(telegram_id)
+        WHERE p.leaderboard_opt_in=1 AND s.track_id=?
+        ORDER BY s.time_ms, (s.telemetry_json IS NULL OR s.telemetry_json=''), s.id LIMIT 1
+    """, (track_id,)) as cursor:
+        fastest = await cursor.fetchone()
+    if not fastest or not fastest["telemetry_json"]:
+        return None
+    try:
+        samples = json.loads(fastest["telemetry_json"])
+    except (TypeError, ValueError):
+        logger.warning("Invalid ghost telemetry ignored")
+        return None
+    if not isinstance(samples, list) or len(samples) < 2:
+        return None
+    return {"name": (fastest["display_name"] or "").strip() or "Ghost Racer",
+            "time_ms": int(fastest["time_ms"]), "samples": samples,
+            "leaderboard_place": 1, "is_global_best": True}
+
+
 async def get_race_game_leaderboard(
     telegram_id: int | None = None,
     track_id: str = "emerald-loop-v1",
@@ -856,46 +881,7 @@ async def get_race_game_leaderboard(
         if item["is_me"]:
             me = item
 
-    ghost: dict | None = None
-    async with db.conn.execute(
-        """
-        SELECT p.telegram_id, p.display_name, s.time_ms, s.telemetry_json
-        FROM race_game_scores s
-        JOIN reaction_leaderboard_profiles p ON p.telegram_id = s.telegram_id
-        WHERE p.leaderboard_opt_in = 1
-          AND s.track_id = ?
-          AND s.telemetry_json IS NOT NULL
-          AND s.telemetry_json <> ''
-        ORDER BY s.time_ms ASC, s.id ASC
-        LIMIT 1
-        """,
-        (track_id,),
-    ) as cursor:
-        fastest = await cursor.fetchone()
-    # Never show a slower available replay as the current record holder.
-    if (fastest is not None and fastest["telemetry_json"] and entries
-            and int(fastest["time_ms"]) == entries[0]["time_ms"]):
-        try:
-            samples = json.loads(fastest["telemetry_json"])
-            if isinstance(samples, list) and len(samples) >= 2:
-                ghost_time = int(fastest["time_ms"])
-                leaderboard_place = next(
-                    (
-                        entry["place"]
-                        for entry in entries
-                        if entry["player_id"] == _public_player_id(fastest["telegram_id"])
-                    ),
-                    None,
-                )
-                ghost = {
-                    "name": (fastest["display_name"] or "").strip() or "Ghost Racer",
-                    "time_ms": ghost_time,
-                    "samples": samples,
-                    "leaderboard_place": leaderboard_place,
-                    "is_global_best": bool(entries and ghost_time == entries[0]["time_ms"]),
-                }
-        except (TypeError, ValueError, json.JSONDecodeError):
-            logger.warning("Invalid Emerald Loop ghost telemetry ignored")
+    ghost = await get_race_game_ghost(track_id)
 
     progress = None
     if telegram_id is not None:

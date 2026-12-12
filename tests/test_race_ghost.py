@@ -77,7 +77,9 @@ async def test_recorded_trajectory_is_saved_and_available_to_guests(api_client, 
     async with AsyncClient(transport=ASGITransport(app=app_with_overrides), base_url="http://guest") as guest:
         loaded = await guest.get("/api/race-game/ghost")
         assert loaded.status_code == 200
-        assert loaded.headers["cache-control"] == "no-store"
+        assert loaded.headers["cache-control"] == "public, no-cache"
+        same = await guest.get("/api/race-game/ghost", headers={"If-None-Match": loaded.headers["etag"]})
+        assert same.status_code == 304 and not same.content
         ghost = loaded.json()["ghost"]
         assert ghost["name"] == "Record Pilot"
         assert ghost["time_ms"] == 75_000

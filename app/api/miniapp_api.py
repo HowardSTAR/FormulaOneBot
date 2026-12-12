@@ -37,7 +37,7 @@ from app.db import (
     get_driver_vote_round_winners,
     get_reaction_profile, upsert_reaction_profile,
     save_reaction_score, get_reaction_leaderboard,
-    save_race_game_score, get_race_game_leaderboard,
+    save_race_game_score, get_race_game_leaderboard, get_race_game_ghost,
     save_reflex_grid_score, get_reflex_grid_leaderboard,
 )
 from app.services.language import Language, get_language, set_language
@@ -906,15 +906,19 @@ async def api_race_game_leaderboard(
 
 @web_app.get("/api/race-game/ghost")
 async def api_public_race_game_ghost(
-    response: Response,
+    request: Request,
     track_id: str = Query("emerald-loop-v1"),
 ):
     """Public replay, independent of the viewer's account or session."""
-    response.headers["Cache-Control"] = "no-store"
     if track_id not in SUPPORTED_TRACK_IDS:
         raise HTTPException(422, "Unsupported track_id")
-    leaderboard = await get_race_game_leaderboard(track_id=track_id)
-    return {"track_id": track_id, "ghost": leaderboard["ghost"]}
+    data = {"track_id": track_id, "ghost": await get_race_game_ghost(track_id)}
+    body = json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode()
+    tag = '"' + hashlib.sha256(body).hexdigest() + '"'
+    headers = {"ETag": tag, "Cache-Control": "public, no-cache"}
+    if request.headers.get("if-none-match") == tag:
+        return Response(status_code=304, headers=headers)
+    return Response(body, media_type="application/json", headers=headers)
 
 
 @web_app.post("/api/race-game-leaderboard/score")

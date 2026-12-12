@@ -361,6 +361,7 @@ const loadLeaderboard = async (trackId = selectedTrack.id): Promise<void> => {
 let ghostRequestVersion = 0
 const loadGhost = async (): Promise<void> => {
   const version = ++ghostRequestVersion
+  if (!ghostEnabled) return
   const trackId = selectedTrack.id
   if (challengeRun && challengeRun.track_id === trackId) {
     activeScene?.setGhost(challengeRun.ghost)
@@ -368,7 +369,7 @@ const loadGhost = async (): Promise<void> => {
   }
   try {
     const response = await fetch(`/api/race-game/ghost?track_id=${encodeURIComponent(trackId)}`, {
-      credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(15000),
+      credentials: 'omit', cache: 'no-cache', signal: AbortSignal.timeout(15000),
     })
     if (!response.ok) throw new Error(`Ghost request failed: ${response.status}`)
     const data = await response.json() as { track_id: string; ghost: GhostRun | null }
