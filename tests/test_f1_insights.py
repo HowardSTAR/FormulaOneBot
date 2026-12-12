@@ -241,8 +241,8 @@ async def test_historical_failure_never_returns_modern_zero_roster(monkeypatch, 
     monkeypatch.setattr(f1_data, "_profile_http_session", Unavailable)
     monkeypatch.setattr(f1_data, "_run_sync", AsyncMock(return_value=pd.DataFrame()))
     zero = AsyncMock(side_effect=AssertionError("must not substitute another season"))
-    monkeypatch.setattr(f1_data, "_get_zero_point_driver_standings", zero)
-    monkeypatch.setattr(f1_data, "_get_zero_point_constructor_standings", zero)
+    monkeypatch.setattr(f1_data, "_get_drivers_list_ergast", zero)
+    monkeypatch.setattr(f1_data, "_get_constructors_list_ergast", zero)
     result = await getattr(f1_data, loader).__wrapped__(1984)
     assert result.empty
     zero.assert_not_awaited()

@@ -1721,7 +1721,7 @@ async def _fastf1_schedule(season: int):
 
 @cache_result(ttl=3600, key_prefix="dr_standings_v5")
 async def get_driver_standings_async(season: int, round_number: int | None = None) -> pd.DataFrame:
-    """Асинхронно получает личный зачет (Jolpica API). Фоллбэк: Ergast для старых сезонов, OpenF1 для текущего."""
+    """Асинхронно получает личный зачет (Jolpica API). До первой гонки доступен состав запрошенного сезона."""
     url = f"https://api.jolpi.ca/ergast/f1/{season}/{round_number}/driverStandings.json?limit=100" if round_number else f"https://api.jolpi.ca/ergast/f1/{season}/driverStandings.json?limit=100"
 
     async with _profile_http_session() as session_req:
@@ -1789,7 +1789,7 @@ async def get_driver_standings_async(season: int, round_number: int | None = Non
 
 @cache_result(ttl=3600, key_prefix="con_standings_v5")
 async def get_constructor_standings_async(season: int, round_number: int | None = None) -> pd.DataFrame:
-    """Асинхронно получает кубок конструкторов (Jolpica API). Фоллбэк: Ergast для старых сезонов, OpenF1 для текущего."""
+    """Асинхронно получает кубок конструкторов (Jolpica API). До первой гонки доступен состав запрошенного сезона."""
     url = f"https://api.jolpi.ca/ergast/f1/{season}/{round_number}/constructorStandings.json?limit=100" if round_number else f"https://api.jolpi.ca/ergast/f1/{season}/constructorStandings.json?limit=100"
 
     async with _profile_http_session() as session_req:
@@ -1907,98 +1907,6 @@ async def _get_constructors_list_ergast(season: int) -> pd.DataFrame:
             except Exception as e:
                 logger.debug(f"Ergast constructors list {season}: {e}")
     return pd.DataFrame()
-
-
-async def _get_zero_point_driver_standings() -> pd.DataFrame:
-    """Собирает сетку пилотов из OpenF1 и выдает всем 0 очков. driverId берём из Ergast по code."""
-    current_year = datetime.now().year
-    ergast_drivers: dict[str, str] = {}  # code -> driverId
-    async with _profile_http_session() as session_req:
-        try:
-            async with session_req.get(f"https://api.jolpi.ca/ergast/f1/{current_year}/drivers.json?limit=50") as resp:
-                if resp.status == 200:
-                    data = await resp.json()
-                    for d in data.get("MRData", {}).get("DriverTable", {}).get("Drivers", []):
-                        c = d.get("code", "").upper()
-                        if c:
-                            ergast_drivers[c] = d.get("driverId", "")
-        except Exception:
-            pass
-
-        url = "https://api.openf1.org/v1/drivers?session_key=latest"
-        try:
-            async with session_req.get(url) as response:
-                if response.status != 200:
-                    return pd.DataFrame()
-
-                drivers_data = await response.json()
-                seen_numbers = set()
-                parsed_data = []
-
-                for d in drivers_data:
-                    driver_num = d.get('driver_number')
-                    if not driver_num or driver_num in seen_numbers:
-                        continue
-                    seen_numbers.add(driver_num)
-
-                    full_name = d.get('full_name', 'Unknown')
-                    parts = full_name.split(' ', 1)
-                    given = parts[0] if len(parts) > 0 else ''
-                    family = parts[1] if len(parts) > 1 else full_name
-
-                    code = d.get('name_acronym', '???')
-                    driver_id = ergast_drivers.get(code.upper(), str(driver_num))
-
-                    parsed_data.append({
-                        "position": "-",
-                        "points": 0.0,
-                        "driverCode": code,
-                        "givenName": given,
-                        "familyName": family,
-                        "driverId": driver_id,
-                        "permanentNumber": str(driver_num),
-                        "constructorId": (d.get("team_name") or "").lower().replace(" ", "_"),
-                        "constructorName": d.get("team_name", ""),
-                    })
-
-                parsed_data.sort(key=lambda x: x['familyName'])
-                return pd.DataFrame(parsed_data)
-        except Exception as e:
-            logger.error(f"OpenF1 Fallback Error (drivers): {e}")
-            return pd.DataFrame()
-
-
-async def _get_zero_point_constructor_standings() -> pd.DataFrame:
-    """Собирает сетку команд из OpenF1 и выдает всем 0 очков."""
-    url = "https://api.openf1.org/v1/drivers?session_key=latest"
-    async with _profile_http_session() as session_req:
-        try:
-            async with session_req.get(url) as response:
-                if response.status != 200:
-                    return pd.DataFrame()
-
-                drivers_data = await response.json()
-                teams = set()
-
-                for d in drivers_data:
-                    team_name = d.get('team_name')
-                    if team_name:
-                        teams.add(team_name)
-
-                parsed_data = []
-                # Сортируем команды по алфавиту
-                for team in sorted(teams):
-                    parsed_data.append({
-                        "position": "-",  # Прочерк вместо места
-                        "points": 0.0,
-                        "constructorId": team.lower().replace(" ", "_"),
-                        "constructorName": team
-                    })
-
-                return pd.DataFrame(parsed_data)
-        except Exception as e:
-            logger.error(f"OpenF1 Fallback Error (constructors): {e}")
-            return pd.DataFrame()
 
 
 @cache_result(ttl=300, key_prefix="race_res_v2")
