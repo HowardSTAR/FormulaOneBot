@@ -51,6 +51,38 @@ with dst:
  assert dst.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
 dst.close(); src.close()
 '
+# Rehearse on a disposable snapshot. Never restore an old snapshot over live writes.
+probe=/app/data/ci-backups/rollback-probe.db
+cleanup_probe() {
+  docker exec formulaonebot-web-1 python -c '
+import pathlib
+for suffix in ("", "-shm", "-wal", "-journal"):
+ pathlib.Path("/app/data/ci-backups/rollback-probe.db" + suffix).unlink(missing_ok=True)
+pathlib.Path("/app/data/ci-backups/rollback-probe.migrate.lock").unlink(missing_ok=True)' || true
+}
+trap cleanup_probe EXIT
+cleanup_probe
+printf '%s\n' 'services:' '  web:' "    image: $candidate" | \
+  compose -f - run --rm --no-deps --pull never -T -e DATABASE_PATH="$probe" --entrypoint python web -c '
+import asyncio, os, pathlib, shutil
+from app.migrate import main
+target = pathlib.Path(os.environ["DATABASE_PATH"])
+assert target == pathlib.Path("/app/data/ci-backups/rollback-probe.db")
+shutil.copyfile(target.with_name("before-last-deploy.db"), target)
+asyncio.run(main())'
+docker exec formulaonebot-web-1 python -c '
+import asyncio, os
+os.environ.update(DATABASE_PATH="/app/data/ci-backups/rollback-probe.db", DATABASE_AUTO_MIGRATE="false")
+from app.db import db
+async def check_rollback_schema():
+ try:
+  await db.initialize()
+  await db.conn.execute("SELECT id FROM users LIMIT 1")
+ finally:
+  await db.close()
+asyncio.run(check_rollback_schema())'
+cleanup_probe
+trap - EXIT
 docker tag "$previous" formulaonebot-rollback:previous
 printf '{"status":"deploying"}\n' > /reports/deployment.json
 changed=0

@@ -29,6 +29,7 @@ elif args[0]=='compose':
  if mode in {'rollout_failure','first_worker_failure'} and n==1: sys.exit(1)
  if mode=='rollback_failure': sys.exit(1)
 elif args[:3]==['exec','formulaonebot-web-1','python']:
+ if mode=='incompatible_schema' and 'check_rollback_schema' in args[-1]: sys.exit(1)
  if mode=='backup_failure' and 'src.backup' in args[-1]: sys.exit(1)
  if mode=='public_failure' and 'https://' in args[-1]: sys.exit(1)
 '''
@@ -102,7 +103,7 @@ class DeploymentTests(unittest.TestCase):
         self.assertNotEqual(code, 0)
         self.assertEqual(status, 'rolled_back')
         compose_calls = [call for call in calls if call[0] == 'compose']
-        self.assertEqual(len(compose_calls), 6)
+        self.assertEqual(len(compose_calls), 7)
         for call in compose_calls:
             self.assertEqual(call[:5], ['compose', '-f', 'docker-compose-build.yml', '-f', 'docker-compose.network.yml'])
 
@@ -136,6 +137,13 @@ class DeploymentTests(unittest.TestCase):
         self.assertNotEqual(code, 0)
         self.assertEqual(status, 'rolled_back')
         self.assertIn(['tag', 'sha256:old', 'formulaonebot-app:latest'], calls)
+
+    def test_old_runtime_must_accept_migrated_copy_before_live_changes(self):
+        code, status, calls = self.scenario('incompatible_schema')
+        self.assertNotEqual(code, 0)
+        self.assertIsNone(status)
+        self.assertTrue(any("shutil.copyfile" in call[-1] for call in calls))
+        self.assertFalse(any(call[0] == "tag" or "stop" in call for call in calls))
 
     def test_backup_failure_never_changes_production_tag(self):
         code, status, calls = self.scenario('backup_failure')
