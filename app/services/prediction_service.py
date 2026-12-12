@@ -289,7 +289,7 @@ async def save_user_prediction(
             normalized[field] = None
             continue
         normalized[field] = normalize_driver_code(payload.get(field))
-        if allowed_driver_codes and normalized[field] not in allowed_driver_codes:
+        if allowed_driver_codes is not None and normalized[field] not in allowed_driver_codes:
             raise ValueError(f"Пилот {normalized[field]} отсутствует в текущем сезоне")
     if len({normalized[field] for field in PLACEMENT_FIELDS}) != len(PLACEMENT_FIELDS):
         raise ValueError("Пилоты в первой пятёрке не должны повторяться")

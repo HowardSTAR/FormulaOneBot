@@ -467,7 +467,9 @@ async def api_prediction_save(
                   else "Приём прогнозов закрыт: квалификация уже началась")
         raise HTTPException(status_code=409, detail=detail)
     drivers = await get_prediction_drivers(context["season"])
-    allowed_codes = {item["code"] for item in drivers}
+    allowed_codes = {item["code"] for item in drivers if item.get("code")}
+    if not allowed_codes:
+        raise HTTPException(503, "Список пилотов временно недоступен")
     title_context = None
     if data.championship is not None:
         from app.services.championship import get_championship_context
@@ -478,7 +480,7 @@ async def api_prediction_save(
             context["season"],
             context["round"],
             data.model_dump(),
-            allowed_driver_codes=allowed_codes or None,
+            allowed_driver_codes=allowed_codes,
             require_sprint=bool(context.get("has_sprint")),
             championship_context=title_context,
             deadline_utc=context.get('deadline_utc'),
@@ -764,16 +766,17 @@ async def api_season(
 
 # --- Голосования ---
 
-class RaceVoteRequest(BaseModel):
-    season: int
-    round: int
+class VoteRound(BaseModel):
+    season: int = Field(ge=1950, le=2100)
+    round: int = Field(ge=1, le=40)
+
+
+class RaceVoteRequest(VoteRound):
     rating: int
 
 
-class DriverVoteRequest(BaseModel):
-    season: int
-    round: int
-    driver_code: str
+class DriverVoteRequest(VoteRound):
+    driver_code: str = Field(pattern=r"^[A-Z]{3}$")
 
 
 class LeaderboardProfileRequest(BaseModel):
@@ -1003,6 +1006,39 @@ async def api_reflex_grid_leaderboard_score(
     return {"status": "ok", "saved": saved}
 
 
+async def _validate_vote(body: VoteRound):
+    from app.utils.voting_window import voting_closes_at
+    schedule = await get_season_schedule_short_async(body.season)
+    if not schedule:
+        raise HTTPException(503, "Расписание временно недоступно")
+    event = next((r for r in schedule if r.get("round") == body.round), None)
+    if not event or event.get("is_cancelled") or event.get("is_testing"):
+        raise HTTPException(422, "Этап не найден")
+    now = datetime.now(timezone.utc)
+    if isinstance(body, DriverVoteRequest):
+        deadline = voting_closes_at(event)
+        if deadline is None:
+            raise HTTPException(503, "Не удалось проверить срок голосования")
+        if now >= deadline:
+            raise HTTPException(400, "Голосование за пилота дня закрыто")
+    try:
+        start = datetime.fromisoformat(event["race_start_utc"].replace("Z", "+00:00"))
+        if start.tzinfo is None:
+            start = start.replace(tzinfo=timezone.utc)
+    except (AttributeError, KeyError, TypeError, ValueError):
+        raise HTTPException(503, "Не удалось проверить время старта")
+    if now < start + timedelta(hours=3):
+        raise HTTPException(409, "Голосование ещё не открыто")
+    results = await get_race_results_async(body.season, body.round)
+    if results is None or results.empty or ("DataComplete" in results and not results["DataComplete"].all()):
+        raise HTTPException(503, "Итоги гонки ещё не подтверждены")
+    if isinstance(body, DriverVoteRequest):
+        if "Abbreviation" not in results:
+            raise HTTPException(503, "Состав гонки временно недоступен")
+        if body.driver_code not in set(results["Abbreviation"]):
+            raise HTTPException(422, "Пилот не участвовал в гонке")
+
+
 @web_app.post("/api/votes/race")
 async def api_votes_race(
     body: RaceVoteRequest,
@@ -1011,6 +1047,7 @@ async def api_votes_race(
     """Сохранить оценку гонки (1–5)."""
     if not 1 <= body.rating <= 5:
         raise HTTPException(400, "rating must be 1–5")
+    await _validate_vote(body)
     await save_race_vote_for_user_id(user_id, body.season, body.round, body.rating)
     return {"status": "ok"}
 
@@ -1021,14 +1058,7 @@ async def api_votes_driver(
     user_id: int = Depends(get_prediction_user_id),
 ):
     """Сохранить голос за пилота дня. Голосование закрывается через 3 дня после гонки."""
-    schedule = await get_season_schedule_short_async(body.season)
-    event = next((r for r in (schedule or []) if r.get("round") == body.round), None)
-    from app.utils.voting_window import voting_closes_at
-    deadline = voting_closes_at(event or {})
-    if deadline is None:
-        raise HTTPException(503, "Не удалось проверить срок голосования. Попробуйте позже.")
-    if datetime.now(timezone.utc) >= deadline:
-        raise HTTPException(400, "Голосование за пилота дня закрыто (00:00 МСК, третий день после гонки)")
+    await _validate_vote(body)
     await save_driver_vote_for_user_id(user_id, body.season, body.round, body.driver_code)
     return {"status": "ok"}
 

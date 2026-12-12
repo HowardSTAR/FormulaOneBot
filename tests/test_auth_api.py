@@ -17,7 +17,7 @@ from app.services.auth_service import AuthService
 
 
 @pytest.mark.asyncio
-async def test_email_account_rates_race_without_telegram_and_keeps_votes_private(db_session, monkeypatch):
+async def test_email_account_rates_race_without_telegram_and_keeps_votes_private(db_session, monkeypatch, completed_rounds):
     """Real website login can rate without Telegram; CSRF and account isolation remain enforced."""
     mailer = MockMailer()
     auth = AuthService(db_session, mailer, pepper="test-pepper-with-enough-entropy")

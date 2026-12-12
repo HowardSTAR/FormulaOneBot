@@ -15,10 +15,14 @@ Chart.register(...registerables);
 
 const currentRealYear = new Date().getFullYear();
 
-type Race = { round: number; event_name: string; location: string; date: string; race_start_utc?: string };
+type Race = { is_cancelled?: boolean; is_testing?: boolean; round: number; event_name: string; location: string; date: string; race_start_utc?: string };
 type DriverOption = PickerDriver;
 type SeasonResponse = { races?: Race[] };
 type DriversResponse = { drivers?: DriverOption[] };
+function isFinished(race: Race) {
+  return !race.is_cancelled && !race.is_testing && !!race.race_start_utc
+    && Date.parse(race.race_start_utc) <= Date.now() - 3 * 3600000;
+}
 type VotesResponse = { race_votes: Record<number, number>; driver_votes: Record<number, string> };
 type StatsResponse = { stats: { round: number; avg: number; count: number }[] };
 type DriverStatsResponse = { stats: { driver_code: string; count: number }[] };
@@ -61,18 +65,7 @@ function VotingPage() {
   const chartDriverInstanceRef = useRef<Chart | null>(null);
 
   const now = new Date();
-  const finishedRaces = races.filter((r) => {
-    if (r.race_start_utc) {
-      const raceStart = new Date(r.race_start_utc);
-      const raceEnd = new Date(raceStart.getTime() + 60 * 60 * 1000);
-      return now > raceEnd;
-    }
-    const dayStart = new Date(now);
-    dayStart.setHours(0, 0, 0, 0);
-    const raceEnd = new Date(r.date);
-    raceEnd.setDate(raceEnd.getDate() + 1);
-    return raceEnd < dayStart;
-  });
+  const finishedRaces = races.filter(isFinished);
 
   const loadData = useCallback(async (season: number) => {
     const sequence = ++loadSequence.current;
@@ -88,7 +81,7 @@ function VotingPage() {
       ]);
       if (sequence !== loadSequence.current) return;
       setRaces(seasonRes.races || []);
-      const completed = (seasonRes.races || []).filter(r => r.date && Date.parse(r.race_start_utc || r.date) < Date.now() - 3 * 3600000);
+      const completed = (seasonRes.races || []).filter(isFinished);
       setExpandedRound(targetRound || (completed.length ? Math.max(...completed.map(r => r.round)) : null));
       setRaceVotes(votesRes.race_votes || {});
       setDriverVotes(votesRes.driver_votes || {});

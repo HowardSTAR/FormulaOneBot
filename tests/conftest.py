@@ -237,3 +237,14 @@ def sample_schedule():
         {"round": 1, "date": "2024-03-02", "event_name": "Bahrain Grand Prix", "country": "Bahrain", "location": "Sakhir", "race_start_utc": "2024-03-02T15:00:00+00:00"},
         {"round": 2, "date": "2024-03-09", "event_name": "Saudi Arabian Grand Prix", "country": "Saudi Arabia", "location": "Jeddah", "race_start_utc": "2024-03-09T17:00:00+00:00"},
     ]
+
+
+@pytest.fixture
+def completed_rounds(monkeypatch):
+    from unittest.mock import AsyncMock
+    import pandas as pd
+    from app.api import miniapp_api as api
+    schedule = [{"round": n, "race_start_utc": "2024-01-01T10:00:00Z"} for n in (1, 3, 18)]
+    monkeypatch.setattr(api, "get_season_schedule_short_async", AsyncMock(return_value=schedule))
+    monkeypatch.setattr(api, "get_race_results_async", AsyncMock(return_value=pd.DataFrame({"Abbreviation": ["NOR"]})))
+    return schedule

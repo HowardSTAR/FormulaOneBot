@@ -376,7 +376,7 @@ async def test_api_weekend_schedule(api_client: AsyncClient):
 
 
 @pytest.mark.asyncio
-async def test_api_votes_race(api_client: AsyncClient):
+async def test_api_votes_race(api_client: AsyncClient, completed_rounds):
     """POST /api/votes/race — оценка гонки."""
     r = await api_client.post("/api/votes/race", json={"season": 2024, "round": 1, "rating": 5})
     assert r.status_code == 200
@@ -390,7 +390,7 @@ async def test_api_votes_race_invalid_rating(api_client: AsyncClient):
 
 
 @pytest.mark.asyncio
-async def test_api_votes_me(api_client: AsyncClient):
+async def test_api_votes_me(api_client: AsyncClient, completed_rounds):
     """GET /api/votes/me возвращает голос из гибридной веб/Telegram-сессии."""
     saved = await api_client.post(
         "/api/votes/race",
@@ -1687,3 +1687,17 @@ async def test_spa_confines_files_to_web_root(tmp_path, monkeypatch):
         with pytest.raises(HTTPException) as error:
             await api.serve_mpa_or_static(path)
         assert error.value.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_only_completed_round_and_classified_driver(api_client, completed_rounds):
+    from datetime import datetime, timezone, timedelta
+    body = {"season": 2026, "round": 1, "rating": 4}
+    assert (await api_client.post("/api/votes/race", json={**body, "round": 8})).status_code == 422
+    now = datetime.now(timezone.utc)
+    completed_rounds[0]["race_start_utc"] = now.isoformat()
+    assert (await api_client.post("/api/votes/race", json=body)).status_code == 409
+    completed_rounds[0]["race_start_utc"] = (now - timedelta(hours=4)).isoformat()
+    for code, status in (("XYZ", 422), ("NOR", 200)):
+        response = await api_client.post("/api/votes/driver", json={"season": 2026, "round": 1, "driver_code": code})
+        assert response.status_code == status
