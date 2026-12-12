@@ -150,14 +150,13 @@ class PredictionWindowClosed(ValueError):
 
 def get_prediction_window(event: dict[str, Any]) -> tuple[datetime | None, datetime | None]:
     """Return the single UTC source of truth for prediction open/cutoff times."""
-    has_sprint = bool(event.get("sprint_start_utc") or event.get("sprint_quali_start_utc"))
     opens_at = parse_utc(
         event.get("practice1_start_utc")
         or event.get("first_session_start_utc")
     )
-    deadline = parse_utc(
-        event.get("sprint_quali_start_utc") if has_sprint else event.get("quali_start_utc")
-    )
+    deadline = parse_utc(event.get("quali_start_utc"))
+    if event.get("qualifying_status") in {"cancelled", "canceled", "postponed", "delayed"}:
+        return opens_at, None
     if race_day_prediction_exception(event):
         deadline = parse_utc(event.get('race_start_utc'))
         until = parse_utc(os.getenv('PREDICTION_RACE_DAY_EXCEPTION_UNTIL'))
@@ -202,6 +201,7 @@ async def get_prediction_context(now_utc: datetime | None = None) -> dict[str, A
         "deadline_utc": deadline.isoformat() if deadline else None,
         "race_start_utc": event.get("race_start_utc"),
         "has_sprint": has_sprint,
+        "sprint_deadline_utc": event.get("sprint_quali_start_utc"),
         "is_open": bool(opens_at and deadline and opens_at <= now < deadline),
         "race_day_exception": race_day_prediction_exception(event),
         "server_now_utc": now.isoformat(),
@@ -281,6 +281,7 @@ async def save_user_prediction(
     require_sprint: bool = False,
     championship_context: dict | None = None,
     deadline_utc: str | None = None,
+    sprint_deadline_utc: str | None = None,
 ) -> dict[str, Any]:
     profile = await get_prediction_profile(user_id)
     if not profile["completed"]:
@@ -288,8 +289,7 @@ async def save_user_prediction(
 
     normalized: dict[str, Any] = {}
     for field in DRIVER_FIELDS:
-        if field in SPRINT_FIELDS and not require_sprint:
-            normalized[field] = None
+        if field in SPRINT_FIELDS:
             continue
         normalized[field] = normalize_driver_code(payload.get(field))
         if allowed_driver_codes is not None and normalized[field] not in allowed_driver_codes:
@@ -308,11 +308,27 @@ async def save_user_prediction(
             raise ValueError('Условия титула временно недоступны. Обновите прогноз')
         title_answers = normalize_answers(payload.get('championship'), championship_context)
 
-    values = [normalized[field] for field in PREDICTION_FIELDS]
     async with db.transaction() as conn:
+        now = datetime.now(timezone.utc)
         cutoff = parse_utc(deadline_utc)
-        if cutoff and datetime.now(timezone.utc) >= cutoff:
+        if cutoff and now >= cutoff:
             raise PredictionWindowClosed('Приём прогнозов закрыт: срок приёма истёк')
+        sprint_cutoff = parse_utc(sprint_deadline_utc)
+        if require_sprint and sprint_cutoff and now < sprint_cutoff:
+            for field in SPRINT_FIELDS:
+                code = normalize_driver_code(payload.get(field))
+                if allowed_driver_codes is not None and code not in allowed_driver_codes:
+                    raise ValueError(f"Пилот {code} отсутствует в текущем сезоне")
+                normalized[field] = code
+        else:
+            # Late GP submissions cannot add or replace an already known sprint result.
+            saved = await (await conn.execute(
+                "SELECT sprint_pole_driver, sprint_winner_driver FROM race_predictions "
+                "WHERE user_id=? AND season=? AND round=?", (user_id, season, round_num)
+            )).fetchone() if require_sprint else None
+            for field in SPRINT_FIELDS:
+                normalized[field] = saved[field] if saved else None
+        values = [normalized[field] for field in PREDICTION_FIELDS]
         await conn.execute(
             """
             INSERT INTO race_predictions(

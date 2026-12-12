@@ -133,8 +133,8 @@ async def test_prediction_window_boundaries_are_fp1_inclusive_and_quali_exclusiv
     assert opened["deadline_utc"] == quali.isoformat()
 
 
-def test_sprint_prediction_window_uses_fp1_and_sprint_qualifying_cutoff():
-    """Sprint weekends share the FP1 opening and lock at Sprint Qualifying."""
+def test_sprint_prediction_window_uses_fp1_and_grand_prix_qualifying_cutoff():
+    """Sprint weekends share the FP1 opening and lock GP picks at Grand Prix qualifying."""
     from app.services.prediction_service import get_prediction_window
 
     opens_at, deadline = get_prediction_window({
@@ -145,7 +145,7 @@ def test_sprint_prediction_window_uses_fp1_and_sprint_qualifying_cutoff():
         "quali_start_utc": "2030-05-11T16:00:00Z",
     })
     assert opens_at == datetime(2030, 5, 10, 7, 0, tzinfo=timezone.utc)
-    assert deadline == datetime(2030, 5, 10, 12, 30, tzinfo=timezone.utc)
+    assert deadline == datetime(2030, 5, 11, 16, tzinfo=timezone.utc)
 
 
 @pytest.mark.asyncio
@@ -359,3 +359,39 @@ async def test_safe_send_media_group_preserves_album_caption():
     sent_media = bot.send_media_group.await_args.kwargs["media"]
     assert sent_media[0].caption == "<b>Рассылка</b>"
     assert sent_media[1].caption is None
+
+
+@pytest.mark.asyncio
+async def test_bahrain_gp_picks_remain_open_without_rewriting_sprint(api_client, monkeypatch):
+    from app.db import get_or_create_user
+    from app.services import prediction_service as service
+
+    class Clock(datetime):
+        instant = datetime(2027, 3, 12, 14, tzinfo=timezone.utc)
+
+        @classmethod
+        def now(cls, tz=None):
+            return cls.instant
+
+    monkeypatch.setattr(service, "datetime", Clock)
+    user = await get_or_create_user(999889)
+    await service.save_prediction_profile(user, "Sprint racer")
+    context = await service.get_prediction_context()
+    assert context["has_sprint"] and context["is_open"]
+    assert context["deadline_utc"] == "2027-03-13T16:00:00+00:00"
+    args = dict(require_sprint=True, deadline_utc=context["deadline_utc"],
+                sprint_deadline_utc=context["sprint_deadline_utc"])
+    payload = prediction_payload() | {"sprint_pole_driver": "NOR", "sprint_winner_driver": "VER"}
+    await service.save_user_prediction(user, 2027, 1, payload, **args)
+    Clock.instant = service.parse_utc(context["sprint_deadline_utc"])
+    assert (await service.get_prediction_context())["is_open"]
+    payload.update(sprint_winner_driver="PIA", pole_driver="LEC")
+    saved = await service.save_user_prediction(user, 2027, 1, payload, **args)
+    assert saved["sprint_winner_driver"] == "VER" and saved["pole_driver"] == "LEC"
+    late = await get_or_create_user(999890)
+    await service.save_prediction_profile(late, "Late racer")
+    assert (await service.save_user_prediction(late, 2027, 1, payload, **args))["sprint_pole_driver"] is None
+    Clock.instant = service.parse_utc(context["deadline_utc"])
+    assert not (await service.get_prediction_context())["is_open"]
+    with pytest.raises(service.PredictionWindowClosed):
+        await service.save_user_prediction(user, 2027, 1, payload, **args)

@@ -93,7 +93,7 @@ async def _queue_prediction(bot, event, kind, text, keyboard, users, *, english,
 def _prediction_opened_message(event):
     from app.services.championship import notification_text
     sprint_line = (
-        bot_text("\nНа спринт-уикенде также доступны прогнозы на спринт-поул и победителя спринта.")
+        bot_text("\nСтавки на спринт-поул и победителя спринта принимаются до старта спринт-квалификации.")
         if event.get("sprint_start_utc") or event.get("sprint_quali_start_utc")
         else ""
     )
@@ -104,7 +104,7 @@ def _prediction_opened_message(event):
         name,
     ) + sprint_line + "\n\n"
     text += bot_text("⏳ Для этого этапа действует особый срок приёма прогнозов.") if race_day_prediction_exception(event) else bot_text(
-        "⏳ Приём закроется строго в момент начала первой квалификации уикенда.")
+        "⏳ Прогноз на гонку закроется в момент старта квалификации Гран-при.")
     _, deadline = get_prediction_window(event)
     if deadline:
         text += bot_text("\nЗакрытие: ") + telegram_time(deadline)

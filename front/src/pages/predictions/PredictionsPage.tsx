@@ -18,6 +18,7 @@ import { PersonalReview } from "./PersonalReview";
 import { trackPrediction } from '../../helpers/analytics';
 import { SeasonProgress } from './SeasonProgress';
 import { LeaguePanel, StageScores } from './LeaguePanel';
+import { useHeroData } from '../../context/useHeroData';
 import { canEditPrediction } from './prediction-window';
 import { ChampionshipForecast } from './ChampionshipForecast';
 import { titleAnswersComplete, type ChampionshipContext, type TitleAnswers } from './championship';
@@ -47,6 +48,9 @@ type CurrentResponse = {
   deadline_utc?: string | null;
   opens_at_utc?: string | null;
   has_sprint: boolean;
+  sprint_deadline_utc?: string | null;
+  server_now_utc?: string;
+  clockOffset?: number;
   is_open: boolean;
   race_day_exception?: boolean;
   profile: { display_name: string; completed: boolean };
@@ -104,9 +108,9 @@ const BASE_DRIVER_FIELDS: Array<{ key: keyof Prediction; label: string; marker: 
   { key: "first_retirement_driver", label: "Первый сход", marker: "DNF" },
 ];
 
-function deadlineText(value?: string | null) {
-  if (!value) return "Время квалификации уточняется";
-  return new Intl.DateTimeFormat("ru-RU", {
+function deadlineText(value: string, locale: string, timeZone: string) {
+  return new Intl.DateTimeFormat(locale, {
+    timeZone, timeZoneName: 'short', year: 'numeric',
     day: "2-digit",
     month: "long",
     hour: "2-digit",
@@ -128,7 +132,8 @@ export default function PredictionsPage() {
 }
 
 function PredictionsContent({ guest }: { guest: boolean }) {
-  const { t: translatePage } = usePageLanguage();
+  const { t: translatePage, locale } = usePageLanguage();
+  const { userTz } = useHeroData();
   const [searchParams] = useSearchParams();
   const requestedTab = searchParams.get('tab');
   const tab = !guest && ['leaderboard', 'history', 'leagues'].includes(requestedTab || '') ? requestedTab : 'form';
@@ -139,6 +144,7 @@ function PredictionsContent({ guest }: { guest: boolean }) {
     return Number.isInteger(value) && value >= 1 && value <= 40 ? value : 0;
   });
   const [current, setCurrent] = useState<CurrentResponse | null>(null);
+  const [clock, setClock] = useState(() => Date.now());
   const [entries, setEntries] = useState<LeaderboardEntry[]>([]);
   const [currentUserId, setCurrentUserId] = useState<number | null>(null);
   const [reviewRound, setReviewRound] = useState<RoundColumn | null>(null);
@@ -165,10 +171,13 @@ function PredictionsContent({ guest }: { guest: boolean }) {
         guest ? Promise.resolve<LeaderboardResponse>({season: 0, entries: [], rounds: [], current_user_id: 0}) : apiRequest<LeaderboardResponse>("/api/predictions/leaderboard", {season:requestedSeason}),
         apiRequest<ChampionshipContext>('/api/predictions/championship').catch(() => null),
       ]);
-      setCurrent({ ...currentData, championship });
+      const serverTime = Date.parse(currentData.server_now_utc || '');
+      const clockOffset = Number.isFinite(serverTime) ? serverTime - Date.now() : 0;
+      setCurrent({ ...currentData, championship, clockOffset });
+      setClock(Date.now());
       setDisplayName(currentData.profile.display_name || "");
       const loaded = currentData.prediction ? { ...EMPTY_PREDICTION, ...currentData.prediction } : { ...EMPTY_PREDICTION };
-      if (championship?.status === 'ok' && canEditPrediction(currentData)) {
+      if (championship?.status === 'ok' && canEditPrediction(currentData, Date.now() + clockOffset)) {
         const valid: TitleAnswers = {};
         for (const kind of ['drivers', 'constructors'] as const) {
           const answer = loaded.championship?.[kind];
@@ -180,7 +189,7 @@ function PredictionsContent({ guest }: { guest: boolean }) {
       if (!currentData.prediction) {
         try {
           const draft = JSON.parse(sessionStorage.getItem(`prediction-draft:${currentData.season}:${currentData.round}`) || 'null');
-          if (draft && typeof draft === 'object' && canEditPrediction(currentData)) {
+          if (draft && typeof draft === 'object' && canEditPrediction(currentData, Date.now() + clockOffset)) {
             const safe = { ...EMPTY_PREDICTION };
             for (const key of Object.keys(EMPTY_PREDICTION) as Array<keyof typeof EMPTY_PREDICTION>) {
               if (key === 'safety_car') safe.safety_car = draft.safety_car === true;
@@ -212,10 +221,11 @@ function PredictionsContent({ guest }: { guest: boolean }) {
 
   useEffect(() => { void load(); }, [load]);
   useEffect(() => {
+    const now = Date.now() + (current?.clockOffset ?? 0);
     const nextBoundary = [current?.opens_at_utc, current?.deadline_utc]
-      .map(value => Date.parse(value || '')).filter(time => time > Date.now()).sort((a, b) => a - b)[0];
+      .map(value => Date.parse(value || '')).filter(time => time > now).sort((a, b) => a - b)[0];
     if (!Number.isFinite(nextBoundary)) return;
-    const timer = window.setTimeout(() => void load(), Math.min(nextBoundary - Date.now() + 100, 2147483647));
+    const timer = window.setTimeout(() => void load(), Math.min(nextBoundary - now + 100, 2147483647));
     return () => window.clearTimeout(timer);
   }, [current, load]);
   useEffect(() => {
@@ -260,7 +270,7 @@ function PredictionsContent({ guest }: { guest: boolean }) {
   };
 
   const savePrediction = async () => {
-    if (!canEditPrediction(current)) { void load(); return; }
+    if (!canEditPrediction(current, Date.now() + (current?.clockOffset ?? 0))) { void load(); return; }
     if (guest && current) {
       try {
         sessionStorage.setItem(`prediction-draft:${current.season}:${current.round}`, JSON.stringify(form));
@@ -283,7 +293,16 @@ function PredictionsContent({ guest }: { guest: boolean }) {
     }
   };
 
-  const driverFields = current?.has_sprint
+  useEffect(() => {
+    if (!current?.is_open || !current.sprint_deadline_utc) return;
+    const remaining = Date.parse(current.sprint_deadline_utc) - Date.now() - (current.clockOffset ?? 0);
+    if (remaining <= 0) return;
+    const timer = window.setTimeout(() => setClock(Date.now()), remaining + 50);
+    return () => window.clearTimeout(timer);
+  }, [current]);
+  const now = clock + (current?.clockOffset ?? 0);
+  const sprintOpen = current?.has_sprint && now < Date.parse(current.sprint_deadline_utc || '');
+  const driverFields = sprintOpen
     ? [...SPRINT_DRIVER_FIELDS, ...BASE_DRIVER_FIELDS]
     : BASE_DRIVER_FIELDS;
   const groups = [
@@ -295,7 +314,7 @@ function PredictionsContent({ guest }: { guest: boolean }) {
   const visibleRounds = [...rounds].sort((a,b) => b.round-a.round).slice(0, showAllStages ? rounds.length : 3);
   const visibleEntries = entries.filter(entry => entry.display_name.toLocaleLowerCase('ru').includes(participantSearch.trim().toLocaleLowerCase('ru')))
     .sort((a, b) => leaderboardSort === 'wins' ? b.wins - a.wins || a.place - b.place : leaderboardSort === 'average' ? b.average_points - a.average_points || a.place - b.place : a.place - b.place);
-  const editable = canEditPrediction(current);
+  const editable = canEditPrediction(current, now) && !!current?.drivers.length;
   const sectionItems = ([
     { id: 'form', label: 'Мой прогноз', icon: 'predictions' },
     { id: 'leaderboard', label: 'Турнирная таблица', icon: 'results' },
@@ -315,18 +334,19 @@ function PredictionsContent({ guest }: { guest: boolean }) {
     });
   };
   const filledFields = driverFields.filter(({ key }) => Boolean(form[key])).length;
-  const beforeOpening = Date.parse(current?.opens_at_utc || '') > Date.now();
+  const beforeOpening = Date.parse(current?.opens_at_utc || '') > now;
+  const boundary = beforeOpening ? current?.opens_at_utc : current?.deadline_utc;
 
   return (
     <main className="predictions-page" aria-labelledby="predictions-title">
       <header className="predictions-hero">
         <div>
           <h1 id="predictions-title">{translatePage("Прогнозы")}</h1>
-          <p><GlossaryText>{current?.race_day_exception ? translatePage("Сегодня прогнозы доступны до старта гонки. Чем точнее позиция — тем больше баллов.") : translatePage("Прогноз закрывается перед первой квалификацией. Чем точнее позиция — тем больше баллов.")}</GlossaryText></p>
+          <p><GlossaryText>{current?.race_day_exception ? translatePage("Сегодня прогнозы доступны до старта гонки. Чем точнее позиция — тем больше баллов.") : translatePage("Прогноз на топ-5 закрывается в момент старта квалификации Гран-при.")}</GlossaryText></p>
         {current?.status === "ok" && (
           <div className={`predictions-deadline ${current.is_open ? "is-open" : "is-closed"}`}>
             <HomeIcon name="clock" /><div><span>{current.is_open ? translatePage("Приём открыт до") : beforeOpening ? translatePage("Приём откроется") : translatePage("Приём закрыт")}</span>
-            <strong>{deadlineText(beforeOpening ? current.opens_at_utc : current.deadline_utc)}</strong></div>
+            <strong>{boundary ? deadlineText(boundary, locale, userTz) : translatePage("Время уточняется")}</strong></div>
           </div>
         )}
         </div>
@@ -372,6 +392,8 @@ function PredictionsContent({ guest }: { guest: boolean }) {
             {current.profile.completed && <span className="prediction-completion">{current.prediction && !editable ? translatePage("Ваш прогноз") : translatePage("Выбрано {{0}} из {{1}} пилотов", [(filledFields), (driverFields.length)])}</span>}
           </div>
 
+          {!current.drivers.length && <p role="status">{translatePage("Состав пилотов на этот сезон ещё не опубликован.")}</p>}
+          {current.has_sprint && <p>{translatePage("Прогноз на спринт закрывается в начале спринт-квалификации.")}</p>}
           {!current.profile.completed && <ChampionshipForecast context={current.championship} season={current.season} drivers={current.drivers} answers={{}} conditionsOnly
             open={searchParams.get('championship') === '1'} onChange={() => {}} />}
           {!current.profile.completed ? (
@@ -406,7 +428,7 @@ function PredictionsContent({ guest }: { guest: boolean }) {
                   <h3 id={`prediction-group-${group.id}`}>{translatePage(group.title)}</h3>
                   <div className="prediction-choice-list">
                     {group.fields.map(({ key, label, marker }) => <DriverPicker key={key} label={translatePage(label)} marker={marker} variant="slot" season={current.season}
-                      value={String(form[key] ?? '')} disabled={!editable}
+                      value={String(form[key] ?? '')} disabled={!editable || (group.id === 'sprint' && !sprintOpen)}
                       onChange={code => editPrediction({ [key]: code })}
                       drivers={current.drivers.map(driver => ({ ...driver,
                         disabled: group.id === 'finish' && selectedTopFive.has(driver.code) && form[key] !== driver.code,

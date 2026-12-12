@@ -483,6 +483,7 @@ async def api_prediction_save(
             require_sprint=bool(context.get("has_sprint")),
             championship_context=title_context,
             deadline_utc=context.get('deadline_utc'),
+            sprint_deadline_utc=context.get('sprint_deadline_utc'),
         )
     except ValueError as exc:
         from app.services.prediction_service import PredictionWindowClosed
