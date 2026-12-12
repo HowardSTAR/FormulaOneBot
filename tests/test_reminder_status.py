@@ -195,7 +195,7 @@ async def test_edit_requires_matching_original_receipt(lifecycle):
 async def test_prediction_closing_updates_each_recipient_after_restart(lifecycle, monkeypatch, kind):
     from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton, WebAppInfo
     _, schedule = lifecycle
-    schedule.return_value = [event(kind, ago=10, quali_start_utc=(NOW+timedelta(days=1)).isoformat())
+    schedule.return_value = [event(kind, ago=10, quali_start_utc=(NOW+timedelta(hours=4)).isoformat())
                              if kind == 'sprint_quali' else event(kind, ago=10)]
     key = 'prediction:closing:2026:16'
     keyboard = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(
@@ -206,6 +206,14 @@ async def test_prediction_closing_updates_each_recipient_after_restart(lifecycle
         await conn.execute("UPDATE telegram_deliveries SET status='sent',message_id=telegram_id+100 WHERE event_key=?", (key,))
         await conn.commit()
     bot = SimpleNamespace(edit_message_text=AsyncMock(), send_message=AsyncMock())
+    qualifying = NOW
+    if kind == "sprint_quali":
+        # Sprint qualifying must not mark the race prediction as closed.
+        await status.refresh_reminder_messages()
+        await outbox.drain(bot)
+        bot.edit_message_text.assert_not_awaited()
+        qualifying += timedelta(hours=4, minutes=10)
+        monkeypatch.setattr(status, "utc_now", lambda: qualifying)
     await status.refresh_reminder_messages(batch_size=1)
     await status.refresh_reminder_messages(batch_size=1)
     await outbox.drain(bot)
@@ -220,7 +228,7 @@ async def test_prediction_closing_updates_each_recipient_after_restart(lifecycle
         assert button.text == ('🔮 My prediction' if english else '🔮 Мой прогноз')
         assert button.web_app.url.endswith('?tab=form')
         assert call.kwargs['message_id'] == call.kwargs['chat_id'] + 100
-    monkeypatch.setattr(status, 'utc_now', lambda: NOW+timedelta(hours=2))
+    monkeypatch.setattr(status, 'utc_now', lambda: qualifying+timedelta(hours=2))
     await status.refresh_reminder_messages()
     await status.refresh_reminder_messages()
     await outbox.drain(bot)
