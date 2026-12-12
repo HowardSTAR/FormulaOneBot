@@ -41,8 +41,7 @@ export default function EmailVerification({ email, emailSent = true, registered 
   const verify = async (event: FormEvent) => {
     event.preventDefault(); setBusy(true); setError(''); setMessage('');
     try {
-      const result = await apiRequest<{ csrf_token: string }>('/api/auth/verify-email', { email, code }, 'POST');
-      sessionStorage.setItem('turbotears_csrf', result.csrf_token);
+      await apiRequest('/api/auth/verify-email', { email, code }, 'POST');
       notifyAuthChanged();
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Не удалось подтвердить email'); }
     finally { setBusy(false); }

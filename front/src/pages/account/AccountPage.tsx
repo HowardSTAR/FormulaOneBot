@@ -4,8 +4,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { BackButton } from "../../components/BackButton";
-import { fetchBody } from "../../helpers/api";
-import { notifyAuthChanged } from "../../helpers/auth";
+import { fetchBody, readCookie } from "../../helpers/api";
+import { AUTH_CHANGED_EVENT, notifyAuthChanged } from "../../helpers/auth";
 import { visibleInterval } from "../../helpers/visibleInterval";
 import "./AccountPage.css";
 import { safeReturnPath } from '../../helpers/returnPath';
@@ -59,16 +59,10 @@ function registrationPasswordError(password: string): string {
   return '';
 }
 
-function readCookie(name: string): string | null {
-  const prefix = `${encodeURIComponent(name)}=`;
-  const item = document.cookie.split("; ").find(value => value.startsWith(prefix));
-  return item ? decodeURIComponent(item.slice(prefix.length)) : null;
-}
-
 async function authFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   headers.set("Content-Type", "application/json");
-  const csrf = sessionStorage.getItem("turbotears_csrf") || readCookie("turbotears_csrf");
+  const csrf = readCookie("turbotears_csrf");
   if (csrf) headers.set("X-CSRF-Token", csrf);
   let response: Response;
   let body: string;
@@ -170,6 +164,11 @@ export default function AccountPage({ embedded = false }: { embedded?: boolean }
   }, []);
   const [accountAttempt, setAccountAttempt] = useState(0);
   useEffect(() => {
+    const refresh = () => setAccountAttempt(value => value + 1);
+    window.addEventListener(AUTH_CHANGED_EVENT, refresh);
+    return () => window.removeEventListener(AUTH_CHANGED_EVENT, refresh);
+  }, []);
+  useEffect(() => {
     const controller = new AbortController();
     void loadAccount(controller.signal);
     return () => controller.abort();
@@ -217,10 +216,9 @@ export default function AccountPage({ embedded = false }: { embedded?: boolean }
     if (busy) return;
     setBusy(true); setError(""); setMessage("");
     try {
-      const result = await authFetch<{ csrf_token: string; user: User; email_sent: boolean }>("/api/auth/register", {
+      const result = await authFetch<{ user: User; email_sent: boolean }>("/api/auth/register", {
         method: "POST", body: JSON.stringify({ email, password, ...registration }),
       });
-      sessionStorage.setItem("turbotears_csrf", result.csrf_token);
       setPassword('');
       notifyAuthChanged();
       navigate('/profile', { replace: true, state: { registered: true, emailSent: result.email_sent } });
@@ -251,10 +249,9 @@ export default function AccountPage({ embedded = false }: { embedded?: boolean }
         });
         setMessage(result.message);
       } else {
-        const result = await authFetch<{ csrf_token: string; user: User }>("/api/auth/login", {
+        const result = await authFetch<{ user: User }>("/api/auth/login", {
           method: "POST", body: JSON.stringify({ email, password }),
         });
-        sessionStorage.setItem("turbotears_csrf", result.csrf_token);
         notifyAuthChanged();
         if (!result.user.email_verified) { navigate('/profile', { replace: true }); return; }
         setUser(result.user);
@@ -314,7 +311,6 @@ export default function AccountPage({ embedded = false }: { embedded?: boolean }
     setBusy(true); setError(''); setMessage('');
     try {
       await authFetch("/api/auth/logout", { method: "POST" });
-      sessionStorage.removeItem("turbotears_csrf");
       setUser(null); setLinkSession(null); setMode("login");
       setBoosty(null); setBoostyError("");
       notifyAuthChanged();
@@ -334,7 +330,6 @@ export default function AccountPage({ embedded = false }: { embedded?: boolean }
           current_password: deletePassword || null,
         }),
       });
-      sessionStorage.removeItem("turbotears_csrf");
       setUser(null); setLinkSession(null); setMode("login");
       setBoosty(null); setBoostyError("");
       setDeletePassword(""); setDeleteConfirmation(""); setDeletePanelOpen(false);

@@ -10,7 +10,7 @@ function getInitData(): string {
   return tg?.initData ?? '';
 }
 
-function readCookie(name: string): string | null {
+export function readCookie(name: string): string | null {
   if (typeof document === 'undefined') return null;
   const prefix = `${encodeURIComponent(name)}=`;
   const item = document.cookie.split('; ').find((value) => value.startsWith(prefix));

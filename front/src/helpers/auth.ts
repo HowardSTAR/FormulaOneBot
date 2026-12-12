@@ -40,7 +40,16 @@ export function getWebsiteUserStrict(): Promise<WebsiteUser | null> {
   });
 }
 
+const authChannel = typeof window !== "undefined" && "BroadcastChannel" in window
+  ? new BroadcastChannel(AUTH_CHANGED_EVENT) : null;
+authChannel?.addEventListener("message", invalidateIdentity);
+
 export function notifyAuthChanged(): void {
+  invalidateIdentity();
+  authChannel?.postMessage(null);
+}
+
+function invalidateIdentity(): void {
   identityVersion += 1;
   pendingUser.clear();
   invalidateApiReads();
