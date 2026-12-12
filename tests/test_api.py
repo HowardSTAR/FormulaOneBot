@@ -405,7 +405,7 @@ async def test_api_votes_me(api_client: AsyncClient, completed_rounds):
 
 
 @pytest.mark.asyncio
-async def test_game_profile_is_shared_by_all_leaderboards(api_client: AsyncClient):
+async def test_game_profile_is_shared_by_all_leaderboards(api_client: AsyncClient, monkeypatch):
     """POST/GET игрового профиля сохраняет одно имя для всех мини-игр."""
     saved = await api_client.post(
         "/api/reaction-leaderboard/profile",
@@ -422,12 +422,20 @@ async def test_game_profile_is_shared_by_all_leaderboards(api_client: AsyncClien
     assert loaded.status_code == 200
     assert loaded.json()["display_name"] == "Admin"
 
+    clock = 100.0
+    monkeypatch.setattr("app.db.attempt_time", lambda: clock)
+    ticket = (await api_client.post("/api/game-attempts", json={"variant": "reaction"})).json()
+    reaction = {**ticket, "time_ms": 245}
+    endpoint = "/api/reaction-leaderboard/score"
+    assert not (await api_client.post(endpoint, json=reaction)).json()["saved"]
+    clock += 6
     reaction_score = await api_client.post(
         "/api/reaction-leaderboard/score",
-        json={"time_ms": 245},
+        json=reaction,
     )
     assert reaction_score.status_code == 200
     assert reaction_score.json()["saved"] is True
+    assert not (await api_client.post(endpoint, json=reaction)).json()["saved"]
 
     race_score = await api_client.post(
         "/api/race-game-leaderboard/score",
@@ -455,9 +463,13 @@ async def test_game_profile_is_shared_by_all_leaderboards(api_client: AsyncClien
     assert race.json()["ghost"]["time_ms"] == 82_450
     assert len(race.json()["ghost"]["samples"]) == 2
 
+    ticket = (await api_client.post("/api/game-attempts", json={"variant": "timed:easy"})).json()
+    clock += 10
+    invalid = {**ticket, "mode": "timed", "difficulty": "easy", "score": 7, "time_ms": 9999}
+    assert not (await api_client.post("/api/reflex-grid-leaderboard/score", json=invalid)).json()["saved"]
     reflex_score = await api_client.post(
         "/api/reflex-grid-leaderboard/score",
-        json={"mode": "timed", "difficulty": "easy", "score": 7, "time_ms": 10_000},
+        json={**ticket, "mode": "timed", "difficulty": "easy", "score": 7, "time_ms": 10_000},
     )
     assert reflex_score.status_code == 200
     assert reflex_score.json()["saved"] is True

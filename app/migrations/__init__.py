@@ -53,6 +53,10 @@ async def migrate(database):
                               ON telegram_deliveries(next_attempt) WHERE error='rate_limited'""")
         await conn.execute("""CREATE INDEX IF NOT EXISTS idx_web_push_owner
                               ON web_push_subscriptions(user_id)""")
+        await conn.execute("""CREATE TABLE IF NOT EXISTS game_attempts(
+            telegram_id INTEGER PRIMARY KEY REFERENCES reaction_leaderboard_profiles(telegram_id) ON DELETE CASCADE,
+            variant TEXT NOT NULL, token TEXT NOT NULL, started REAL NOT NULL
+        )""")
         await conn.commit()
     finally:
         lock.close()

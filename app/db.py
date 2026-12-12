@@ -1,4 +1,6 @@
 import logging
+import secrets
+from time import time as attempt_time
 from contextlib import asynccontextmanager
 import os
 import asyncio
@@ -688,7 +690,34 @@ def _public_player_id(telegram_id: int) -> str:
     return hmac.digest(auth_secret(), f"leaderboard:{telegram_id}".encode(), "sha256").hex()[:24]
 
 
-async def save_reaction_score(telegram_id: int, time_ms: int) -> bool:
+async def start_game_attempt(telegram_id: int, variant: str) -> str | None:
+    token = secrets.token_urlsafe(24)
+    async with db.transaction() as conn:
+        cursor = await conn.execute("""
+            INSERT INTO game_attempts(telegram_id,variant,token,started)
+            SELECT telegram_id, ?, ?, ? FROM reaction_leaderboard_profiles
+            WHERE telegram_id=? AND leaderboard_opt_in=1
+            ON CONFLICT(telegram_id) DO UPDATE SET
+                variant=excluded.variant,token=excluded.token,started=excluded.started
+            WHERE game_attempts.started <= excluded.started - 0.5
+        """, (variant, token, attempt_time(), telegram_id))
+        return token if cursor.rowcount else None
+
+
+async def _consume_attempt(conn, telegram_id, variant, token, time_ms):
+    now = attempt_time()
+    # Allow for start request latency. Reaction has a mandatory lights phase.
+    minimum = max(0.35, time_ms / 1000 - 0.75) + (3 if variant == "reaction" else 0)
+    cursor = await conn.execute("""
+        DELETE FROM game_attempts WHERE telegram_id=? AND variant=? AND token=?
+          AND started BETWEEN ? AND ? AND EXISTS (
+            SELECT 1 FROM reaction_leaderboard_profiles WHERE telegram_id=? AND leaderboard_opt_in=1
+          )
+    """, (telegram_id, variant, token, now - 180, now - minimum, telegram_id))
+    return cursor.rowcount == 1
+
+
+async def save_reaction_score(telegram_id: int, time_ms: int, attempt: str) -> bool:
     """
     Сохраняет результат реакции в мс, если пользователь участвует в лидерборде.
     Возвращает True, если результат сохранен.
@@ -701,10 +730,12 @@ async def save_reaction_score(telegram_id: int, time_ms: int) -> bool:
         return False
 
     normalized_time = int(time_ms)
-    if normalized_time <= 0:
+    if not 80 <= normalized_time <= 60_000:
         return False
 
     async with db.transaction() as conn:
+        if not await _consume_attempt(conn, tg_id, "reaction", attempt, normalized_time):
+            return False
         await conn.execute(
             "INSERT INTO reaction_leaderboard_scores (telegram_id, time_ms) VALUES (?, ?)",
             (tg_id, normalized_time),
@@ -900,6 +931,7 @@ async def save_reflex_grid_score(
     difficulty: str,
     score: int,
     time_ms: int,
+    attempt: str,
 ) -> bool:
     """
     Сохраняет результат новой игры Reflex Grid.
@@ -917,10 +949,16 @@ async def save_reflex_grid_score(
     normalized_score = int(score)
     normalized_time = int(time_ms)
 
-    if normalized_score < 0 or normalized_time <= 0:
+    if normalized_mode == "timed":
+        if normalized_time != 10_000 or not 1 <= normalized_score <= 150:
+            return False
+    elif normalized_score != 10 or not 600 <= normalized_time <= 120_000:
         return False
 
     async with db.transaction() as conn:
+        variant = f"{normalized_mode}:{normalized_difficulty}"
+        if not await _consume_attempt(conn, tg_id, variant, attempt, normalized_time):
+            return False
         await conn.execute(
             """
             INSERT INTO reflex_grid_scores (telegram_id, mode, difficulty, score, time_ms)

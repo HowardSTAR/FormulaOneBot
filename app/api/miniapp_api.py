@@ -36,7 +36,7 @@ from app.db import (
     save_race_vote_for_user_id, save_driver_vote_for_user_id, get_votes_for_user_id, get_race_vote_stats, get_driver_vote_stats,
     get_driver_vote_round_winners,
     get_reaction_profile, upsert_reaction_profile,
-    save_reaction_score, get_reaction_leaderboard,
+    start_game_attempt, save_reaction_score, get_reaction_leaderboard,
     save_race_game_score, get_race_game_leaderboard, get_race_game_ghost,
     save_reflex_grid_score, get_reflex_grid_leaderboard,
 )
@@ -785,8 +785,13 @@ class LeaderboardProfileRequest(BaseModel):
     prompt_seen: Optional[bool] = None
 
 
+class GameAttempt(BaseModel):
+    variant: str = Field(pattern=r"^(reaction|(timed|endless):(easy|medium|hard))$")
+
+
 class ReactionScoreRequest(BaseModel):
-    time_ms: int
+    attempt: str = Field(min_length=32, max_length=32)
+    time_ms: int = Field(strict=True, ge=80, le=60_000)
 
 
 class RaceTelemetrySample(BaseModel):
@@ -837,10 +842,11 @@ class RaceGameScoreRequest(BaseModel):
 
 
 class ReflexGridScoreRequest(BaseModel):
-    mode: str
-    difficulty: str
-    score: int
-    time_ms: int
+    attempt: str = Field(min_length=32, max_length=32)
+    mode: Literal["timed", "endless"]
+    difficulty: Literal["easy", "medium", "hard"]
+    score: int = Field(strict=True, ge=1, le=150)
+    time_ms: int = Field(strict=True, ge=600, le=120_000)
 
 
 @web_app.get("/api/votes/me")
@@ -886,12 +892,17 @@ async def api_reaction_leaderboard(
     return await get_reaction_leaderboard(user_id)
 
 
+@web_app.post("/api/game-attempts")
+async def api_start_attempt(body: GameAttempt, user_id: int = Depends(get_current_user_id)):
+    return {"attempt": await start_game_attempt(user_id, body.variant)}
+
+
 @web_app.post("/api/reaction-leaderboard/score")
 async def api_reaction_leaderboard_score(
     body: ReactionScoreRequest,
     user_id: int = Depends(get_current_user_id),
 ):
-    saved = await save_reaction_score(user_id, body.time_ms)
+    saved = await save_reaction_score(user_id, body.time_ms, body.attempt)
     return {"status": "ok", "saved": saved}
 
 
@@ -1000,6 +1011,7 @@ async def api_reflex_grid_leaderboard_score(
             body.difficulty,
             body.score,
             body.time_ms,
+            body.attempt,
         )
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc

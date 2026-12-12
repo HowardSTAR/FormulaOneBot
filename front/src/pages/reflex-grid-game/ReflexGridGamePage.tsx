@@ -256,13 +256,16 @@ function ReflexGridGamePage() {
     [fetchLeaderboard, settingsName, settingsParticipate]
   );
 
+  const ticket = useRef<Promise<string | null> | null>(null);
   const submitResult = useCallback(
     async (nextScore: number, nextTimeMs: number) => {
       if (!profile.participate) return;
+      const attempt = await ticket.current;
+      if (!attempt) return;
       try {
         await apiRequest(
           "/api/reflex-grid-leaderboard/score",
-          { mode, difficulty, score: nextScore, time_ms: Math.max(1, Math.round(nextTimeMs)) },
+          { attempt, mode, difficulty, score: nextScore, time_ms: Math.max(1, Math.round(nextTimeMs)) },
           "POST"
         );
         await fetchLeaderboard();
@@ -308,6 +311,10 @@ function ReflexGridGamePage() {
 
   const startGame = useCallback(() => {
     if (activeTile == null) return;
+    ticket.current = profile.participate
+      ? apiRequest<{ attempt: string | null }>("/api/game-attempts", { variant: `${mode}:${difficulty}` }, "POST")
+          .then(result => result.attempt).catch(() => null)
+      : null;
     setStatus("running");
     setScore(1);
     scoreRef.current = 1;
@@ -316,7 +323,7 @@ function ReflexGridGamePage() {
     startedAtRef.current = performance.now();
     setActiveTile(pickNextTile(totalTiles, activeTile));
     startLoop();
-  }, [activeTile, startLoop, totalTiles]);
+  }, [activeTile, startLoop, totalTiles, profile.participate, mode, difficulty]);
 
   const handleHit = useCallback(() => {
     if (status !== "running") return;

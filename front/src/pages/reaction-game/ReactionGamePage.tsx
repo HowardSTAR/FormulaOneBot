@@ -206,11 +206,14 @@ function ReactionGamePage() {
     [fetchLeaderboard, settingsName, settingsParticipate]
   );
 
+  const ticket = useRef<Promise<string | null> | null>(null);
   const submitResultToLeaderboard = useCallback(
     async (timeMs: number) => {
       if (!profile.participate) return;
+      const attempt = await ticket.current;
+      if (!attempt) return;
       try {
-        await apiRequest("/api/reaction-leaderboard/score", { time_ms: Math.max(1, Math.round(timeMs)) }, "POST");
+        await apiRequest("/api/reaction-leaderboard/score", { attempt, time_ms: Math.max(1, Math.round(timeMs)) }, "POST");
         await fetchLeaderboard();
       } catch (e) {
         console.warn("Reaction leaderboard submit failed", e);
@@ -270,9 +273,13 @@ function ReactionGamePage() {
 
   const startGame = useCallback(() => {
     playSurface.current?.scrollIntoView({ block: "start", behavior: "instant" });
+    ticket.current = profile.participate
+      ? apiRequest<{ attempt: string | null }>("/api/game-attempts", { variant: "reaction" }, "POST")
+          .then(result => result.attempt).catch(() => null)
+      : null;
     clearAllTimers();
     scheduleLightSequence();
-  }, [clearAllTimers, scheduleLightSequence]);
+  }, [clearAllTimers, scheduleLightSequence, profile.participate]);
 
   const stopGameTimer = useCallback(() => {
     if (rafIdRef.current != null) {
