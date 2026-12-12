@@ -22,6 +22,7 @@ async def run(*, broadcast_only: bool = False):
     from app.db import db
     from app.f1_data import init_redis_cache, close_redis_cache, warmup_cache
     from app.services import operations
+    from app.services.published_calendar import sync_calendars
     from app.services.standings_history import refresh_titles
     from app.services.boosty_service import BoostyService
     from app.services.posthog_bridge import flush
@@ -93,6 +94,7 @@ async def run(*, broadcast_only: bool = False):
             async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10)) as http:
                 boosty = BoostyService(db)
                 jobs = [
+                    ('calendar_sync', 3600, sync_calendars, (), {}, True),
                     ('pirelli_motorsport', PIRELLI_INTERVAL, refresh_profiles, (), {}, True),
                     ('recap_news', 900, refresh_recent_news, (), {}, True),
                     ('recap_race_control', 900, refresh_recent_race_control, (), {}, True),

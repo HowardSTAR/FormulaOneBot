@@ -33,6 +33,7 @@ from app.utils.loader import Loader
 from app.utils.safe_send import safe_answer_callback
 from app.utils.time_tools import telegram_time
 
+from app.services.published_calendar import latest_year
 from app.services.race_schedule import (
     build_next_race_payload, last_completed_race, should_reset_previous_results,
 )
@@ -135,7 +136,7 @@ async def weekend_schedule(callback: CallbackQuery):
         await safe_answer_callback(callback, bot_text("Ошибка данных"))
         return
 
-    sessions = get_weekend_schedule(season, round_num)
+    sessions = await asyncio.to_thread(get_weekend_schedule, season, round_num)
     if callback.message.chat.type in (ChatType.GROUP, ChatType.SUPERGROUP):
         user_tz = "Europe/Moscow"
     else:
@@ -636,6 +637,8 @@ async def _send_races_for_year(message: Message, season: int) -> None:
 @router.message(Command("races"))
 async def cmd_races(message: Message) -> None:
     season = _parse_season_from_text(message.text or "")
+    if len((message.text or "").split()) == 1:
+        season = latest_year(season)
     await _send_races_for_year(message, season)
 
 
@@ -648,6 +651,9 @@ async def btn_races_ask_year(message: Message, state: FSMContext) -> None:
         [InlineKeyboardButton(text=bot_text('Текущий сезон ({{0}})', f'{current_year}'), callback_data=f"races_current_{current_year}")],
         [InlineKeyboardButton(text=bot_text("❌ Закрыть"), callback_data="close_calendar")]
     ]))
+    if latest_year(current_year) > current_year:
+        kb.inline_keyboard.insert(0, [InlineKeyboardButton(
+            text=str(current_year + 1), callback_data=f"races_current_{current_year + 1}")])
     await message.answer(bot_text("🗓 Какой год тебя интересует?"), reply_markup=kb)
     await state.set_state(RacesYearState.year)
 
@@ -669,7 +675,7 @@ async def races_year_from_text(message: Message, state: FSMContext):
 
     year = int(message.text)
 
-    error_msg = validate_f1_year(year)
+    error_msg = None if year == latest_year(datetime.now().year) else validate_f1_year(year)
     if error_msg:
         await message.answer(error_msg)
         return

@@ -5,7 +5,7 @@ import math
 import os
 import pathlib
 import time
-from app.services import cache_codec
+from app.services import cache_codec, published_calendar as calendars
 import hashlib
 import re
 import ssl
@@ -329,6 +329,8 @@ def _profile_http_session() -> aiohttp.ClientSession:
 # --- ОСНОВНАЯ ЛОГИКА (Синхронная часть) --- #
 
 def get_season_schedule_short(season: int) -> list[dict]:
+    if season in calendars.PUBLISHED:
+        return calendars.races(calendars.calendar(season))
     try:
         schedule = fastf1.get_event_schedule(season)
         if schedule is None or schedule.empty:
@@ -862,6 +864,8 @@ def _format_quali_time(value: Any) -> str | None:
 
 
 def get_event_details(season: int, round_number: int) -> dict | None:
+    if season in calendars.PUBLISHED:
+        return calendars.details(season, round_number)
     try:
         schedule = fastf1.get_event_schedule(season)
         row = schedule.loc[schedule["RoundNumber"] == round_number]
@@ -888,6 +892,8 @@ def get_event_details(season: int, round_number: int) -> dict | None:
 
 
 def get_weekend_schedule(season: int, round_number: int) -> list[dict]:
+    if season in calendars.PUBLISHED:
+        return (calendars.details(season, round_number) or {}).get("sessions", [])
     try:
         schedule = fastf1.get_event_schedule(season)
         row = schedule.loc[schedule["RoundNumber"] == round_number]
@@ -1726,8 +1732,15 @@ async def openf1_get_race_results_live(season: int, round_num: int | None = None
 # Бот и Mini App API вызывают одни и те же async-функции ниже:
 # запросы и с бота, и с front идут через кэш (Redis или файловый), кэш общий.
 
-@cache_result(ttl=7200, key_prefix="schedule_v4")
 async def get_season_schedule_short_async(season: int):
+    # The worker atomically replaces shared calendars. Never hide revisions behind Redis.
+    if season in calendars.PUBLISHED:
+        return await _run_sync(get_season_schedule_short, season)
+    return await _fastf1_schedule(season)
+
+
+@cache_result(ttl=7200, key_prefix="schedule_v4")
+async def _fastf1_schedule(season: int):
     return await _run_sync(get_season_schedule_short, season)
 
 
@@ -1743,7 +1756,7 @@ async def get_driver_standings_async(season: int, round_number: int | None = Non
                     data = await response.json()
                     standings_lists = data.get("MRData", {}).get("StandingsTable", {}).get("StandingsLists", [])
 
-                    if standings_lists:
+                    if standings_lists and str(standings_lists[0].get("season", season)) == str(season):
                         driver_standings = standings_lists[0].get("DriverStandings", [])
                         parsed_data = []
                         for ds in driver_standings:
@@ -1790,7 +1803,7 @@ async def get_driver_standings_async(season: int, round_number: int | None = Non
         except Exception as e:
             logger.warning(f"Ergast fallback failed for {season}: {e}")
 
-    # Текущий сезон: список пилотов 2026 из Ergast (составы уже есть до первой гонки)
+    # Составы только запрошенного сезона до первой гонки
     if season == datetime.now().year and round_number is None and await _is_preseason(season):
         df = await _get_drivers_list_ergast(season)
         if not df.empty:
@@ -1811,7 +1824,7 @@ async def get_constructor_standings_async(season: int, round_number: int | None 
                     data = await response.json()
                     standings_lists = data.get("MRData", {}).get("StandingsTable", {}).get("StandingsLists", [])
 
-                    if standings_lists:
+                    if standings_lists and str(standings_lists[0].get("season", season)) == str(season):
                         constructor_standings = standings_lists[0].get("ConstructorStandings", [])
                         parsed_data = []
                         for cs in constructor_standings:
@@ -1840,7 +1853,7 @@ async def get_constructor_standings_async(season: int, round_number: int | None 
         except Exception as e:
             logger.warning(f"Ergast fallback failed for constructors {season}: {e}")
 
-    # Текущий сезон: список команд 2026 из Ergast
+    # Команды только запрошенного сезона
     if season == datetime.now().year and round_number is None and await _is_preseason(season):
         df = await _get_constructors_list_ergast(season)
         if not df.empty:

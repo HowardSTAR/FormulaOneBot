@@ -1,0 +1,376 @@
+{
+  "season": 2027,
+  "version": 1,
+  "verified": "2026-12-12",
+  "calendar": "https://www.formula1.com/en/racing/2027",
+  "timetable": "https://www.fia.com/events/fia-formula-one-world-championship/season-2027/2027-fia-formula-1-start-times",
+  "timetable_sha256": "695a5281978d8a3e5f567549f029ad875abeddafe1d0327717f28fa8fe3171e4",
+  "events": [
+    {
+      "round": 1,
+      "event_name": "Bahrain Grand Prix",
+      "country": "Bahrain",
+      "location": "Sakhir",
+      "timezone": "Asia/Bahrain",
+      "meeting_key": 1310,
+      "sessions": {
+        "Practice 1": "2027-03-12T11:30:00+00:00",
+        "Sprint Qualifying": "2027-03-12T15:30:00+00:00",
+        "Sprint": "2027-03-13T12:00:00+00:00",
+        "Qualifying": "2027-03-13T16:00:00+00:00",
+        "Race": "2027-03-14T15:00:00+00:00"
+      }
+    },
+    {
+      "round": 2,
+      "event_name": "Saudi Arabian Grand Prix",
+      "country": "Saudi Arabia",
+      "location": "Jeddah",
+      "timezone": "Asia/Riyadh",
+      "meeting_key": 1311,
+      "sessions": {
+        "Practice 1": "2027-03-19T13:30:00+00:00",
+        "Practice 2": "2027-03-19T17:00:00+00:00",
+        "Practice 3": "2027-03-20T13:30:00+00:00",
+        "Qualifying": "2027-03-20T17:00:00+00:00",
+        "Race": "2027-03-21T18:00:00+00:00"
+      }
+    },
+    {
+      "round": 3,
+      "event_name": "Australian Grand Prix",
+      "country": "Australia",
+      "location": "Melbourne",
+      "timezone": "Australia/Melbourne",
+      "meeting_key": 1312,
+      "sessions": {
+        "Practice 1": "2027-04-02T01:30:00+00:00",
+        "Sprint Qualifying": "2027-04-02T05:30:00+00:00",
+        "Sprint": "2027-04-03T01:00:00+00:00",
+        "Qualifying": "2027-04-03T05:00:00+00:00",
+        "Race": "2027-04-04T05:00:00+00:00"
+      },
+      "rejected_starts": {
+        "Practice 1": "2027-04-02T02:30:00+00:00",
+        "Sprint Qualifying": "2027-04-02T06:30:00+00:00",
+        "Sprint": "2027-04-03T02:00:00+00:00",
+        "Qualifying": "2027-04-03T06:00:00+00:00"
+      }
+    },
+    {
+      "round": 4,
+      "event_name": "Japanese Grand Prix",
+      "country": "Japan",
+      "location": "Suzuka",
+      "timezone": "Asia/Tokyo",
+      "meeting_key": 1313,
+      "sessions": {
+        "Practice 1": "2027-04-09T02:30:00+00:00",
+        "Sprint Qualifying": "2027-04-09T06:30:00+00:00",
+        "Sprint": "2027-04-10T02:00:00+00:00",
+        "Qualifying": "2027-04-10T06:00:00+00:00",
+        "Race": "2027-04-11T06:00:00+00:00"
+      }
+    },
+    {
+      "round": 5,
+      "event_name": "Chinese Grand Prix",
+      "country": "China",
+      "location": "Shanghai",
+      "timezone": "Asia/Shanghai",
+      "meeting_key": 1314,
+      "sessions": {
+        "Practice 1": "2027-04-16T05:30:00+00:00",
+        "Practice 2": "2027-04-16T09:00:00+00:00",
+        "Practice 3": "2027-04-17T04:30:00+00:00",
+        "Qualifying": "2027-04-17T08:00:00+00:00",
+        "Race": "2027-04-18T07:00:00+00:00"
+      }
+    },
+    {
+      "round": 6,
+      "event_name": "Miami Grand Prix",
+      "country": "United States",
+      "location": "Miami Gardens",
+      "timezone": "America/New_York",
+      "meeting_key": 1315,
+      "sessions": {
+        "Practice 1": "2027-04-30T17:30:00+00:00",
+        "Practice 2": "2027-04-30T21:00:00+00:00",
+        "Practice 3": "2027-05-01T16:30:00+00:00",
+        "Qualifying": "2027-05-01T20:00:00+00:00",
+        "Race": "2027-05-02T20:00:00+00:00"
+      }
+    },
+    {
+      "round": 7,
+      "event_name": "Canadian Grand Prix",
+      "country": "Canada",
+      "location": "Montréal",
+      "timezone": "America/Toronto",
+      "meeting_key": 1316,
+      "sessions": {
+        "Practice 1": "2027-05-21T16:30:00+00:00",
+        "Sprint Qualifying": "2027-05-21T20:30:00+00:00",
+        "Sprint": "2027-05-22T16:00:00+00:00",
+        "Qualifying": "2027-05-22T20:00:00+00:00",
+        "Race": "2027-05-23T19:00:00+00:00"
+      }
+    },
+    {
+      "round": 8,
+      "event_name": "Monaco Grand Prix",
+      "country": "Monaco",
+      "location": "Monte Carlo",
+      "timezone": "Europe/Monaco",
+      "meeting_key": 1317,
+      "sessions": {
+        "Practice 1": "2027-06-04T10:30:00+00:00",
+        "Sprint Qualifying": "2027-06-04T14:30:00+00:00",
+        "Sprint": "2027-06-05T10:00:00+00:00",
+        "Qualifying": "2027-06-05T14:00:00+00:00",
+        "Race": "2027-06-06T13:00:00+00:00"
+      }
+    },
+    {
+      "round": 9,
+      "event_name": "Portuguese Grand Prix",
+      "country": "Portugal",
+      "location": "Portimão",
+      "timezone": "Europe/Lisbon",
+      "meeting_key": 1318,
+      "sessions": {
+        "Practice 1": "2027-06-18T12:30:00+00:00",
+        "Practice 2": "2027-06-18T16:00:00+00:00",
+        "Practice 3": "2027-06-19T11:30:00+00:00",
+        "Qualifying": "2027-06-19T15:00:00+00:00",
+        "Race": "2027-06-20T14:00:00+00:00"
+      }
+    },
+    {
+      "round": 10,
+      "event_name": "British Grand Prix",
+      "country": "United Kingdom",
+      "location": "Silverstone",
+      "timezone": "Europe/London",
+      "meeting_key": 1319,
+      "sessions": {
+        "Practice 1": "2027-07-02T11:30:00+00:00",
+        "Sprint Qualifying": "2027-07-02T15:30:00+00:00",
+        "Sprint": "2027-07-03T11:00:00+00:00",
+        "Qualifying": "2027-07-03T15:00:00+00:00",
+        "Race": "2027-07-04T14:00:00+00:00"
+      }
+    },
+    {
+      "round": 11,
+      "event_name": "Austrian Grand Prix",
+      "country": "Austria",
+      "location": "Spielberg",
+      "timezone": "Europe/Vienna",
+      "meeting_key": 1320,
+      "sessions": {
+        "Practice 1": "2027-07-09T11:30:00+00:00",
+        "Practice 2": "2027-07-09T15:00:00+00:00",
+        "Practice 3": "2027-07-10T10:30:00+00:00",
+        "Qualifying": "2027-07-10T14:00:00+00:00",
+        "Race": "2027-07-11T13:00:00+00:00"
+      }
+    },
+    {
+      "round": 12,
+      "event_name": "Belgian Grand Prix",
+      "country": "Belgium",
+      "location": "Spa-Francorchamps",
+      "timezone": "Europe/Brussels",
+      "meeting_key": 1321,
+      "sessions": {
+        "Practice 1": "2027-07-23T11:30:00+00:00",
+        "Practice 2": "2027-07-23T15:00:00+00:00",
+        "Practice 3": "2027-07-24T10:30:00+00:00",
+        "Qualifying": "2027-07-24T14:00:00+00:00",
+        "Race": "2027-07-25T13:00:00+00:00"
+      }
+    },
+    {
+      "round": 13,
+      "event_name": "Hungarian Grand Prix",
+      "country": "Hungary",
+      "location": "Budapest",
+      "timezone": "Europe/Budapest",
+      "meeting_key": 1322,
+      "sessions": {
+        "Practice 1": "2027-07-30T11:30:00+00:00",
+        "Practice 2": "2027-07-30T15:00:00+00:00",
+        "Practice 3": "2027-07-31T10:30:00+00:00",
+        "Qualifying": "2027-07-31T14:00:00+00:00",
+        "Race": "2027-08-01T13:00:00+00:00"
+      }
+    },
+    {
+      "round": 14,
+      "event_name": "Italian Grand Prix",
+      "country": "Italy",
+      "location": "Monza",
+      "timezone": "Europe/Rome",
+      "meeting_key": 1323,
+      "sessions": {
+        "Practice 1": "2027-09-03T10:30:00+00:00",
+        "Sprint Qualifying": "2027-09-03T14:30:00+00:00",
+        "Sprint": "2027-09-04T10:00:00+00:00",
+        "Qualifying": "2027-09-04T14:00:00+00:00",
+        "Race": "2027-09-05T13:00:00+00:00"
+      }
+    },
+    {
+      "round": 15,
+      "event_name": "Spanish Grand Prix",
+      "country": "Spain",
+      "location": "Madrid",
+      "timezone": "Europe/Madrid",
+      "meeting_key": 1324,
+      "sessions": {
+        "Practice 1": "2027-09-10T11:30:00+00:00",
+        "Practice 2": "2027-09-10T15:00:00+00:00",
+        "Practice 3": "2027-09-11T10:30:00+00:00",
+        "Qualifying": "2027-09-11T14:00:00+00:00",
+        "Race": "2027-09-12T13:00:00+00:00"
+      }
+    },
+    {
+      "round": 16,
+      "event_name": "Azerbaijan Grand Prix",
+      "country": "Azerbaijan",
+      "location": "Baku",
+      "timezone": "Asia/Baku",
+      "meeting_key": 1325,
+      "sessions": {
+        "Practice 1": "2027-09-24T08:30:00+00:00",
+        "Practice 2": "2027-09-24T12:00:00+00:00",
+        "Practice 3": "2027-09-25T08:30:00+00:00",
+        "Qualifying": "2027-09-25T12:00:00+00:00",
+        "Race": "2027-09-26T11:00:00+00:00"
+      }
+    },
+    {
+      "round": 17,
+      "event_name": "Turkish Grand Prix",
+      "country": "Turkey",
+      "location": "Istanbul",
+      "timezone": "Europe/Istanbul",
+      "meeting_key": 1326,
+      "sessions": {
+        "Practice 1": "2027-10-01T10:30:00+00:00",
+        "Practice 2": "2027-10-01T14:00:00+00:00",
+        "Practice 3": "2027-10-02T09:30:00+00:00",
+        "Qualifying": "2027-10-02T13:00:00+00:00",
+        "Race": "2027-10-03T12:00:00+00:00"
+      }
+    },
+    {
+      "round": 18,
+      "event_name": "Singapore Grand Prix",
+      "country": "Singapore",
+      "location": "Marina Bay",
+      "timezone": "Asia/Singapore",
+      "meeting_key": 1327,
+      "sessions": {
+        "Practice 1": "2027-10-08T09:30:00+00:00",
+        "Practice 2": "2027-10-08T13:00:00+00:00",
+        "Practice 3": "2027-10-09T09:30:00+00:00",
+        "Qualifying": "2027-10-09T13:00:00+00:00",
+        "Race": "2027-10-10T12:00:00+00:00"
+      }
+    },
+    {
+      "round": 19,
+      "event_name": "United States Grand Prix",
+      "country": "United States",
+      "location": "Austin",
+      "timezone": "America/Chicago",
+      "meeting_key": 1328,
+      "sessions": {
+        "Practice 1": "2027-10-22T17:30:00+00:00",
+        "Practice 2": "2027-10-22T21:00:00+00:00",
+        "Practice 3": "2027-10-23T17:30:00+00:00",
+        "Qualifying": "2027-10-23T21:00:00+00:00",
+        "Race": "2027-10-24T20:00:00+00:00"
+      }
+    },
+    {
+      "round": 20,
+      "event_name": "Mexico City Grand Prix",
+      "country": "Mexico",
+      "location": "Mexico City",
+      "timezone": "America/Mexico_City",
+      "meeting_key": 1329,
+      "sessions": {
+        "Practice 1": "2027-10-29T17:30:00+00:00",
+        "Practice 2": "2027-10-29T21:00:00+00:00",
+        "Practice 3": "2027-10-30T17:30:00+00:00",
+        "Qualifying": "2027-10-30T21:00:00+00:00",
+        "Race": "2027-10-31T20:00:00+00:00"
+      }
+    },
+    {
+      "round": 21,
+      "event_name": "São Paulo Grand Prix",
+      "country": "Brazil",
+      "location": "São Paulo",
+      "timezone": "America/Sao_Paulo",
+      "meeting_key": 1330,
+      "sessions": {
+        "Practice 1": "2027-11-05T14:30:00+00:00",
+        "Sprint Qualifying": "2027-11-05T18:30:00+00:00",
+        "Sprint": "2027-11-06T14:00:00+00:00",
+        "Qualifying": "2027-11-06T18:00:00+00:00",
+        "Race": "2027-11-07T17:00:00+00:00"
+      }
+    },
+    {
+      "round": 22,
+      "event_name": "Las Vegas Grand Prix",
+      "country": "United States",
+      "location": "Las Vegas",
+      "timezone": "America/Los_Angeles",
+      "meeting_key": 1331,
+      "sessions": {
+        "Practice 1": "2027-11-19T00:30:00+00:00",
+        "Practice 2": "2027-11-19T04:00:00+00:00",
+        "Practice 3": "2027-11-20T00:30:00+00:00",
+        "Qualifying": "2027-11-20T04:00:00+00:00",
+        "Race": "2027-11-21T04:00:00+00:00"
+      }
+    },
+    {
+      "round": 23,
+      "event_name": "Qatar Grand Prix",
+      "country": "Qatar",
+      "location": "Lusail",
+      "timezone": "Asia/Qatar",
+      "meeting_key": 1332,
+      "sessions": {
+        "Practice 1": "2027-12-03T13:30:00+00:00",
+        "Sprint Qualifying": "2027-12-03T17:30:00+00:00",
+        "Sprint": "2027-12-04T14:00:00+00:00",
+        "Qualifying": "2027-12-04T18:00:00+00:00",
+        "Race": "2027-12-05T16:00:00+00:00"
+      }
+    },
+    {
+      "round": 24,
+      "event_name": "Abu Dhabi Grand Prix",
+      "country": "United Arab Emirates",
+      "location": "Yas Marina",
+      "timezone": "Asia/Dubai",
+      "meeting_key": 1333,
+      "sessions": {
+        "Practice 1": "2027-12-10T09:30:00+00:00",
+        "Sprint Qualifying": "2027-12-10T13:30:00+00:00",
+        "Sprint": "2027-12-11T10:00:00+00:00",
+        "Qualifying": "2027-12-11T14:00:00+00:00",
+        "Race": "2027-12-12T13:00:00+00:00"
+      }
+    }
+  ]
+}

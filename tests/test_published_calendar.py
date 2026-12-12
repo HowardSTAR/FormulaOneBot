@@ -1,0 +1,100 @@
+"""Season handover, reviewed UTC timetable and durable worker updates."""
+from datetime import datetime, timezone
+from unittest.mock import AsyncMock, MagicMock
+
+import aiohttp
+import pytest
+
+from app.services import published_calendar as calendar, race_schedule
+from app.services.schedule_changes import observe
+from app.services.session_alerts import upcoming_sessions
+
+NOW = datetime(2026, 12, 12, tzinfo=timezone.utc)
+
+
+def source():
+    return [dict(year=2027, meeting_key=e["meeting_key"], session_name=name, date_start=start, is_cancelled=False)
+            for e in calendar.official(2027)["events"] for name, start in e["sessions"].items()]
+
+
+def client(rows, error=None):
+    http = MagicMock()
+    response = http.get.return_value.__aenter__.return_value
+    response.json = AsyncMock(return_value=rows)
+    response.raise_for_status = MagicMock(side_effect=error)
+    return http
+
+
+def test_fia_utc_and_format():
+    from zoneinfo import ZoneInfo
+    events = calendar.races(calendar.official(2027))
+    assert [r["round"] for r in events] == list(range(1, 25))
+    assert [r["round"] for r in events if r["is_sprint_weekend"]] == [1, 3, 4, 7, 8, 10, 14, 21, 23, 24]
+    assert len(list(upcoming_sessions(events, NOW))) == 120
+    assert events[0]["practice1_start_utc"] == "2027-03-12T11:30:00+00:00"
+    assert events[4]["available_practice_sessions"] == [1, 2, 3]
+    assert events[4]["sprint_start_utc"] is None
+    vegas = datetime.fromisoformat(events[21]["race_start_utc"])
+    assert vegas.astimezone(ZoneInfo("America/Los_Angeles")).isoformat() == "2027-11-20T20:00:00-08:00"
+    assert vegas.astimezone(ZoneInfo("Europe/Moscow")).isoformat() == "2027-11-21T07:00:00+03:00"
+    assert events[2]["quali_start_utc"] == "2027-04-03T05:00:00+00:00"
+    assert events[2]["race_start_utc"] == "2027-04-04T05:00:00+00:00"
+
+
+@pytest.mark.asyncio
+async def test_handover_keeps_final_standings(api_client, monkeypatch):
+    from app.f1_data import get_season_schedule_short_async
+    from app.services import prediction_service
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return NOW
+
+    async def schedule(year):
+        if year == 2026:
+            return [dict(round=22, race_start_utc="2026-12-06T13:00:00Z")]
+        return await get_season_schedule_short_async(year)
+
+    monkeypatch.setattr(race_schedule, "datetime", Clock)
+    monkeypatch.setattr(race_schedule, "get_season_schedule_short_async", schedule)
+    monkeypatch.setattr(prediction_service, "get_season_schedule_short_async", schedule)
+    home = (await api_client.get("/api/next-race")).json()
+    assert (home["season"], home["round"], home["standings_season"]) == (2027, 1, 2026)
+    assert (await prediction_service.get_prediction_context(NOW))["season"] == 2027
+    season = (await api_client.get("/api/season?season=2027")).json()
+    assert len(season["races"]) == 24
+    for url in ("/api/weekend-schedule?season=2027&round_number=1", "/api/race-details?season=2027&round=1"):
+        items = (await api_client.get(url)).json()["sessions"]
+        assert [s["name"] for s in items] == ["Практика 1", "Спринт-квалификация", "Спринт", "Квалификация", "Гонка"]
+        assert items[-1]["utc_iso"] == home["race_start_utc"]
+
+
+@pytest.mark.asyncio
+async def test_sync_preserves_last_good_and_revises_reminders(api_client, monkeypatch, tmp_path):
+    path = tmp_path / "calendar.json"
+    monkeypatch.setattr(calendar, "snapshot_path", lambda year: path)
+    rows = source()
+    rows[0]["date_start"] = "2027-03-12T12:00:00Z"
+    rows[1]["is_cancelled"] = True
+    rows[10]["date_start"] = "2027-04-02T02:30:00Z"
+    rows.append(dict(session_name="Day 1"))
+    for _ in range(2):
+        assert await calendar.sync_year(client(rows[::-1]), 2027, NOW)
+    snapshot = path.read_bytes()
+    for bad in (client([]), client(rows[:-2]), client(rows + rows[:1]),
+                client(None, aiohttp.ClientResponseError(None, (), status=429)), client(None, TimeoutError())):
+        assert not await calendar.sync_year(bad, 2027, NOW)
+        assert path.read_bytes() == snapshot
+    result = (await api_client.get("/api/season?season=2027")).json()
+    assert result["synced_at"] == NOW.isoformat()
+    events = result["races"]
+    assert events[2]["practice1_start_utc"] == "2027-04-02T01:30:00+00:00"
+    assert events[0]["sprint_qualifying_status"] == "cancelled"
+    assert len(calendar.details(2027, 1)["sessions"]) == 4
+    active = {kind: start for _, kind, start in upcoming_sessions(events[:1], NOW)}
+    assert "sprint_quali" not in active
+    assert active["practice1"].hour == 12
+    revisions = await observe(2027, events, NOW)
+    assert revisions[1, "practice1"]["revision"] == revisions[1, "sprint_quali"]["revision"] == 1
+    assert revisions[1, "sprint_quali"]["cancelled"] == 1

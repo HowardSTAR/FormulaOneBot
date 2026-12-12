@@ -4,6 +4,7 @@ from datetime import datetime, date, timezone, timedelta
 
 from app.db import get_user_settings
 from app.f1_data import get_season_schedule_short_async, get_season_schedule_short
+from app.services.published_calendar import latest_year
 from app.utils.time_tools import format_race_time
 
 
@@ -68,13 +69,11 @@ async def build_next_race_payload(season: int | None = None, user_id: int | None
     Возвращает инфу о ближайшей гонке.
     Добавляет поле fmt_date для сайта.
     """
-    if season is None:
-        season = datetime.now().year
-    schedule = await get_season_schedule_short_async(season)
-    if not schedule:
-        return {"status": "no_schedule", "season": season}
-
     now_utc = datetime.now(timezone.utc)
+    automatic = season is None
+    if automatic:
+        season = now_utc.year
+    schedule = await get_season_schedule_short_async(season) or []
 
     def _race_anchor_utc(race: dict) -> datetime | None:
         race_start = parse_utc_iso(race.get("race_start_utc"))
@@ -93,12 +92,21 @@ async def build_next_race_payload(season: int | None = None, user_id: int | None
         schedule_sorted = sorted(items, key=lambda x: int(x.get("round", 0) or 0))
         result: list[dict] = []
         for race in schedule_sorted:
+            if race.get("is_testing") or (automatic and race.get("is_cancelled")):
+                continue
             anchor = _race_anchor_utc(race)
             if anchor is not None and anchor >= grace_window_start:
                 result.append(race)
         return result
 
     future_races = _select_future_races(schedule)
+
+    if automatic and not future_races and latest_year(season) > season:
+        season += 1
+        schedule = await get_season_schedule_short_async(season) or []
+        future_races = _select_future_races(schedule)
+    if not schedule:
+        return {"status": "no_schedule", "season": season}
 
     # Защита от "застывшего" кеша расписания: если внезапно "сезон завершен",
     # пробуем один раз взять свежее расписание напрямую (без async-cache).
@@ -111,6 +119,7 @@ async def build_next_race_payload(season: int | None = None, user_id: int | None
         return {"status": "season_finished", "season": season}
 
     r = future_races[0]
+    standings_season = season if last_completed_race(schedule, now_utc) else season - 1
     race_start_utc_str = r.get("race_start_utc")
 
     local_str = None
@@ -131,7 +140,7 @@ async def build_next_race_payload(season: int | None = None, user_id: int | None
             utc_str = race_start_utc_str
 
     return {
-        "status": "ok", "season": season, "round": r["round"],
+        "status": "ok", "season": season, "standings_season": standings_season, "round": r["round"],
         "event_name": r["event_name"], "country": r["country"], "location": r["location"],
         "date": r["date"], "utc": utc_str,
         "race_start_utc": race_start_utc_str,

@@ -73,6 +73,7 @@ from app.f1_data import (
     set_cached_quali_results,
     get_season_schedule_short,
 )
+from app.services import published_calendar as calendars
 from app.services.race_schedule import (
     build_next_race_payload, last_completed_race, latest_started_weekend_round, parse_utc_iso,
 )
@@ -195,6 +196,7 @@ if ASSETS_DIR.exists():
 web_app.include_router(site_analytics_router)
 
 class NextRaceResponse(BaseModel):
+    standings_season: int | None = None
     status: str
     season: int
     round: Optional[int] = None
@@ -685,6 +687,12 @@ def _is_sprint_weekend_event(event: dict | None) -> bool:
     )
 
 
+@web_app.get("/api/seasons")
+async def api_seasons():
+    year = datetime.now(timezone.utc).year
+    return {"current": year, "latest": calendars.latest_year(year)}
+
+
 @web_app.get("/api/season")
 async def api_season(
         season: Optional[int] = Query(None),
@@ -693,7 +701,8 @@ async def api_season(
 ):
     if season is None:
         season = datetime.now().year
-    races = await get_season_schedule_short_async(season)
+    snapshot = calendars.calendar(season) if season in calendars.PUBLISHED else None
+    races = calendars.races(snapshot) if snapshot else await get_season_schedule_short_async(season)
     # Защита от "застывшего" async-кеша расписания (иногда обрезается до первых этапов).
     # Для текущего/будущего сезона при слишком коротком списке пробуем свежий sync-source.
     now_year = datetime.now().year
@@ -758,7 +767,10 @@ async def api_season(
             return False
 
         races = [r for r in races if _is_passed(r)]
-    return {"season": season, "races": races}
+    result = {"season": season, "races": races}
+    if snapshot:
+        result.update(synced_at=snapshot.get("synced_at"), verified=snapshot["verified"])
+    return result
 
 
 # --- Голосования ---

@@ -7,6 +7,7 @@ from typing import Any
 import pandas as pd
 
 from app.db import db
+from app.services.published_calendar import latest_year
 from app.f1_data import get_driver_standings_async, get_season_schedule_short_async
 
 
@@ -170,14 +171,16 @@ def get_prediction_window(event: dict[str, Any]) -> tuple[datetime | None, datet
 async def get_prediction_context(now_utc: datetime | None = None) -> dict[str, Any]:
     now = (now_utc or datetime.now(timezone.utc)).astimezone(timezone.utc)
     season = now.year
-    schedule = await get_season_schedule_short_async(season) or []
     candidates = []
-    for event in schedule:
-        if event.get("is_cancelled"):
-            continue
-        race_at = parse_utc(event.get("race_start_utc"))
-        if race_at and now <= race_at + timedelta(hours=6):
-            candidates.append((race_at, event))
+    for season in range(now.year, latest_year(now.year) + 1):
+        for event in await get_season_schedule_short_async(season) or []:
+            if event.get("is_cancelled") or event.get("is_testing"):
+                continue
+            race_at = parse_utc(event.get("race_start_utc"))
+            if race_at and now <= race_at + timedelta(hours=6):
+                candidates.append((race_at, event))
+        if candidates:
+            break
     if not candidates:
         return {
             "status": "unavailable",
