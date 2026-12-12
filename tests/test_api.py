@@ -158,7 +158,9 @@ async def test_api_drivers(api_client: AsyncClient):
             {"position": 1, "points": 100, "driverCode": "VER", "givenName": "Max", "familyName": "Verstappen",
              "constructorId": "red_bull", "constructorName": "Red Bull", "driverId": "verstappen", "permanentNumber": "1"},
         ])
+        await api_client.post("/api/favorites/driver", json={"id": "VER"})
         r = await api_client.get("/api/drivers", params={"season": 2024})
+        assert r.json()["drivers"][0]["is_favorite"] is True
     assert r.status_code == 200
     data = r.json()
     assert data["season"] == 2024
@@ -195,7 +197,9 @@ async def test_api_constructors(api_client: AsyncClient):
         m.return_value = pd.DataFrame([
             {"position": 1, "points": 180, "constructorId": "red_bull", "constructorName": "Red Bull"},
         ])
+        await api_client.post("/api/favorites/team", json={"id": "Red Bull"})
         r = await api_client.get("/api/constructors", params={"season": 2024})
+        assert r.json()["constructors"][0]["is_favorite"] is True
     assert r.status_code == 200
     data = r.json()
     assert "constructors" in data

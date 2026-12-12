@@ -12,7 +12,7 @@ from typing import Literal, Optional, List
 
 import pandas as pd
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException, Query, Depends, Header, Request
+from fastapi import FastAPI, HTTPException, Query, Depends, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
@@ -1082,14 +1082,8 @@ async def api_weekend_schedule(
 async def api_drivers(
         season: Optional[int] = Query(None),
         round_number: Optional[int] = Query(None),
-        x_telegram_init_data: Optional[str] = Header(None, alias="X-Telegram-Init-Data")
+        user_id: int | None = Depends(get_optional_voter_id),
 ):
-    user_id = None
-    if x_telegram_init_data:
-        try:
-            user_id = await get_current_user_id(x_telegram_init_data)
-        except:
-            pass
 
     if season is None:
         season = datetime.now().year
@@ -1107,7 +1101,7 @@ async def api_drivers(
 
     favorite_drivers = set()
     if user_id:
-        favorite_drivers = set(await get_favorite_drivers(user_id))
+        favorite_drivers, _ = await get_favorites_for_user_id(user_id)
 
     results = []
     for row in df.itertuples(index=False):
@@ -1193,14 +1187,8 @@ async def api_constructor_details(
 async def api_constructors(
         season: Optional[int] = Query(None),
         round_number: Optional[int] = Query(None),
-        x_telegram_init_data: Optional[str] = Header(None, alias="X-Telegram-Init-Data")
+        user_id: int | None = Depends(get_optional_voter_id),
 ):
-    user_id = None
-    if x_telegram_init_data:
-        try:
-            user_id = await get_current_user_id(x_telegram_init_data)
-        except:
-            pass
 
     if season is None:
         season = datetime.now().year
@@ -1218,7 +1206,7 @@ async def api_constructors(
 
     favorite_teams = set()
     if user_id:
-        favorite_teams = set(await get_favorite_teams(user_id))
+        _, favorite_teams = await get_favorites_for_user_id(user_id)
 
     results = []
     for row in df.itertuples(index=False):
