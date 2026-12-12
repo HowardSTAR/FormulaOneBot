@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { trackHomeEvent } from '../helpers/analytics';
 import { apiRequest } from '../helpers/api';
 import { useAuthState } from '../helpers/auth';
 import { useLanguage } from '../helpers/language';
@@ -73,6 +74,12 @@ export function FirstVisitGuide() {
     }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [auth.loaded, auth.signedIn, open, attempt]);
+
+  useEffect(() => {
+    if (!open) return;
+    trackHomeEvent('guide_opened');
+    return () => trackHomeEvent('guide_closed');
+  }, [open]);
 
   useLayoutEffect(() => {
     if (!open) return;

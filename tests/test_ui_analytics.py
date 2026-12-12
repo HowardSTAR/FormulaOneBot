@@ -179,3 +179,44 @@ async def test_posthog_prediction_save_is_confirmed_and_deduplicated(api_client,
     assert payload['event']=='prediction_saved'
     assert set(payload['properties'])=={'path','season','round','$process_person_profile','$geoip_disable'}
     assert (await (await db.conn.execute('SELECT COUNT(*) FROM race_predictions')).fetchone())[0]==1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("platform,device", [
+    ("browser", "desktop"), ("pwa", "mobile"), ("telegram", "tablet"),
+])
+async def test_navigation_and_guide_are_forwarded_once_with_context(api_client, monkeypatch, platform, device):
+    from app.db import db
+    monkeypatch.setenv("POSTHOG_HOST", "https://example.test")
+    monkeypatch.setenv("POSTHOG_PROJECT_KEY", "fixture")
+    cases = [
+        ("screen_view", "/season", "schedule_open", "schedule"),
+        ("screen_view", "/next-race", "results_open", "results"),
+        ("screen_view", "/predictions", "predictions_open", "predictions"),
+        ("schedule_opened", "/", "screen", "schedule"),
+        ("guide_opened", "/", "screen", "guide"),
+        ("guide_closed", "/", "screen", "guide"),
+    ]
+    for event, path, action, section in cases:
+        event_id = str(uuid.uuid4())
+        body = dict(event_id=event_id, event=event, path=path, action=action,
+                    platform=platform, device_type=device)
+        for _ in range(2):
+            assert (await api_client.post("/api/analytics/event", json=body)).status_code == 200
+        row = await (await db.conn.execute(
+            "SELECT e.device_type,e.platform,o.payload FROM ui_events e JOIN posthog_outbox o USING(event_id) "
+            "WHERE event_id=?", (event_id,))).fetchone()
+        assert (row["device_type"], row["platform"]) == (device, platform)
+        payload = json.loads(row["payload"])
+        assert payload["event"] == ("$pageview" if event == "screen_view" else event)
+        props = payload["properties"]
+        assert props["section"] == section and props["$pathname"] == path
+        assert (props["platform"], props["device_type"], props["$device_type"]) == (platform, device, device.title())
+    assert (await (await db.conn.execute("SELECT COUNT(*) FROM posthog_outbox")).fetchone())[0] == 6
+    assert (await (await db.conn.execute("SELECT COUNT(*) FROM site_visits")).fetchone())[0] == 3
+
+
+@pytest.mark.asyncio
+async def test_device_class_is_not_free_text(api_client):
+    body = dict(event="guide_closed", path="/", event_id=str(uuid.uuid4()), device_type="some user agent")
+    assert (await api_client.post("/api/analytics/event", json=body)).status_code == 422

@@ -42,6 +42,14 @@ class Visit(BaseModel):
     platform: Literal['telegram','pwa','browser','unknown'] = 'unknown'
 
 
+async def _visit(conn, visitor, user_id, body, bucket):
+    await conn.execute(
+        "INSERT OR IGNORE INTO site_visits(visitor_id,user_id,path,bucket,platform) VALUES (?,?,?,?,?)",
+        (visitor, user_id, body.path, bucket, body.platform),
+    )
+    await conn.execute("DELETE FROM site_visits WHERE bucket < ?", (bucket - 366 * 288,))
+
+
 @router.post("/visit")
 async def record_visit(body: Visit, request: Request, response: Response):
     if analytics_disabled(response):
@@ -71,25 +79,29 @@ async def record_visit(body: Visit, request: Request, response: Response):
     bucket = int(time.time()) // 300
     assert db.conn is not None
     async with db.transaction() as conn:
-        await conn.execute(
-            "INSERT OR IGNORE INTO site_visits(visitor_id, user_id, path, bucket,platform) VALUES (?, ?, ?, ?,?)",
-            (visitor, user_id, body.path, bucket,body.platform),
-        )
-        # Preserve authentication state at the time of a visit, including shared browsers.
-        await conn.execute("DELETE FROM site_visits WHERE bucket < ?", (bucket - 366 * 288,))
+        await _visit(conn, visitor, user_id, body, bucket)
     response.set_cookie("turbotears_visitor", visitor, max_age=365 * 86400,
                         httponly=True, secure=request.url.scheme == "https", samesite="lax")
     response.headers["Cache-Control"] = "no-store"
     return {"ok": True}
 
 
+UI_EVENTS = {
+    'screen_view': '$pageview', 'click': 'button_clicked',
+    'guide_opened': 'guide_opened', 'guide_closed': 'guide_closed', 'schedule_opened': 'schedule_opened',
+}
+SECTIONS = {'schedule_open': 'schedule', 'results_open': 'results', 'predictions_open': 'predictions'}
+
+
 class ProductEvent(Visit):
-    event: Literal['prediction_view','prediction_start','error','click','screen_view']
+    device_type: Literal['desktop', 'mobile', 'tablet', 'unknown'] = 'unknown'
+    event: Literal['prediction_view','prediction_start','error','click','screen_view',
+                   'guide_opened','guide_closed','schedule_opened']
     season: int = Field(default=0, ge=0, le=2100)
     round: int = Field(default=0, ge=0, le=40)
     error_code: int = Field(default=0, ge=0, le=599)
     event_id: UUID | None = None
-    action: Literal['calendar_open','session_open','results_open','compare_open','history_open','wiki_open',
+    action: Literal['schedule_open','predictions_open','calendar_open','session_open','results_open','compare_open','history_open','wiki_open',
         'prediction_submit','game_start','game_restart','settings_save','favorites_toggle','vote_submit',
         'review_open','filter_change','tab_change','back','expand','button','navigate','screen','game_hit'] = 'screen'
     destination: str = Field(default='', max_length=160, pattern=r'^(/[a-zA-Z0-9/_-]*)?$')
@@ -156,7 +168,9 @@ async def record_event(body: ProductEvent, request: Request, response: Response)
     except HTTPException as exc:
         if exc.status_code not in (401,403):
             raise
-    interaction = body.event in ('click', 'screen_view')
+    interaction = body.event in UI_EVENTS
+    if body.event in ('guide_opened', 'guide_closed', 'schedule_opened') and body.path != '/':
+        raise HTTPException(400, 'Home interaction required')
     if interaction and (body.event_id is None or body.path not in PUBLIC_ROUTES or (body.destination and body.destination not in PUBLIC_ROUTES)):
         raise HTTPException(400, 'Public route and event ID required')
     if body.event in ('prediction_view','prediction_start') and (user_id is None or body.path != '/predictions' or not body.season or not body.round):
@@ -171,13 +185,24 @@ async def record_event(body: ProductEvent, request: Request, response: Response)
             count = (await (await conn.execute('SELECT COUNT(*) FROM ui_events WHERE visitor_id=? AND created>?', (visitor,now-60))).fetchone())[0]
             if count >= 120:
                 raise HTTPException(429, 'Too many analytics events')
-            await conn.execute('INSERT OR IGNORE INTO ui_events VALUES(?,?,?,?,?,?,?,?,?)',
-                (str(body.event_id),visitor,user_id,body.event,body.path,body.action,body.destination,body.platform,now))
-            from app.services.posthog_bridge import enqueue
-            await enqueue(conn,str(body.event_id),visitor,user_id,
-                '$pageview' if body.event == 'screen_view' else 'button_clicked',
-                {'path':body.path,'action':body.action,'destination':body.destination,'platform':body.platform,
-                 '$current_url':body.path}, now)
+            cursor = await conn.execute(
+                'INSERT OR IGNORE INTO ui_events(event_id,visitor_id,user_id,event,path,action,destination,platform,created,device_type) '
+                'VALUES(?,?,?,?,?,?,?,?,?,?)',
+                (str(body.event_id), visitor, user_id, body.event, body.path, body.action, body.destination,
+                 body.platform, now, body.device_type))
+            if cursor.rowcount:
+                if body.event == 'screen_view':
+                    await _visit(conn, visitor, user_id, body, int(now) // 300)
+                from app.services.posthog_bridge import enqueue
+                props = {'path': body.path, '$pathname': body.path, '$current_url': body.path,
+                         'platform': body.platform, 'device_type': body.device_type}
+                if body.event in ('click', 'screen_view'):
+                    props.update(action=body.action, destination=body.destination)
+                    if body.action in SECTIONS:
+                        props['section'] = SECTIONS[body.action]
+                else:
+                    props['section'] = 'schedule' if body.event == 'schedule_opened' else 'guide'
+                await enqueue(conn, str(body.event_id), visitor, user_id, UI_EVENTS[body.event], props, now)
             await conn.execute('DELETE FROM ui_events WHERE created<?',(now-366*86400,))
         else:
             cursor = await conn.execute('INSERT OR IGNORE INTO product_events VALUES(?,?,?,?,?,?,?,?,?,?)',
@@ -185,7 +210,8 @@ async def record_event(body: ProductEvent, request: Request, response: Response)
             if cursor.rowcount and body.event in ('prediction_view', 'prediction_start'):
                 from app.services.posthog_bridge import enqueue
                 await enqueue(conn,str(uuid.uuid4()),visitor,user_id,body.event,
-                    {'path':body.path,'season':body.season,'round':body.round,'platform':body.platform},now)
+                    {'path':body.path,'season':body.season,'round':body.round,'platform':body.platform,
+                     'device_type':body.device_type},now)
         await conn.execute('DELETE FROM product_events WHERE created<?',(now-366*86400,))
     response.set_cookie('turbotears_visitor',visitor,max_age=365*86400,httponly=True,secure=request.url.scheme=='https',samesite='lax')
     response.headers['Cache-Control'] = 'no-store'

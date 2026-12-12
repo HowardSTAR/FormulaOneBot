@@ -1,4 +1,5 @@
 import { useLanguage } from '../../helpers/language';
+import { trackHomeEvent } from '../../helpers/analytics';
 import { Link } from 'react-router-dom';
 import type { NextRaceResponse, SessionItem } from '../../context/HeroDataContext';
 import { formatTimezoneLabel } from '../../helpers/timezone';
@@ -23,7 +24,9 @@ export function WeekendBoard({ race, sessions, timezone, loaded, onRetry }: {
     : rows.length ? t('Даты, время и все сессии этапа') : t('Расписание пока недоступно');
 
   if (inactive) return null;
-  return <details className="home-schedule" key={`${race?.season}:${race?.round}:${race?.status}`}>
+  return <details className="home-schedule" onToggle={event => {
+    if (event.currentTarget.open) trackHomeEvent('schedule_opened');
+  }} key={`${race?.season}:${race?.round}:${race?.status}`}>
     <summary><HomeIcon name="calendar" /><span><strong>{t('Расписание')}</strong><small>{status}</small></span><HomeIcon name="chevronDown" /></summary>
     <div className="home-schedule-content">
       <p className="home-timezone">{formatTimezoneLabel(timezone, language)}</p>

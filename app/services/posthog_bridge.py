@@ -36,6 +36,9 @@ async def enqueue(conn, event_id, visitor, user_id, event, properties, now=None)
     if not host or not key:
         return
     now = time.time() if now is None else now
+    device = properties.get('device_type')
+    if device in ('mobile', 'desktop', 'tablet'):
+        properties = {**properties, '$device_type': device.title()}
     payload = {'uuid':event_id,'event':event,'distinct_id':hashlib.sha256(('turbotears:'+visitor).encode()).hexdigest(),
         'timestamp':datetime.fromtimestamp(now,timezone.utc).isoformat(),
         'properties':{**properties,'$process_person_profile':False,'$geoip_disable':True}}

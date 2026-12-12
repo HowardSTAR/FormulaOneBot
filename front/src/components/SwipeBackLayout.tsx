@@ -3,6 +3,7 @@ import { Outlet, useNavigate, useLocation } from "react-router-dom";
 import { hapticImpact } from "../helpers/telegram";
 import { AppHeader } from "./AppHeader";
 import { LegalFooter } from "./LegalFooter";
+import { screenContext } from '../helpers/analyticsContext';
 import { trackScreen } from '../helpers/analytics';
 import { EngagementEntry } from './EngagementEntry';
 import { NotificationEntry } from './NotificationEntry';
@@ -28,13 +29,13 @@ export function SwipeBackLayout() {
   const startY = useRef(0);
   const tracking = useRef(false);
   const previousPathRef = useRef<string | null>(null);
+  const lastScreen = useRef<string | null>(null);
   useEffect(() => {
-    // Only the route is sent: no query parameters, search text or personal data.
-    const timer = window.setTimeout(() => {
-      trackScreen(location.pathname);
-    }, 500);
-    return () => window.clearTimeout(timer);
-  }, [location.pathname]);
+    const { action, key } = screenContext(location.pathname, location.search);
+    if (lastScreen.current === key) return;
+    lastScreen.current = key;
+    trackScreen(location.pathname, action);
+  }, [location.pathname, location.search]);
 
   const handleTouchStart = useCallback(
     (e: React.TouchEvent) => {

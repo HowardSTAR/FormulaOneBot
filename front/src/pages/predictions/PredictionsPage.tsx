@@ -229,10 +229,10 @@ function PredictionsContent({ guest }: { guest: boolean }) {
     return () => window.clearTimeout(timer);
   }, [current, load]);
   useEffect(() => {
-    if (current?.round && tab === 'form') trackPrediction('prediction_view',current.season,current.round);
-  }, [current?.season,current?.round,tab]);
+    if (!guest && current?.round && tab === 'form') trackPrediction('prediction_view',current.season,current.round);
+  }, [guest,current?.season,current?.round,tab]);
   const editPrediction = (patch: Partial<Prediction>) => {
-    if (current?.round) trackPrediction('prediction_start',current.season,current.round);
+    if (!guest && current?.round) trackPrediction('prediction_start',current.season,current.round);
     setForm(value => ({...value,...patch}));
   };
 
