@@ -94,7 +94,7 @@ def _prediction_opened_message(event):
     from app.services.championship import notification_text
     sprint_line = (
         bot_text("\nСтавки на спринт-поул и победителя спринта принимаются до старта спринт-квалификации.")
-        if event.get("sprint_start_utc") or event.get("sprint_quali_start_utc")
+        if event.get("sprint_quali_start_utc")
         else ""
     )
     name = html.escape(event.get("event_name") or bot_text("Гран-при"))
@@ -229,6 +229,20 @@ async def _send_prediction_closing(bot: Bot, event: dict, users: list[tuple], *,
     return True  # Safely enqueued, not a claim that every recipient received it.
 
 
+def _expected_result_fields(event):
+    fields = {
+        "winner_driver", "second_driver", "third_driver", "fourth_driver", "fifth_driver",
+        "fastest_lap_driver", "first_retirement_driver", "safety_car",
+    }
+    if event.get("qualifying_status") != "cancelled":
+        fields.add("pole_driver")
+    if event.get("sprint_quali_start_utc"):
+        fields.add("sprint_pole_driver")
+    if event.get("sprint_start_utc"):
+        fields.add("sprint_winner_driver")
+    return fields
+
+
 async def check_and_notify_predictions(bot: Bot, *, not_before: datetime | None = None,
                                       suppress_result_backlog: bool = False) -> None:
     """Invites at FP1 and scores the stage after race results become ready."""
@@ -314,7 +328,9 @@ async def check_and_notify_predictions(bot: Bot, *, not_before: datetime | None 
             try:
                 race_results, quali_payload, sprint_quali_results, sprint_results = await asyncio.gather(
                     get_race_results_async(season, round_num),
-                    get_quali_for_round_async(season, round_num),
+                    get_quali_for_round_async(season, round_num)
+                    if event.get("qualifying_status") != "cancelled"
+                    else asyncio.sleep(0, result=[]),
                     get_sprint_quali_results_async(season, round_num)
                     if event.get("sprint_quali_start_utc")
                     else asyncio.sleep(0, result=[]),
@@ -349,13 +365,7 @@ async def check_and_notify_predictions(bot: Bot, *, not_before: datetime | None 
                 answers,
             )
         top = await get_stage_top(season, round_num)
-        expected = {
-            "pole_driver", "winner_driver", "second_driver", "third_driver",
-            "fourth_driver", "fifth_driver", "fastest_lap_driver",
-            "first_retirement_driver", "safety_car",
-        }
-        if event.get("sprint_start_utc") or event.get("sprint_quali_start_utc"):
-            expected.update({"sprint_pole_driver", "sprint_winner_driver"})
+        expected = _expected_result_fields(event)
         provisional = not expected.issubset(set(score_info.get("available_fields") or []))
         # Recover recent unsent results after restarts, while suppressing old backlog.
         skipped_result = (not_before is not None and race_at + timedelta(hours=3) < not_before

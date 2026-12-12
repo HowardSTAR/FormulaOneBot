@@ -102,6 +102,10 @@ async def test_sync_preserves_last_good_and_revises_reminders(api_client, monkey
     events = result["races"]
     assert events[2]["practice1_start_utc"] == "2027-04-02T01:30:00+00:00"
     assert events[0]["sprint_qualifying_status"] == "cancelled"
+    from app.services.prediction_notifications import _expected_result_fields
+    fields = _expected_result_fields(events[0])
+    assert "sprint_pole_driver" not in fields
+    assert {"sprint_winner_driver", "pole_driver"} <= fields
     assert len(calendar.details(2027, 1)["sessions"]) == 4
     active = {kind: start for _, kind, start in upcoming_sessions(events[:1], NOW)}
     assert "sprint_quali" not in active
