@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from app.admin_config import get_primary_admin_email, get_primary_admin_telegram_id
 from app.db import Database
@@ -35,21 +35,22 @@ async def record_user_activity(
         await database.connect()
     assert database.conn is not None
     now = utc_iso()
+    since = (datetime.fromisoformat(now) - timedelta(minutes=5)).isoformat()
+    recent = """SELECT 1 FROM user_activity_events
+                WHERE user_id = ? AND source = ? AND occurred_at >= ? LIMIT 1"""
+    sample = (int(user_id), source, since)
+    if source == "site":
+        async with database.conn.execute(recent, sample) as cursor:
+            if await cursor.fetchone():
+                return
     primary_telegram_id = get_primary_admin_telegram_id()
     async with database.transaction(timeout=1 if source == "site" else 30) as conn:
         # One sample per five minutes is enough for rolling unique-user metrics
         # and prevents an active client from growing SQLite on every API call.
         await conn.execute(
-            """
-            INSERT INTO user_activity_events(user_id, source, occurred_at)
-            SELECT ?, ?, ?
-            WHERE NOT EXISTS (
-                SELECT 1 FROM user_activity_events
-                WHERE user_id = ? AND source = ?
-                  AND datetime(occurred_at) >= datetime(?, '-5 minutes')
-            )
-            """,
-            (int(user_id), source, now, int(user_id), source, now),
+            f"""INSERT INTO user_activity_events(user_id, source, occurred_at)
+                SELECT ?, ?, ? WHERE NOT EXISTS ({recent})""",
+            (int(user_id), source, now, *sample),
         )
         if source == "bot":
             await conn.execute(

@@ -103,3 +103,12 @@ async def test_activity_schema_errors_are_not_silenced(db_session, monkeypatch):
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=web_app), base_url='http://test', headers={'Authorization': f"Bearer {created['access_token']}"}) as client:
         with pytest.raises(sqlite3.OperationalError, match='no such table'):
             await client.get('/api/auth/me')
+
+
+@pytest.mark.asyncio
+async def test_recent_site_sample_skips_writer(db_session, monkeypatch):
+    async with db_session.transaction() as conn:
+        user_id = (await conn.execute('INSERT INTO users(telegram_id) VALUES (710001)')).lastrowid
+    await record_user_activity(db_session, user_id, 'site')
+    monkeypatch.setattr(db_session, 'transaction', lambda **kwargs: pytest.fail('unexpected writer'))
+    await record_user_activity(db_session, user_id, 'site')
