@@ -50,9 +50,8 @@ async def archive(client, year, session, cutoff):
         raise ValueError("Неполный архив")
     result = list(merged.values())
     if result and db.conn is not None:
-        async with db.write_lock:
-            await db.conn.execute("INSERT INTO prediction_history_cache(key,payload,fetched_at) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET payload=excluded.payload,fetched_at=excluded.fetched_at", (key, json.dumps(result), time.time()))
-            await db.conn.commit()
+        async with db.transaction() as conn:
+            await conn.execute("INSERT INTO prediction_history_cache(key,payload,fetched_at) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET payload=excluded.payload,fetched_at=excluded.fetched_at", (key, json.dumps(result), time.time()))
     return result
 
 

@@ -241,8 +241,8 @@ async def save_prediction_profile(user_id: int, display_name: str) -> dict[str, 
         raise ValueError("Имя участника должно содержать от 2 до 40 символов")
     if not db.conn:
         await db.connect()
-    async with db.write_lock:
-        await db.conn.execute(
+    async with db.transaction() as conn:
+        await conn.execute(
             """
             INSERT INTO prediction_profiles(user_id, display_name)
             VALUES(?, ?)
@@ -252,7 +252,6 @@ async def save_prediction_profile(user_id: int, display_name: str) -> dict[str, 
             """,
             (int(user_id), name),
         )
-        await db.conn.commit()
     return {"display_name": name, "completed": True}
 
 
@@ -307,11 +306,11 @@ async def save_user_prediction(
         title_answers = normalize_answers(payload.get('championship'), championship_context)
 
     values = [normalized[field] for field in PREDICTION_FIELDS]
-    async with db.write_lock:
+    async with db.transaction() as conn:
         cutoff = parse_utc(deadline_utc)
         if cutoff and datetime.now(timezone.utc) >= cutoff:
             raise PredictionWindowClosed('Приём прогнозов закрыт: срок приёма истёк')
-        await db.conn.execute(
+        await conn.execute(
             """
             INSERT INTO race_predictions(
                 user_id, season, round, sprint_pole_driver, sprint_winner_driver,
@@ -339,12 +338,11 @@ async def save_user_prediction(
             title_snapshot = {k: v for k, v in championship_context.items() if k not in {'drivers', 'constructors'}}
             for kind in ('drivers', 'constructors'):
                 title_snapshot[kind] = [{k: v for k, v in c.items() if k != 'scenarios'} for c in championship_context.get(kind, [])]
-            await db.conn.execute(
+            await conn.execute(
                 'UPDATE race_predictions SET championship_json=?, championship_context_json=? '
                 'WHERE user_id=? AND season=? AND round=?',
                 (json.dumps(title_answers, ensure_ascii=False), json.dumps(title_snapshot, ensure_ascii=False),
                  user_id, int(season), int(round_num)))
-        await db.conn.commit()
     from app.services.engagement import activate_saved
     await activate_saved(user_id, 'prediction', int(season), int(round_num), database=db)
     return {**normalized, 'championship': title_answers}

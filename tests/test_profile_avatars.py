@@ -36,10 +36,12 @@ async def test_account_merge_preserves_avatar_and_respects_target_choice(db_sess
     choice = dict(helmet='mint', suit='cobalt', background='mint')
     await user_profiles.save_avatar(source, choice)
     await AccountLinkService._transfer_related_data(db_session.conn, source, target)
+    await db_session.conn.commit()
     assert (await user_profiles.identities())[target]['avatar'] == choice
     assert await (await db_session.conn.execute('SELECT 1 FROM user_profile_avatars WHERE user_id=?', (source,))).fetchone() is None
     await user_profiles.save_avatar(source, profile_avatar.DEFAULT)
     await AccountLinkService._transfer_related_data(db_session.conn, source, target)
+    await db_session.conn.commit()
     assert (await user_profiles.identities())[target]['avatar'] == choice
 
 

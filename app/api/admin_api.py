@@ -79,12 +79,12 @@ async def require_admin_session(
     if x_telegram_init_data:
         telegram_id = await get_telegram_user_id(x_telegram_init_data)
         assert db.conn is not None
-        async with db.write_lock:
-            await db.conn.execute(
+        async with db.transaction() as conn:
+            await conn.execute(
                 "INSERT OR IGNORE INTO users(telegram_id) VALUES (?)",
                 (int(telegram_id),),
             )
-            await db.conn.execute(
+            await conn.execute(
                 """
                 UPDATE users
                 SET role = CASE WHEN ? THEN 'superadmin' ELSE role END,
@@ -97,12 +97,11 @@ async def require_admin_session(
                     int(telegram_id),
                 ),
             )
-            async with db.conn.execute(
+            async with conn.execute(
                 "SELECT * FROM users WHERE telegram_id = ? AND archived_at IS NULL",
                 (int(telegram_id),),
             ) as cursor:
                 row = await cursor.fetchone()
-            await db.conn.commit()
         if not row:
             raise HTTPException(401, detail="Telegram account not found")
         user = dict(row)
@@ -164,13 +163,13 @@ def _ensure_mutable_target(user) -> None:
 
 
 async def _audit(
+    conn,
     actor_user_id: int,
     action: str,
     target_user_id: int | None,
     details: dict,
 ) -> None:
-    assert db.conn is not None
-    await db.conn.execute(
+    await conn.execute(
         """
         INSERT INTO admin_audit_log(actor_user_id, target_user_id, action, details_json, created_at)
         VALUES (?, ?, ?, ?, ?)
@@ -192,16 +191,16 @@ def _game_tables(scope: GameRecordScope) -> dict[str, str]:
 
 
 async def _game_record_counts(
+    conn,
     scope: GameRecordScope = "all",
     telegram_id: int | None = None,
 ) -> dict[str, int]:
     """Return record counts for the allow-listed game score tables."""
-    assert db.conn is not None
     counts: dict[str, int] = {}
     for game, table in _game_tables(scope).items():
         where = " WHERE telegram_id = ?" if telegram_id is not None else ""
         params = (int(telegram_id),) if telegram_id is not None else ()
-        async with db.conn.execute(
+        async with conn.execute(
             f'SELECT COUNT(*) AS total FROM "{table}"{where}',
             params,
         ) as cursor:
@@ -254,26 +253,21 @@ async def update_own_premium(
 
     assert db.conn is not None
     value = {"enabled": True, "disabled": False, "boosty": None}[data.mode]
-    async with db.write_lock:
-        try:
-            async with db.conn.execute(
-                "SELECT active FROM premium_overrides WHERE user_id = ?", (user["id"],)
-            ) as cursor:
-                old = await cursor.fetchone()
-            old_mode = "boosty" if old is None else "enabled" if old["active"] else "disabled"
-            if value is None:
-                await db.conn.execute("DELETE FROM premium_overrides WHERE user_id = ?", (user["id"],))
-            else:
-                await db.conn.execute(
-                    "INSERT INTO premium_overrides(user_id, active, updated_at) VALUES (?, ?, ?) "
-                    "ON CONFLICT(user_id) DO UPDATE SET active=excluded.active, updated_at=excluded.updated_at",
-                    (user["id"], int(value), utc_iso()),
-                )
-            await _audit(user["id"], "user.premium_changed", user["id"], {"from": old_mode, "to": data.mode})
-            await db.conn.commit()
-        except BaseException:
-            await db.conn.rollback()
-            raise
+    async with db.transaction() as conn:
+        async with conn.execute(
+            "SELECT active FROM premium_overrides WHERE user_id = ?", (user["id"],)
+        ) as cursor:
+            old = await cursor.fetchone()
+        old_mode = "boosty" if old is None else "enabled" if old["active"] else "disabled"
+        if value is None:
+            await conn.execute("DELETE FROM premium_overrides WHERE user_id = ?", (user["id"],))
+        else:
+            await conn.execute(
+                "INSERT INTO premium_overrides(user_id, active, updated_at) VALUES (?, ?, ?) "
+                "ON CONFLICT(user_id) DO UPDATE SET active=excluded.active, updated_at=excluded.updated_at",
+                (user["id"], int(value), utc_iso()),
+            )
+        await _audit(conn, user["id"], "user.premium_changed", user["id"], {"from": old_mode, "to": data.mode})
     response.headers["Cache-Control"] = "no-store"
     return await BoostyService(db).status(user)
 
@@ -485,22 +479,16 @@ async def delete_game_records(
 ):
     """Delete score rows globally; profiles and participation preferences are preserved."""
     assert db.conn is not None
-    async with db.write_lock:
-        try:
-            await db.conn.execute("BEGIN IMMEDIATE")
-            deleted = await _game_record_counts(scope)
-            for table in _game_tables(scope).values():
-                await db.conn.execute(f'DELETE FROM "{table}"')
-            await _audit(
-                admin.id,
-                "game_records.cleared",
-                None,
-                {"scope": scope, "deleted": deleted, "total": sum(deleted.values())},
-            )
-            await db.conn.commit()
-        except Exception:
-            await db.conn.rollback()
-            raise
+    async with db.transaction() as conn:
+        deleted = await _game_record_counts(conn, scope)
+        for table in _game_tables(scope).values():
+            await conn.execute(f'DELETE FROM "{table}"')
+        await _audit(conn,
+            admin.id,
+            "game_records.cleared",
+            None,
+            {"scope": scope, "deleted": deleted, "total": sum(deleted.values())},
+        )
     return {"scope": scope, "deleted": deleted, "total": sum(deleted.values())}
 
 
@@ -512,42 +500,36 @@ async def delete_user_game_records(
 ):
     """Delete one linked user's score rows from one or every mini-game."""
     assert db.conn is not None
-    async with db.write_lock:
-        try:
-            await db.conn.execute("BEGIN IMMEDIATE")
-            user = await _get_user(user_id)
-            telegram_id = user["telegram_id"]
-            if admin.id != user_id:
-                _ensure_mutable_target(user)
-            if telegram_id is None:
-                raise HTTPException(
-                    422,
-                    detail={
-                        "code": "telegram_link_required",
-                        "message": "У пользователя нет привязанного Telegram и игровых рекордов",
-                    },
-                )
-            deleted = await _game_record_counts(scope, int(telegram_id))
-            for table in _game_tables(scope).values():
-                await db.conn.execute(
-                    f'DELETE FROM "{table}" WHERE telegram_id = ?',
-                    (int(telegram_id),),
-                )
-            await _audit(
-                admin.id,
-                "game_records.user_cleared",
-                user_id,
-                {
-                    "scope": scope,
-                    "telegram_id": int(telegram_id),
-                    "deleted": deleted,
-                    "total": sum(deleted.values()),
+    async with db.transaction() as conn:
+        user = await _get_user(user_id)
+        telegram_id = user["telegram_id"]
+        if admin.id != user_id:
+            _ensure_mutable_target(user)
+        if telegram_id is None:
+            raise HTTPException(
+                422,
+                detail={
+                    "code": "telegram_link_required",
+                    "message": "У пользователя нет привязанного Telegram и игровых рекордов",
                 },
             )
-            await db.conn.commit()
-        except Exception:
-            await db.conn.rollback()
-            raise
+        deleted = await _game_record_counts(conn, scope, int(telegram_id))
+        for table in _game_tables(scope).values():
+            await conn.execute(
+                f'DELETE FROM "{table}" WHERE telegram_id = ?',
+                (int(telegram_id),),
+            )
+        await _audit(conn,
+            admin.id,
+            "game_records.user_cleared",
+            user_id,
+            {
+                "scope": scope,
+                "telegram_id": int(telegram_id),
+                "deleted": deleted,
+                "total": sum(deleted.values()),
+            },
+        )
     return {
         "user_id": user_id,
         "scope": scope,
@@ -563,16 +545,15 @@ async def update_user_role(
     admin: AdminContext = Depends(require_superadmin),
 ):
     assert db.conn is not None
-    async with db.write_lock:
+    async with db.transaction() as conn:
         user = await _get_user(user_id)
         _ensure_mutable_target(user)
         old_role = user["role"]
-        await db.conn.execute(
+        await conn.execute(
             "UPDATE users SET role = ?, updated_at = ? WHERE id = ?",
             (data.role, utc_iso(), int(user_id)),
         )
-        await _audit(admin.id, "user.role_changed", user_id, {"from": old_role, "to": data.role})
-        await db.conn.commit()
+        await _audit(conn, admin.id, "user.role_changed", user_id, {"from": old_role, "to": data.role})
     return {"id": user_id, "role": data.role}
 
 
@@ -584,11 +565,11 @@ async def update_user_email(
 ):
     assert db.conn is not None
     normalized = normalize_email(data.email)
-    async with db.write_lock:
+    async with db.transaction() as conn:
         user = await _get_user(user_id)
         _ensure_mutable_target(user)
         try:
-            await db.conn.execute(
+            await conn.execute(
                 """
                 UPDATE users
                 SET email = ?, email_verified = 1, updated_at = ?
@@ -597,26 +578,24 @@ async def update_user_email(
                 (normalized, utc_iso(), int(user_id)),
             )
             now = utc_iso()
-            await db.conn.execute(
+            await conn.execute(
                 "UPDATE auth_sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL",
                 (now, int(user_id)),
             )
-            await db.conn.execute(
+            await conn.execute(
                 """
                 UPDATE password_reset_tokens SET consumed_at = ?
                 WHERE user_id = ? AND consumed_at IS NULL
                 """,
                 (now, int(user_id)),
             )
-            await _audit(
+            await _audit(conn,
                 admin.id,
                 "user.email_changed",
                 user_id,
                 {"from": user["email"], "to": normalized},
             )
-            await db.conn.commit()
         except aiosqlite.IntegrityError as exc:
-            await db.conn.rollback()
             raise HTTPException(
                 409,
                 detail={"code": "email_conflict", "message": "Этот email уже используется"},
@@ -630,22 +609,22 @@ async def unlink_user_telegram(
     admin: AdminContext = Depends(require_admin_session),
 ):
     assert db.conn is not None
-    async with db.write_lock:
+    async with db.transaction() as conn:
         user = await _get_user(user_id)
         _ensure_mutable_target(user)
         telegram_id = user["telegram_id"]
         if telegram_id is None:
             return {"id": user_id, "telegram_id": None}
         now = utc_iso()
-        await db.conn.execute(
+        await conn.execute(
             "UPDATE users SET telegram_id = NULL, telegram_username = NULL, updated_at = ? WHERE id = ?",
             (now, int(user_id)),
         )
-        await db.conn.execute(
+        await conn.execute(
             "DELETE FROM telegram_login_codes WHERE telegram_id = ?",
             (int(telegram_id),),
         )
-        await db.conn.execute(
+        await conn.execute(
             """
             UPDATE telegram_link_sessions
             SET telegram_id = NULL, status = 'cancelled', updated_at = ?
@@ -653,13 +632,12 @@ async def unlink_user_telegram(
             """,
             (now, int(telegram_id)),
         )
-        await _audit(
+        await _audit(conn,
             admin.id,
             "user.telegram_unlinked",
             user_id,
             {"telegram_id": int(telegram_id)},
         )
-        await db.conn.commit()
     return {"id": user_id, "telegram_id": None}
 
 
@@ -683,9 +661,8 @@ async def send_user_password_reset(
     except AuthError as exc:
         raise HTTPException(422, detail={"code": exc.code, "message": str(exc)}) from exc
     assert db.conn is not None
-    async with db.write_lock:
-        await _audit(admin.id, "user.password_reset_sent", user_id, {"email": user["email"]})
-        await db.conn.commit()
+    async with db.transaction() as conn:
+        await _audit(conn, admin.id, "user.password_reset_sent", user_id, {"email": user["email"]})
     return {"message": "Письмо для сброса пароля отправлено"}
 
 

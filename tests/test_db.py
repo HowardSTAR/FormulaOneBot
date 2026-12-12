@@ -157,3 +157,22 @@ async def test_get_driver_vote_round_winners(db_session):
         (1, "VER", 2),
         (2, "LEC", 1),
     ]
+
+
+async def test_vote_cannot_commit_another_tasks_write(db_session):
+    import asyncio
+    from app.db import get_or_create_user, save_race_vote_for_user_id
+
+    uid = await get_or_create_user(99921)
+    with pytest.raises(RuntimeError, match="abort"):
+        async with db_session.transaction() as writer:
+            await writer.execute("UPDATE users SET display_name='uncommitted' WHERE id=?", (uid,))
+            other = asyncio.create_task(save_race_vote_for_user_id(uid, 2025, 1, 4))
+            await asyncio.sleep(0)
+            assert not other.done()
+            raise RuntimeError("abort")
+    await asyncio.wait_for(other, timeout=3)
+    row = await (await db_session.conn.execute(
+        "SELECT display_name, rating FROM users JOIN race_votes ON users.id=user_id WHERE user_id=?", (uid,)
+    )).fetchone()
+    assert row[0] != "uncommitted" and row[1] == 4

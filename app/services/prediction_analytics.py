@@ -286,8 +286,7 @@ async def settle_forecasts():
                     continue
                 result = {"rows": actual, "metrics": evaluate(payload["model"], actual),
                           "source": f"{RESULTS_URL}/{row['season']}/{row['round']}/{'results' if row['session'] == 'race' else 'qualifying'}/"}
-                async with db.write_lock:
-                    await db.conn.execute("UPDATE prediction_analytics SET actual=?,settled_at=? WHERE id=? AND actual IS NULL", (json.dumps(result), now, row["id"]))
-                    await db.conn.commit()
+                async with db.transaction() as conn:
+                    await conn.execute("UPDATE prediction_analytics SET actual=?,settled_at=? WHERE id=? AND actual IS NULL", (json.dumps(result), now, row["id"]))
             except Exception:
                 logger.exception("Prediction settlement unavailable: %s", key)

@@ -33,8 +33,8 @@ async def send_admin_feedback(
 
     if not db.conn:
         await db.connect()
-    async with db.write_lock:
-        cursor = await db.conn.execute(
+    async with db.transaction() as conn:
+        cursor = await conn.execute(
             """
             INSERT INTO admin_feedback_messages(
                 telegram_id, sender_name, sender_contact, message, delivered
@@ -43,7 +43,6 @@ async def send_admin_feedback(
             (telegram_id, name, contact, body),
         )
         feedback_id = int(cursor.lastrowid)
-        await db.conn.commit()
 
     telegram_line = f"\n<b>Telegram ID:</b> <code>{telegram_id}</code>" if telegram_id else ""
     text = (
@@ -62,10 +61,9 @@ async def send_admin_feedback(
     if not delivered:
         raise RuntimeError("Telegram не подтвердил доставку сообщения администратору")
 
-    async with db.write_lock:
-        await db.conn.execute(
+    async with db.transaction() as conn:
+        await conn.execute(
             "UPDATE admin_feedback_messages SET delivered=1 WHERE id=?",
             (feedback_id,),
         )
-        await db.conn.commit()
     return feedback_id

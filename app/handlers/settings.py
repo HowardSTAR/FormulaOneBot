@@ -309,20 +309,18 @@ async def cb_toggle_session(callback: types.CallbackQuery, state: FSMContext):
     if value not in {str(bit) for bit, _ in SESSION_OPTIONS}:
         return
     bit = int(value)
-    async with db.write_lock:
-        await db.conn.execute("UPDATE users SET reminder_sessions=(reminder_sessions | ?) - (reminder_sessions & ?) WHERE telegram_id=?",
+    async with db.transaction() as conn:
+        await conn.execute("UPDATE users SET reminder_sessions=(reminder_sessions | ?) - (reminder_sessions & ?) WHERE telegram_id=?",
                               (bit, bit, callback.from_user.id))
-        await db.conn.commit()
     await show_session_settings(callback, state)
 
 
 @settings_router.callback_query(F.data == "race_recap_toggle", SettingsSG.choosing_sessions)
 async def cb_toggle_race_recap(callback: types.CallbackQuery, state: FSMContext):
     await safe_answer_callback(callback)
-    async with db.write_lock:
-        await db.conn.execute("UPDATE users SET race_recap_enabled=1-race_recap_enabled WHERE telegram_id=?",
+    async with db.transaction() as conn:
+        await conn.execute("UPDATE users SET race_recap_enabled=1-race_recap_enabled WHERE telegram_id=?",
                               (callback.from_user.id,))
-        await db.conn.commit()
     await show_session_settings(callback, state)
 
 

@@ -375,11 +375,10 @@ async def api_save_account_settings(settings: SettingsRequest, user_id: int = De
     minutes = settings.notify_before_minutes
     mask = interval_mask(minutes) if minutes is not None else None
     legacy = minutes[0] if minutes else settings.notify_before
-    async with db.write_lock:
-        await db.conn.execute("UPDATE users SET timezone=?,notify_before=?,notify_before_mask=COALESCE(?,notify_before_mask),notifications_enabled=?,reminder_sessions=COALESCE(?,reminder_sessions),results_spoiler=COALESCE(?,results_spoiler),race_recap_enabled=COALESCE(?,race_recap_enabled),notification_topics=COALESCE(?,notification_topics),notification_channel=COALESCE(?,notification_channel),updated_at=CURRENT_TIMESTAMP WHERE id=?",
+    async with db.transaction() as conn:
+        await conn.execute("UPDATE users SET timezone=?,notify_before=?,notify_before_mask=COALESCE(?,notify_before_mask),notifications_enabled=?,reminder_sessions=COALESCE(?,reminder_sessions),results_spoiler=COALESCE(?,results_spoiler),race_recap_enabled=COALESCE(?,race_recap_enabled),notification_topics=COALESCE(?,notification_topics),notification_channel=COALESCE(?,notification_channel),updated_at=CURRENT_TIMESTAMP WHERE id=?",
                               (settings.timezone,legacy,mask,int(settings.notifications_enabled),settings.reminder_sessions,
                                settings.results_spoiler,settings.race_recap_enabled,settings.notification_topics,settings.notification_channel,user_id))
-        await db.conn.commit()
     return {"status": "ok"}
 
 

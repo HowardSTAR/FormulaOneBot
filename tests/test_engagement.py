@@ -285,11 +285,10 @@ async def test_failed_challenge_commit_rolls_back_only_its_entry(api_client, mon
     faster = replay(record['track_id'], speed=230)
     assert (await api_client.post('/api/race-game-leaderboard/score', json=faster)).json()['saved']
     score_id = (await (await db.conn.execute('SELECT MAX(id) FROM race_game_scores')).fetchone())[0]
-    commit = db.conn.commit
-    monkeypatch.setattr(db.conn, 'commit', AsyncMock(side_effect=RuntimeError('commit unavailable')))
-    with pytest.raises(RuntimeError):
-        await engagement.record_challenge(card['token'], 999888, score_id)
-    monkeypatch.setattr(db.conn, 'commit', commit)
+    with monkeypatch.context() as failing:
+        failing.setattr(type(db.conn), 'commit', AsyncMock(side_effect=RuntimeError('commit unavailable')))
+        with pytest.raises(RuntimeError, match="commit unavailable"):
+            await engagement.record_challenge(card['token'], 999888, score_id)
     assert (await (await db.conn.execute('SELECT COUNT(*) FROM race_challenge_entries')).fetchone())[0] == 0
     assert (await (await db.conn.execute('SELECT COUNT(*) FROM race_game_scores')).fetchone())[0] == 2
     assert (await engagement.record_challenge(card['token'], 999888, score_id))['beaten']

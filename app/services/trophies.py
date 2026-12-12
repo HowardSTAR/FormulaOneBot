@@ -164,20 +164,15 @@ async def collection(user_id, owner=False, *, schedule=None, now=None):
     if owner:
         schedule = await calendar_for(season) if schedule is None else schedule
         counts, targets, closed, calendar_known = await progress_for(user_id, season, schedule, now)
-        async with db.write_lock:
-            try:
-                for family in FAMILIES:
-                    for level, target in enumerate(targets[family]):
-                        if target is None or counts[family][level] < target:
-                            continue
-                        if family == 'rhythm' and (not calendar_known or level == 2 and not closed):
-                            continue
-                        await db.conn.execute('''INSERT OR IGNORE INTO user_trophies(user_id,family,season,level)
-                            VALUES (?,?,?,?)''', (user_id, family, season if family == 'rhythm' else 0, level))
-                await db.conn.commit()
-            except BaseException:
-                await db.conn.rollback()
-                raise
+        async with db.transaction() as conn:
+            for family in FAMILIES:
+                for level, target in enumerate(targets[family]):
+                    if target is None or counts[family][level] < target:
+                        continue
+                    if family == 'rhythm' and (not calendar_known or level == 2 and not closed):
+                        continue
+                    await conn.execute('''INSERT OR IGNORE INTO user_trophies(user_id,family,season,level)
+                        VALUES (?,?,?,?)''', (user_id, family, season if family == 'rhythm' else 0, level))
     rows = await (await db.conn.execute('SELECT * FROM user_trophies WHERE user_id=? ORDER BY earned_at,family,season,level', (user_id,))).fetchall()
     earned = {(r['family'], r['season'], r['level']): r for r in rows}
     families = []
@@ -204,33 +199,23 @@ async def collection(user_id, owner=False, *, schedule=None, now=None):
 
 
 async def acknowledge(user_id, ids):
-    async with db.write_lock:
-        try:
-            for receipt in ids:
-                await db.conn.execute('''UPDATE user_trophies SET seen_at=COALESCE(seen_at,CURRENT_TIMESTAMP)
-                    WHERE user_id=? AND family||':'||season||':'||level=?''', (user_id, receipt))
-            await db.conn.commit()
-        except BaseException:
-            await db.conn.rollback()
-            raise
+    async with db.transaction() as conn:
+        for receipt in ids:
+            await conn.execute('''UPDATE user_trophies SET seen_at=COALESCE(seen_at,CURRENT_TIMESTAMP)
+                WHERE user_id=? AND family||':'||season||':'||level=?''', (user_id, receipt))
 
 
 async def select_badge(user_id, receipt):
-    async with db.write_lock:
-        try:
-            if receipt is None:
-                await db.conn.execute('DELETE FROM user_trophy_badges WHERE user_id=?', (user_id,))
-            else:
-                row = await (await db.conn.execute('''SELECT family,season,level FROM user_trophies
-                    WHERE user_id=? AND family||':'||season||':'||level=?''', (user_id, receipt))).fetchone()
-                if row is None:
-                    raise PermissionError('Сначала откройте этот трофей')
-                await db.conn.execute('''INSERT INTO user_trophy_badges VALUES (?,?,?,?) ON CONFLICT(user_id)
-                    DO UPDATE SET family=excluded.family,season=excluded.season,level=excluded.level''', (user_id, *tuple(row)))
-            await db.conn.commit()
-        except BaseException:
-            await db.conn.rollback()
-            raise
+    async with db.transaction() as conn:
+        if receipt is None:
+            await conn.execute('DELETE FROM user_trophy_badges WHERE user_id=?', (user_id,))
+        else:
+            row = await (await conn.execute('''SELECT family,season,level FROM user_trophies
+                WHERE user_id=? AND family||':'||season||':'||level=?''', (user_id, receipt))).fetchone()
+            if row is None:
+                raise PermissionError('Сначала откройте этот трофей')
+            await conn.execute('''INSERT INTO user_trophy_badges VALUES (?,?,?,?) ON CONFLICT(user_id)
+                DO UPDATE SET family=excluded.family,season=excluded.season,level=excluded.level''', (user_id, *tuple(row)))
 
 
 async def transfer(conn, source, target):

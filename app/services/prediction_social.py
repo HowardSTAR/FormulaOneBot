@@ -93,20 +93,15 @@ async def create_league(user_id: int, name: str, mode: str = 'season'):
         selected_rounds = selected_rounds[:3]
         if len(selected_rounds) < 3:
             raise ValueError('В расписании осталось меньше трёх этапов с открытым дедлайном. Создайте сезонную лигу.')
-    async with db.write_lock:
-        try:
-            count = await (await db.conn.execute("SELECT COUNT(*) FROM prediction_leagues WHERE owner_id=?", (user_id,))).fetchone()
-            if count[0] >= 10:
-                raise ValueError("Можно создать не более 10 лиг")
-            cursor = await db.conn.execute(
-                "INSERT INTO prediction_leagues(name,owner_id,invite_token,invite_expires,mode,season,rounds_json) VALUES(?,?,?,?,?,?,?)",
-                (name, user_id, secrets.token_urlsafe(32), (datetime.now(timezone.utc) + timedelta(days=30)).isoformat(), mode, season, json.dumps(selected_rounds)))
-            league_id = cursor.lastrowid
-            await db.conn.execute("INSERT INTO prediction_league_members(league_id,user_id) VALUES(?,?)", (league_id, user_id))
-            await db.conn.commit()
-        except Exception:
-            await db.conn.rollback()
-            raise
+    async with db.transaction() as conn:
+        count = await (await conn.execute("SELECT COUNT(*) FROM prediction_leagues WHERE owner_id=?", (user_id,))).fetchone()
+        if count[0] >= 10:
+            raise ValueError("Можно создать не более 10 лиг")
+        cursor = await conn.execute(
+            "INSERT INTO prediction_leagues(name,owner_id,invite_token,invite_expires,mode,season,rounds_json) VALUES(?,?,?,?,?,?,?)",
+            (name, user_id, secrets.token_urlsafe(32), (datetime.now(timezone.utc) + timedelta(days=30)).isoformat(), mode, season, json.dumps(selected_rounds)))
+        league_id = cursor.lastrowid
+        await conn.execute("INSERT INTO prediction_league_members(league_id,user_id) VALUES(?,?)", (league_id, user_id))
     return {"id": league_id}
 
 
@@ -114,21 +109,16 @@ async def join_league(user_id: int, token: str):
     if not (await predictions.get_prediction_profile(user_id))["completed"]:
         raise ValueError("Сначала задайте имя участника в прогнозах")
     db = await _connection()
-    async with db.write_lock:
-        try:
-            league = await (await db.conn.execute("SELECT id FROM prediction_leagues WHERE invite_token=? AND invite_expires>?", (token, datetime.now(timezone.utc).isoformat()))).fetchone()
-            if not league:
-                raise ValueError("Приглашение недействительно или истекло")
-            existing = await (await db.conn.execute("SELECT 1 FROM prediction_league_members WHERE league_id=? AND user_id=?", (league["id"], user_id))).fetchone()
-            if not existing:
-                count = await (await db.conn.execute("SELECT COUNT(*) FROM prediction_league_members WHERE league_id=?", (league["id"],))).fetchone()
-                if count[0] >= 100:
-                    raise ValueError("В лиге уже 100 участников")
-                await db.conn.execute("INSERT INTO prediction_league_members(league_id,user_id) VALUES(?,?)", (league["id"], user_id))
-            await db.conn.commit()
-        except Exception:
-            await db.conn.rollback()
-            raise
+    async with db.transaction() as conn:
+        league = await (await conn.execute("SELECT id FROM prediction_leagues WHERE invite_token=? AND invite_expires>?", (token, datetime.now(timezone.utc).isoformat()))).fetchone()
+        if not league:
+            raise ValueError("Приглашение недействительно или истекло")
+        existing = await (await conn.execute("SELECT 1 FROM prediction_league_members WHERE league_id=? AND user_id=?", (league["id"], user_id))).fetchone()
+        if not existing:
+            count = await (await conn.execute("SELECT COUNT(*) FROM prediction_league_members WHERE league_id=?", (league["id"],))).fetchone()
+            if count[0] >= 100:
+                raise ValueError("В лиге уже 100 участников")
+            await conn.execute("INSERT INTO prediction_league_members(league_id,user_id) VALUES(?,?)", (league["id"], user_id))
     return {"id": league["id"]}
 
 
@@ -206,21 +196,16 @@ async def personal_league_summaries(user_id: int, season: int, page: int = 0):
 
 async def manage_league(user_id: int, league_id: int, action: str):
     db = await _connection()
-    async with db.write_lock:
-        try:
-            league = await (await db.conn.execute("SELECT owner_id FROM prediction_leagues WHERE id=?", (league_id,))).fetchone()
-            if not league:
-                raise PermissionError("Лига недоступна")
-            if action == "rotate":
-                if league[0] != user_id:
-                    raise PermissionError("Только создатель может обновить приглашение")
-                await db.conn.execute("UPDATE prediction_leagues SET invite_token=?,invite_expires=? WHERE id=?", (secrets.token_urlsafe(32), (datetime.now(timezone.utc) + timedelta(days=30)).isoformat(), league_id))
-            elif action == "leave":
-                if league[0] == user_id:
-                    raise ValueError("Создатель не может покинуть собственную лигу")
-                await db.conn.execute("DELETE FROM prediction_league_members WHERE league_id=? AND user_id=?", (league_id, user_id))
-            await db.conn.commit()
-        except Exception:
-            await db.conn.rollback()
-            raise
+    async with db.transaction() as conn:
+        league = await (await conn.execute("SELECT owner_id FROM prediction_leagues WHERE id=?", (league_id,))).fetchone()
+        if not league:
+            raise PermissionError("Лига недоступна")
+        if action == "rotate":
+            if league[0] != user_id:
+                raise PermissionError("Только создатель может обновить приглашение")
+            await conn.execute("UPDATE prediction_leagues SET invite_token=?,invite_expires=? WHERE id=?", (secrets.token_urlsafe(32), (datetime.now(timezone.utc) + timedelta(days=30)).isoformat(), league_id))
+        elif action == "leave":
+            if league[0] == user_id:
+                raise ValueError("Создатель не может покинуть собственную лигу")
+            await conn.execute("DELETE FROM prediction_league_members WHERE league_id=? AND user_id=?", (league_id, user_id))
     return {"status": "ok"}

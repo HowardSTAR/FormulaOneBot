@@ -60,14 +60,9 @@ async def confirmed_prediction(database, visitor, user_id, season, round_num):
     try:
         visitor = str(uuid.UUID(visitor))
         event_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f'turbotears:prediction_saved:{user_id}:{season}:{round_num}'))
-        async with database.write_lock:
-            try:
-                await enqueue(database.conn,event_id,visitor,user_id,'prediction_saved',
-                              {'path':'/predictions','season':season,'round':round_num})
-                await database.conn.commit()
-            except Exception:
-                await database.conn.rollback()
-                raise
+        async with database.transaction() as conn:
+            await enqueue(conn,event_id,visitor,user_id,'prediction_saved',
+                          {'path':'/predictions','season':season,'round':round_num})
     except (ValueError,AttributeError):
         return  # No browser identifier for bot/direct API requests.
     except Exception:
@@ -85,9 +80,8 @@ async def flush(database, session):
 
 async def _flush(database, session):
     now = time.time()
-    async with database.write_lock:
-        await database.conn.execute('DELETE FROM posthog_outbox WHERE created<?',(now-30*86400,))
-        await database.conn.commit()
+    async with database.transaction() as conn:
+        await conn.execute('DELETE FROM posthog_outbox WHERE created<?',(now-30*86400,))
     from app.privacy import posthog_enabled
     if not posthog_enabled():
         return
@@ -101,12 +95,10 @@ async def _flush(database, session):
             async with session.post(host+'/i/v0/e/',json={'api_key':key,**json.loads(row['payload'])},allow_redirects=False) as response:
                 if not 200 <= response.status < 300:
                     raise RuntimeError(f'HTTP {response.status}')
-            async with database.write_lock:
-                await database.conn.execute('UPDATE posthog_outbox SET sent=? WHERE event_id=?',(time.time(),row['event_id']))
-                await database.conn.commit()
+            async with database.transaction() as conn:
+                await conn.execute('UPDATE posthog_outbox SET sent=? WHERE event_id=?',(time.time(),row['event_id']))
         except (aiohttp.ClientError, asyncio.TimeoutError, RuntimeError):
             attempts=row['attempts']+1
-            async with database.write_lock:
-                await database.conn.execute('UPDATE posthog_outbox SET attempts=?,next_attempt=? WHERE event_id=?',
+            async with database.transaction() as conn:
+                await conn.execute('UPDATE posthog_outbox SET attempts=?,next_attempt=? WHERE event_id=?',
                     (attempts,time.time()+min(3600,30*2**min(attempts,7)),row['event_id']))
-                await database.conn.commit()

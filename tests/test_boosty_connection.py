@@ -94,7 +94,7 @@ async def test_failed_validation_never_replaces_live_session(tmp_path, monkeypat
 async def test_install_preserves_rotated_candidate_and_syncs_rights(db_session, tmp_path, monkeypatch):
     monkeypatch.setenv('BOOSTY_AUTH_FILE', str(tmp_path / 'live.json'))
     database = SimpleNamespace(connect=AsyncMock(), close=AsyncMock(),
-                               conn=db_session.conn, write_lock=db_session.write_lock)
+                               conn=db_session.conn, transaction=db_session.transaction)
     monkeypatch.setattr('app.db.db', database)
     await db_session.conn.execute("INSERT INTO users(email,email_verified) VALUES ('owner@example.test',1)")
     await db_session.conn.commit()

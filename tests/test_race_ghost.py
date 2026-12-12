@@ -128,6 +128,7 @@ async def test_admin_wipe_removes_every_role_and_public_ghost(api_client, app_wi
         telegram_id = 810_000 + index
         user_id = await get_or_create_user(telegram_id)
         await db.conn.execute("UPDATE users SET role = ? WHERE id = ?", (role, user_id))
+        await db.conn.commit()
         app_with_overrides.dependency_overrides[get_current_user_id] = lambda tid=telegram_id: tid
         await api_client.post("/api/reaction-leaderboard/profile", json={
             "display_name": role, "participate": True, "prompt_seen": True,

@@ -183,8 +183,7 @@ class AuthService:
 
     async def reserve_attempt(self, action: str, identifier: str, limit: int, window: timedelta) -> None:
         """Persist attempts before expensive work, including failed operations."""
-        conn = await self._conn()
-        async with self.database.write_lock:
+        async with self.database.writer() as conn:
             try:
                 await conn.execute("BEGIN IMMEDIATE")
                 await self._consume_rate_limit(conn, action, identifier, limit, window)
@@ -230,9 +229,8 @@ class AuthService:
         )
 
     async def _record_login_failure(self, email: str) -> None:
-        conn = await self._conn()
         key = self._hmac("rate-limit", email)
-        async with self.database.write_lock:
+        async with self.database.writer() as conn:
             try:
                 await conn.execute("BEGIN IMMEDIATE")
                 row = await (await conn.execute(
@@ -303,8 +301,7 @@ class AuthService:
         code = f"{secrets.randbelow(1_000_000):06d}"
         code_hash = self._hmac("email-code", f"{normalized}:{code}")
         expires_at = utc_now() + self.verification_ttl
-        conn = await self._conn()
-        async with self.database.write_lock:
+        async with self.database.writer() as conn:
             try:
                 await conn.execute("BEGIN IMMEDIATE")
                 async with conn.execute("SELECT * FROM users WHERE email = ?", (normalized,)) as cursor:
@@ -354,14 +351,14 @@ class AuthService:
             )
         except EmailDeliveryError:
             email_sent = False
-            async with self.database.write_lock:
+            async with self.database.writer() as conn:
                 await conn.execute(
                     "DELETE FROM verification_codes WHERE email = ? AND code_hash = ?",
                     (normalized, code_hash),
                 )
                 await self._clear_rate_limit(conn, "verification-resend-cooldown", str(user_id))
                 await conn.commit()
-        async with self.database.write_lock:
+        async with self.database.writer() as conn:
             try:
                 session = await self._create_session_locked(conn, user_id, user_agent, ip_address)
                 await conn.commit()
@@ -375,8 +372,7 @@ class AuthService:
         }
 
     async def resend_verification(self, user_id: int) -> dict[str, Any]:
-        conn = await self._conn()
-        async with self.database.write_lock:
+        async with self.database.writer() as conn:
             try:
                 await conn.execute("BEGIN IMMEDIATE")
                 user = await (await conn.execute(
@@ -401,7 +397,7 @@ class AuthService:
         code_hash = self._hmac("email-code", f"{email}:{code}")
         expires_at = utc_now() + self.verification_ttl
         await self.mailer.send_verification_code(email, code, int(self.verification_ttl.total_seconds() // 60))
-        async with self.database.write_lock:
+        async with self.database.writer() as conn:
             try:
                 await conn.execute("BEGIN IMMEDIATE")
                 current = await (await conn.execute(
@@ -430,8 +426,7 @@ class AuthService:
         normalized = normalize_email(email)
         if not re.fullmatch(r"\d{6}", code):
             raise InvalidVerificationCode("Неверный код из письма")
-        conn = await self._conn()
-        async with self.database.write_lock:
+        async with self.database.writer() as conn:
             try:
                 await conn.execute("BEGIN IMMEDIATE")
                 async with conn.execute(
@@ -509,7 +504,7 @@ class AuthService:
         upgraded_hash = None
         if passwords.needs_rehash(old_hash):
             upgraded_hash = await self._password_work(passwords.HASHER.hash, password)
-        async with self.database.write_lock:
+        async with self.database.writer() as conn:
             try:
                 await conn.execute("BEGIN IMMEDIATE")
                 async with conn.execute(
@@ -541,13 +536,12 @@ class AuthService:
         if not url_origin(base_url) or urlsplit(base_url).query or urlsplit(base_url).fragment or (is_production() and not base_url.startswith("https://")):
             raise InvalidInput("Восстановление пароля временно недоступно. Попробуйте позже")
 
-        conn = await self._conn()
         if reserve_limit:
             await self.reserve_attempt("password-reset-request", normalized, 4, timedelta(hours=1))
         token: str | None = None
         token_hash: str | None = None
         expires_at = utc_now() + self.password_reset_ttl
-        async with self.database.write_lock:
+        async with self.database.writer() as conn:
             try:
                 await conn.execute("BEGIN IMMEDIATE")
                 async with conn.execute(
@@ -593,7 +587,7 @@ class AuthService:
                 int(self.password_reset_ttl.total_seconds() // 60),
             )
         except Exception:
-            async with self.database.write_lock:
+            async with self.database.writer() as conn:
                 await conn.execute(
                     "DELETE FROM password_reset_tokens WHERE token_hash = ?", (token_hash,)
                 )
@@ -621,7 +615,7 @@ class AuthService:
         if datetime.fromisoformat(candidate["expires_at"]) <= utc_now():
             raise PasswordResetExpired("Срок действия ссылки истёк")
         new_password_hash = await self._hash_password(new_password)
-        async with self.database.write_lock:
+        async with self.database.writer() as conn:
             try:
                 await conn.execute("BEGIN IMMEDIATE")
                 async with conn.execute(
@@ -683,7 +677,7 @@ class AuthService:
         if new_password == current_password:
             raise InvalidInput("Новый пароль должен отличаться от текущего")
         new_password_hash = await self._hash_password(new_password)
-        async with self.database.write_lock:
+        async with self.database.writer() as conn:
             try:
                 await conn.execute("BEGIN IMMEDIATE")
                 async with conn.execute(
@@ -799,8 +793,7 @@ class AuthService:
         return bool(csrf_token) and hmac.compare_digest(self._token_hash(csrf_token or ""), expected_hash)
 
     async def logout(self, token: str) -> None:
-        conn = await self._conn()
-        async with self.database.write_lock:
+        async with self.database.writer() as conn:
             await conn.execute(
                 "UPDATE auth_sessions SET revoked_at = ? WHERE token_hash = ?",
                 (iso(utc_now()), self._token_hash(token)),
@@ -819,7 +812,7 @@ class AuthService:
         old_hash = candidate["password_hash"]
         if old_hash and not await self._verify_password(current_password or "", old_hash):
             raise InvalidCredentials("Текущий пароль указан неверно")
-        async with self.database.write_lock:
+        async with self.database.writer() as conn:
             try:
                 await conn.execute("BEGIN IMMEDIATE")
                 async with conn.execute(
@@ -901,8 +894,7 @@ class AuthService:
 
     async def cleanup_expired(self) -> None:
         now = iso(utc_now())
-        conn = await self._conn()
-        async with self.database.write_lock:
+        async with self.database.writer() as conn:
             await conn.execute("DELETE FROM auth_sessions WHERE expires_at <= ? OR revoked_at IS NOT NULL", (now,))
             await conn.execute("DELETE FROM verification_codes WHERE expires_at <= ?", (now,))
             await conn.execute("DELETE FROM password_reset_tokens WHERE expires_at <= ? OR consumed_at IS NOT NULL", (now,))

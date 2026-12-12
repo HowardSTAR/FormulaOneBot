@@ -159,9 +159,8 @@ class BoostyService:
                     if email in by_email:
                         raise BoostyUnavailable("Неоднозначное сопоставление аккаунтов Boosty")
                     by_email[email] = row
-                conn = self.database.conn
                 now = time.time()
-                async with self.database.write_lock:
+                async with self.database.transaction() as conn:
                     async with conn.execute(
                         "SELECT * FROM users WHERE email_verified = 1 AND archived_at IS NULL"
                     ) as cursor:
@@ -180,31 +179,26 @@ class BoostyService:
                             terms.append((user['id'], self.blog, paid_until))
                             if active and paid_until and paid_until > now:
                                 paid_periods.append((user['id'], now, paid_until))
-                    try:
-                        await conn.executemany(
-                            "INSERT INTO boosty_memberships(user_id, blog, boosty_id, active, level_name, checked_at) "
-                            "VALUES (?, ?, ?, ?, ?, ?) "
-                            "ON CONFLICT(user_id, blog) DO UPDATE SET boosty_id=excluded.boosty_id, "
-                            "active=excluded.active, level_name=excluded.level_name, checked_at=excluded.checked_at",
-                            updates,
-                        )
-                        await conn.executemany(
-                            "INSERT INTO boosty_membership_terms(user_id, blog, expires_at) VALUES (?, ?, ?) "
-                            "ON CONFLICT(user_id, blog) DO UPDATE SET expires_at=excluded.expires_at",
-                            terms,
-                        )
-                        for user_id, start, end in paid_periods:
-                            overlaps = await (await conn.execute('''SELECT MIN(start),MAX(end)
-                                FROM trophy_support_periods WHERE user_id=? AND start<=? AND end>=?''',
-                                (user_id, end, start))).fetchone()
-                            if overlaps[0] is not None:
-                                await conn.execute('DELETE FROM trophy_support_periods WHERE user_id=? AND start<=? AND end>=?', (user_id,end,start))
-                                start, end = min(start,overlaps[0]), max(end,overlaps[1])
-                            await conn.execute('INSERT INTO trophy_support_periods VALUES (?,?,?)', (user_id,start,end))
-                        await conn.commit()
-                    except BaseException:
-                        await conn.rollback()
-                        raise
+                    await conn.executemany(
+                        "INSERT INTO boosty_memberships(user_id, blog, boosty_id, active, level_name, checked_at) "
+                        "VALUES (?, ?, ?, ?, ?, ?) "
+                        "ON CONFLICT(user_id, blog) DO UPDATE SET boosty_id=excluded.boosty_id, "
+                        "active=excluded.active, level_name=excluded.level_name, checked_at=excluded.checked_at",
+                        updates,
+                    )
+                    await conn.executemany(
+                        "INSERT INTO boosty_membership_terms(user_id, blog, expires_at) VALUES (?, ?, ?) "
+                        "ON CONFLICT(user_id, blog) DO UPDATE SET expires_at=excluded.expires_at",
+                        terms,
+                    )
+                    for user_id, start, end in paid_periods:
+                        overlaps = await (await conn.execute('''SELECT MIN(start),MAX(end)
+                            FROM trophy_support_periods WHERE user_id=? AND start<=? AND end>=?''',
+                            (user_id, end, start))).fetchone()
+                        if overlaps[0] is not None:
+                            await conn.execute('DELETE FROM trophy_support_periods WHERE user_id=? AND start<=? AND end>=?', (user_id,end,start))
+                            start, end = min(start,overlaps[0]), max(end,overlaps[1])
+                        await conn.execute('INSERT INTO trophy_support_periods VALUES (?,?,?)', (user_id,start,end))
                 self.last_failed = False
                 self.last_error_code = None
                 self.auth_revision = self.auth.revision()

@@ -118,9 +118,8 @@ async def event(body: EventRequest, request: Request, response: Response, user_i
 
 @router.post('/shares/{token}/revoke')
 async def revoke(token: str, user_id: int = Depends(require_hybrid_user_id)):
-    async with db.write_lock:
-        cursor = await db.conn.execute('UPDATE engagement_shares SET revoked=1 WHERE token=? AND owner_id=?', (token, user_id))
-        await db.conn.commit()
+    async with db.transaction() as conn:
+        cursor = await conn.execute('UPDATE engagement_shares SET revoked=1 WHERE token=? AND owner_id=?', (token, user_id))
     if not cursor.rowcount: raise HTTPException(404, 'Карточка недоступна')
     return {'ok': True}
 

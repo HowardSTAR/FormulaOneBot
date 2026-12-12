@@ -126,23 +126,17 @@ async def profile(user_id, viewer_id, season=None, *, publication_preview=False)
 
 
 async def finish_profile_guide(user_id, status):
-    async with db.write_lock:
-        try:
-            await db.conn.execute('''INSERT INTO user_profile_guides(user_id,status) VALUES (?,?)
-                ON CONFLICT(user_id) DO UPDATE SET status=excluded.status''', (user_id,status))
-            await db.conn.commit()
-        except BaseException:
-            await db.conn.rollback()
-            raise
+    async with db.transaction() as conn:
+        await conn.execute('''INSERT INTO user_profile_guides(user_id,status) VALUES (?,?)
+            ON CONFLICT(user_id) DO UPDATE SET status=excluded.status''', (user_id,status))
 
 
 async def save_avatar(user_id, values):
     values = profile_avatar.validate(values)
-    async with db.write_lock:
-        await db.conn.execute('''INSERT INTO user_profile_avatars(user_id,helmet,suit,background) VALUES (?,?,?,?)
+    async with db.transaction() as conn:
+        await conn.execute('''INSERT INTO user_profile_avatars(user_id,helmet,suit,background) VALUES (?,?,?,?)
             ON CONFLICT(user_id) DO UPDATE SET helmet=excluded.helmet,suit=excluded.suit,background=excluded.background''',
             (user_id, values['helmet'], values['suit'], values['background']))
-        await db.conn.commit()
 
 
 async def save_style(user_id, values):
@@ -152,11 +146,10 @@ async def save_style(user_id, values):
             raise ValueError('Неизвестный вариант оформления')
         if OPTIONS[key][value] > person['tier']:
             raise PermissionError('Этот вариант недоступен на вашем уровне подписки')
-    async with db.write_lock:
-        await db.conn.execute('''INSERT INTO user_profile_styles(user_id,frame,color,background) VALUES (?,?,?,?)
+    async with db.transaction() as conn:
+        await conn.execute('''INSERT INTO user_profile_styles(user_id,frame,color,background) VALUES (?,?,?,?)
             ON CONFLICT(user_id) DO UPDATE SET frame=excluded.frame,color=excluded.color,background=excluded.background''',
             (user_id, values['frame'], values['color'], values['background']))
-        await db.conn.commit()
 
 
 async def supporter_league(user_id, season=None):

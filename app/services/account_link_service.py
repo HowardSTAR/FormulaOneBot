@@ -57,27 +57,21 @@ class AccountLinkService:
         conn = await self._conn()
         key = self._hash("rate-limit", str(actor_id))
         now = utc_now()
-        async with self.database.write_lock:
-            try:
-                await conn.execute("BEGIN IMMEDIATE")
-                row = await (await conn.execute(
-                    "SELECT attempts,window_expires_at FROM auth_rate_limits WHERE action=? AND identifier_hash=?",
-                    (action, key),
-                )).fetchone()
-                active = row and datetime.fromisoformat(row["window_expires_at"]) > now
-                if active and int(row["attempts"]) >= 8:
-                    raise LinkError("Слишком много попыток ввода кода. Повторите через 15 минут")
-                await conn.execute(
-                    """INSERT INTO auth_rate_limits(action,identifier_hash,attempts,window_expires_at)
-                    VALUES (?,?,?,?) ON CONFLICT(action,identifier_hash) DO UPDATE SET
-                    attempts=excluded.attempts,window_expires_at=excluded.window_expires_at""",
-                    (action, key, int(row["attempts"])+1 if active else 1,
-                     row["window_expires_at"] if active else iso(now+timedelta(minutes=15))),
-                )
-                await conn.commit()
-            except Exception:
-                await conn.rollback()
-                raise
+        async with self.database.transaction() as conn:
+            row = await (await conn.execute(
+                "SELECT attempts,window_expires_at FROM auth_rate_limits WHERE action=? AND identifier_hash=?",
+                (action, key),
+            )).fetchone()
+            active = row and datetime.fromisoformat(row["window_expires_at"]) > now
+            if active and int(row["attempts"]) >= 8:
+                raise LinkError("Слишком много попыток ввода кода. Повторите через 15 минут")
+            await conn.execute(
+                """INSERT INTO auth_rate_limits(action,identifier_hash,attempts,window_expires_at)
+                VALUES (?,?,?,?) ON CONFLICT(action,identifier_hash) DO UPDATE SET
+                attempts=excluded.attempts,window_expires_at=excluded.window_expires_at""",
+                (action, key, int(row["attempts"])+1 if active else 1,
+                 row["window_expires_at"] if active else iso(now+timedelta(minutes=15))),
+            )
 
     @staticmethod
     def _new_code() -> str:
@@ -98,69 +92,56 @@ class AccountLinkService:
         raw_token = f"{uuid.uuid4().hex}{secrets.token_urlsafe(16)}"
         short_code = self._new_code()
         expires_at = utc_now() + self.link_ttl
-        async with self.database.write_lock:
-            try:
-                await conn.execute("BEGIN IMMEDIATE")
-                async with conn.execute(
-                    "SELECT * FROM users WHERE id = ? AND email_verified = 1 AND archived_at IS NULL",
-                    (web_user_id,),
-                ) as cursor:
-                    user = await cursor.fetchone()
-                if not user:
-                    raise LinkError("Сначала подтвердите email в профиле")
-                await conn.execute(
-                    """
-                    UPDATE telegram_link_sessions SET status = 'cancelled', updated_at = ?
-                    WHERE web_user_id = ? AND status = 'pending'
-                    """,
-                    (iso(utc_now()), web_user_id),
-                )
-                await conn.execute(
-                    """
-                    INSERT INTO telegram_link_sessions(
-                        token_hash, token_hint, short_code_hash, web_user_id, expires_at
-                    ) VALUES (?, ?, ?, ?, ?)
-                    """,
-                    (
-                        self._hash("link-token", raw_token),
-                        raw_token[-16:],
-                        self._hash("web-short-code", short_code),
-                        web_user_id,
-                        iso(expires_at),
-                    ),
-                )
-                await conn.commit()
-            except Exception:
-                await conn.rollback()
-                raise
+        async with self.database.transaction() as conn:
+            async with conn.execute(
+                "SELECT * FROM users WHERE id = ? AND email_verified = 1 AND archived_at IS NULL",
+                (web_user_id,),
+            ) as cursor:
+                user = await cursor.fetchone()
+            if not user:
+                raise LinkError("Сначала подтвердите email в профиле")
+            await conn.execute(
+                """
+                UPDATE telegram_link_sessions SET status = 'cancelled', updated_at = ?
+                WHERE web_user_id = ? AND status = 'pending'
+                """,
+                (iso(utc_now()), web_user_id),
+            )
+            await conn.execute(
+                """
+                INSERT INTO telegram_link_sessions(
+                    token_hash, token_hint, short_code_hash, web_user_id, expires_at
+                ) VALUES (?, ?, ?, ?, ?)
+                """,
+                (
+                    self._hash("link-token", raw_token),
+                    raw_token[-16:],
+                    self._hash("web-short-code", short_code),
+                    web_user_id,
+                    iso(expires_at),
+                ),
+            )
         return {"token": raw_token, "short_code": short_code, "expires_at": iso(expires_at)}
 
     async def inspect_web_link(self, token: str, telegram_id: int) -> dict[str, Any]:
-        conn = await self._conn()
-        async with self.database.write_lock:
-            try:
-                await conn.execute("BEGIN IMMEDIATE")
-                session = await self._get_pending_link(conn, token)
-                claimed_by = session["telegram_id"]
-                if claimed_by is not None and int(claimed_by) != int(telegram_id):
-                    raise LinkAlreadyUsed("Ссылка уже открыта другим аккаунтом Telegram. Создайте новую")
-                await conn.execute(
-                    "UPDATE telegram_link_sessions SET telegram_id = ?, updated_at = ? WHERE token_hash = ?",
-                    (int(telegram_id), iso(utc_now()), session["token_hash"]),
-                )
-                async with conn.execute(
-                    "SELECT * FROM users WHERE id = ?", (session["web_user_id"],)
-                ) as cursor:
-                    web_user = await cursor.fetchone()
-                async with conn.execute(
-                    "SELECT * FROM users WHERE telegram_id = ? AND archived_at IS NULL",
-                    (int(telegram_id),),
-                ) as cursor:
-                    telegram_user = await cursor.fetchone()
-                await conn.commit()
-            except Exception:
-                await conn.rollback()
-                raise
+        async with self.database.transaction() as conn:
+            session = await self._get_pending_link(conn, token)
+            claimed_by = session["telegram_id"]
+            if claimed_by is not None and int(claimed_by) != int(telegram_id):
+                raise LinkAlreadyUsed("Ссылка уже открыта другим аккаунтом Telegram. Создайте новую")
+            await conn.execute(
+                "UPDATE telegram_link_sessions SET telegram_id = ?, updated_at = ? WHERE token_hash = ?",
+                (int(telegram_id), iso(utc_now()), session["token_hash"]),
+            )
+            async with conn.execute(
+                "SELECT * FROM users WHERE id = ?", (session["web_user_id"],)
+            ) as cursor:
+                web_user = await cursor.fetchone()
+            async with conn.execute(
+                "SELECT * FROM users WHERE telegram_id = ? AND archived_at IS NULL",
+                (int(telegram_id),),
+            ) as cursor:
+                telegram_user = await cursor.fetchone()
         conflict = bool(telegram_user and int(telegram_user["id"]) != int(web_user["id"]))
         return {
             "status": session["status"],
@@ -173,33 +154,26 @@ class AccountLinkService:
     async def approve_web_link(
         self, token: str, telegram_id: int, strategy: MergeStrategy | None = None
     ) -> dict[str, Any]:
-        conn = await self._conn()
-        async with self.database.write_lock:
-            try:
-                await conn.execute("BEGIN IMMEDIATE")
-                session = await self._get_pending_link(conn, token)
-                if session["telegram_id"] is not None and int(session["telegram_id"]) != int(telegram_id):
-                    raise LinkAlreadyUsed("Эта ссылка предназначена для другого аккаунта Telegram")
-                result = await self._merge_accounts_locked(
-                    conn, int(session["web_user_id"]), int(telegram_id), strategy
-                )
-                await conn.execute(
-                    """
-                    UPDATE telegram_link_sessions SET
-                        telegram_id = ?, status = 'approved', merge_policy = ?,
-                        approved_at = ?, updated_at = ?
-                    WHERE token_hash = ?
-                    """,
-                    (
-                        int(telegram_id), result["strategy"], iso(utc_now()), iso(utc_now()),
-                        self._hash("link-token", token),
-                    ),
-                )
-                await conn.commit()
-                return result
-            except Exception:
-                await conn.rollback()
-                raise
+        async with self.database.transaction() as conn:
+            session = await self._get_pending_link(conn, token)
+            if session["telegram_id"] is not None and int(session["telegram_id"]) != int(telegram_id):
+                raise LinkAlreadyUsed("Эта ссылка предназначена для другого аккаунта Telegram")
+            result = await self._merge_accounts_locked(
+                conn, int(session["web_user_id"]), int(telegram_id), strategy
+            )
+            await conn.execute(
+                """
+                UPDATE telegram_link_sessions SET
+                    telegram_id = ?, status = 'approved', merge_policy = ?,
+                    approved_at = ?, updated_at = ?
+                WHERE token_hash = ?
+                """,
+                (
+                    int(telegram_id), result["strategy"], iso(utc_now()), iso(utc_now()),
+                    self._hash("link-token", token),
+                ),
+            )
+            return result
 
     async def approve_web_short_code(
         self, short_code: str, telegram_id: int, strategy: MergeStrategy | None = None
@@ -232,8 +206,7 @@ class AccountLinkService:
         return await self._approve_link_row(row, telegram_id, strategy)
 
     async def cancel_by_hint(self, token_hint: str, telegram_id: int) -> None:
-        conn = await self._conn()
-        async with self.database.write_lock:
+        async with self.database.transaction() as conn:
             cursor = await conn.execute(
                 """
                 UPDATE telegram_link_sessions SET status = 'cancelled', telegram_id = ?, updated_at = ?
@@ -241,66 +214,52 @@ class AccountLinkService:
                 """,
                 (int(telegram_id), iso(utc_now()), token_hint, int(telegram_id)),
             )
-            await conn.commit()
         if cursor.rowcount != 1:
             raise LinkNotFound("Ссылка для привязки не найдена. Создайте новую")
 
     async def _approve_link_row(
         self, row: Any, telegram_id: int, strategy: MergeStrategy | None
     ) -> dict[str, Any]:
-        conn = await self._conn()
-        async with self.database.write_lock:
-            try:
-                await conn.execute("BEGIN IMMEDIATE")
-                async with conn.execute(
-                    "SELECT * FROM telegram_link_sessions WHERE token_hash = ?", (row["token_hash"],)
-                ) as cursor:
-                    current_row = await cursor.fetchone()
-                if not current_row:
-                    raise LinkNotFound("Ссылка для привязки не найдена. Создайте новую")
-                self._validate_pending_row(current_row)
-                if current_row["telegram_id"] is not None and int(current_row["telegram_id"]) != int(telegram_id):
-                    raise LinkAlreadyUsed("Эта ссылка предназначена для другого аккаунта Telegram")
-                result = await self._merge_accounts_locked(
-                    conn, int(current_row["web_user_id"]), int(telegram_id), strategy
-                )
-                await conn.execute(
-                    """
-                    UPDATE telegram_link_sessions SET telegram_id = ?, status = 'approved',
-                        merge_policy = ?, approved_at = ?, updated_at = ?
-                    WHERE token_hash = ?
-                    """,
-                    (
-                        int(telegram_id), result["strategy"], iso(utc_now()), iso(utc_now()),
-                        current_row["token_hash"],
-                    ),
-                )
-                await conn.commit()
-                return result
-            except Exception:
-                await conn.rollback()
-                raise
+        async with self.database.transaction() as conn:
+            async with conn.execute(
+                "SELECT * FROM telegram_link_sessions WHERE token_hash = ?", (row["token_hash"],)
+            ) as cursor:
+                current_row = await cursor.fetchone()
+            if not current_row:
+                raise LinkNotFound("Ссылка для привязки не найдена. Создайте новую")
+            self._validate_pending_row(current_row)
+            if current_row["telegram_id"] is not None and int(current_row["telegram_id"]) != int(telegram_id):
+                raise LinkAlreadyUsed("Эта ссылка предназначена для другого аккаунта Telegram")
+            result = await self._merge_accounts_locked(
+                conn, int(current_row["web_user_id"]), int(telegram_id), strategy
+            )
+            await conn.execute(
+                """
+                UPDATE telegram_link_sessions SET telegram_id = ?, status = 'approved',
+                    merge_policy = ?, approved_at = ?, updated_at = ?
+                WHERE token_hash = ?
+                """,
+                (
+                    int(telegram_id), result["strategy"], iso(utc_now()), iso(utc_now()),
+                    current_row["token_hash"],
+                ),
+            )
+            return result
 
     async def create_bot_code(self, telegram_id: int) -> dict[str, Any]:
         conn = await self._conn()
         code = self._new_code()
         expires_at = utc_now() + self.link_ttl
-        async with self.database.write_lock:
-            try:
-                await conn.execute("BEGIN IMMEDIATE")
-                await conn.execute("INSERT OR IGNORE INTO users(telegram_id,reminder_sessions,notification_topics,notification_channel) VALUES (?,0,0,'inbox')", (int(telegram_id),))
-                await conn.execute(
-                    "UPDATE telegram_login_codes SET status = 'cancelled' WHERE telegram_id = ? AND status = 'pending'",
-                    (int(telegram_id),),
-                )
-                await conn.execute(
-                    "INSERT INTO telegram_login_codes(code_hash, telegram_id, expires_at) VALUES (?, ?, ?)",
-                    (self._hash("bot-code", code), int(telegram_id), iso(expires_at)),
-                )
-                await conn.commit()
-            except Exception:
-                await conn.rollback()
-                raise
+        async with self.database.transaction() as conn:
+            await conn.execute("INSERT OR IGNORE INTO users(telegram_id,reminder_sessions,notification_topics,notification_channel) VALUES (?,0,0,'inbox')", (int(telegram_id),))
+            await conn.execute(
+                "UPDATE telegram_login_codes SET status = 'cancelled' WHERE telegram_id = ? AND status = 'pending'",
+                (int(telegram_id),),
+            )
+            await conn.execute(
+                "INSERT INTO telegram_login_codes(code_hash, telegram_id, expires_at) VALUES (?, ?, ?)",
+                (self._hash("bot-code", code), int(telegram_id), iso(expires_at)),
+            )
         return {"code": code, "expires_at": iso(expires_at)}
 
     async def link_with_bot_code(
@@ -309,30 +268,23 @@ class AccountLinkService:
         await self._reserve_code_attempt("web-link-code", web_user_id)
         if not re.fullmatch(r"\d{6}", code):
             raise LinkNotFound("Неверный код. Проверьте его и повторите ввод")
-        conn = await self._conn()
-        async with self.database.write_lock:
-            try:
-                await conn.execute("BEGIN IMMEDIATE")
-                async with conn.execute(
-                    "SELECT * FROM telegram_login_codes WHERE code_hash = ?",
-                    (self._hash("bot-code", code),),
-                ) as cursor:
-                    row = await cursor.fetchone()
-                if not row:
-                    raise LinkNotFound("Неверный код. Проверьте его и повторите ввод")
-                self._validate_pending_row(row)
-                result = await self._merge_accounts_locked(
-                    conn, int(web_user_id), int(row["telegram_id"]), strategy
-                )
-                await conn.execute(
-                    "UPDATE telegram_login_codes SET status = 'approved', consumed_at = ? WHERE code_hash = ?",
-                    (iso(utc_now()), row["code_hash"]),
-                )
-                await conn.commit()
-                return result
-            except Exception:
-                await conn.rollback()
-                raise
+        async with self.database.transaction() as conn:
+            async with conn.execute(
+                "SELECT * FROM telegram_login_codes WHERE code_hash = ?",
+                (self._hash("bot-code", code),),
+            ) as cursor:
+                row = await cursor.fetchone()
+            if not row:
+                raise LinkNotFound("Неверный код. Проверьте его и повторите ввод")
+            self._validate_pending_row(row)
+            result = await self._merge_accounts_locked(
+                conn, int(web_user_id), int(row["telegram_id"]), strategy
+            )
+            await conn.execute(
+                "UPDATE telegram_login_codes SET status = 'approved', consumed_at = ? WHERE code_hash = ?",
+                (iso(utc_now()), row["code_hash"]),
+            )
+            return result
 
     async def get_link_status(self, token: str, web_user_id: int) -> dict[str, Any]:
         conn = await self._conn()
@@ -368,16 +320,9 @@ class AccountLinkService:
     async def merge_accounts(
         self, web_user_id: int, telegram_id: int, strategy: MergeStrategy | None = None
     ) -> dict[str, Any]:
-        conn = await self._conn()
-        async with self.database.write_lock:
-            try:
-                await conn.execute("BEGIN IMMEDIATE")
-                result = await self._merge_accounts_locked(conn, web_user_id, telegram_id, strategy)
-                await conn.commit()
-                return result
-            except Exception:
-                await conn.rollback()
-                raise
+        async with self.database.transaction() as conn:
+            result = await self._merge_accounts_locked(conn, web_user_id, telegram_id, strategy)
+            return result
 
     async def _merge_accounts_locked(
         self, conn, web_user_id: int, telegram_id: int, strategy: MergeStrategy | None
@@ -571,7 +516,7 @@ class AccountLinkService:
     async def cleanup_expired(self) -> None:
         conn = await self._conn()
         now = iso(utc_now())
-        async with self.database.write_lock:
+        async with self.database.transaction() as conn:
             await conn.execute(
                 "UPDATE telegram_link_sessions SET status = 'expired', updated_at = ? "
                 "WHERE status = 'pending' AND expires_at <= ?",
@@ -582,4 +527,3 @@ class AccountLinkService:
                 "WHERE status = 'pending' AND expires_at <= ?",
                 (now,),
             )
-            await conn.commit()

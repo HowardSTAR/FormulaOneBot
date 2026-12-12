@@ -52,39 +52,26 @@ async def detail(forecast_id: str, response: Response):
 async def generate(body: GenerateRequest,
                    admin: AdminContext = Depends(require_admin_session)):
     now = time.time()
-    async with db.write_lock:
+    async with db.transaction() as conn:
         # Shared SQLite check serializes generation requests even across web workers.
-        await db.conn.execute("BEGIN IMMEDIATE")
-        try:
-            existing = await (await db.conn.execute("SELECT id FROM prediction_analytics WHERE (status='pending' OR (created_at>? AND status='ready')) AND season=? AND round=? AND session=? LIMIT 1", (now - 300, body.season, body.round, body.session))).fetchone()
-            if existing:
-                await db.conn.rollback()
-                return {"id": existing["id"]}
-            job_id = uuid.uuid4().hex
-            await db.conn.execute("INSERT INTO prediction_analytics(id,season,round,session,created_at,created_by) VALUES(?,?,?,?,?,?)", (job_id, body.season, body.round, body.session, now, admin.id))
-            await db.conn.commit()
-        except Exception:
-            await db.conn.rollback()
-            raise
+        existing = await (await conn.execute("SELECT id FROM prediction_analytics WHERE (status='pending' OR (created_at>? AND status='ready')) AND season=? AND round=? AND session=? LIMIT 1", (now - 300, body.season, body.round, body.session))).fetchone()
+        if existing:
+            return {"id": existing["id"]}
+        job_id = uuid.uuid4().hex
+        await conn.execute("INSERT INTO prediction_analytics(id,season,round,session,created_at,created_by) VALUES(?,?,?,?,?,?)", (job_id, body.season, body.round, body.session, now, admin.id))
     return {"id": job_id}
 
 
 @router.delete("/{forecast_id}")
 async def delete_forecast(forecast_id: str):
     """Delete a completed research snapshot; active jobs must finish first."""
-    async with db.write_lock:
-        await db.conn.execute("BEGIN IMMEDIATE")
-        try:
-            row = await (await db.conn.execute(
-                "SELECT status FROM prediction_analytics WHERE id=?", (forecast_id,)
-            )).fetchone()
-            if not row:
-                raise HTTPException(404, "Прогноз не найден")
-            if row["status"] == "pending":
-                raise HTTPException(409, "Дождитесь завершения расчёта перед удалением")
-            await db.conn.execute("DELETE FROM prediction_analytics WHERE id=?", (forecast_id,))
-            await db.conn.commit()
-        except Exception:
-            await db.conn.rollback()
-            raise
+    async with db.transaction() as conn:
+        row = await (await conn.execute(
+            "SELECT status FROM prediction_analytics WHERE id=?", (forecast_id,)
+        )).fetchone()
+        if not row:
+            raise HTTPException(404, "Прогноз не найден")
+        if row["status"] == "pending":
+            raise HTTPException(409, "Дождитесь завершения расчёта перед удалением")
+        await conn.execute("DELETE FROM prediction_analytics WHERE id=?", (forecast_id,))
     return {"deleted": forecast_id}

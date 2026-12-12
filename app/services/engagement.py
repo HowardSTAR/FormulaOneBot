@@ -245,16 +245,15 @@ async def create_share(user_id, kind, options):
     else:
         raise ValueError("Неизвестный тип карточки")
     token = secrets.token_urlsafe(24)
-    async with db.write_lock:
-        count = await (await db.conn.execute("SELECT COUNT(*) FROM engagement_shares WHERE owner_id IS ? AND created>?", (user_id, now - 3600))).fetchone()
+    async with db.transaction() as conn:
+        count = await (await conn.execute("SELECT COUNT(*) FROM engagement_shares WHERE owner_id IS ? AND created>?", (user_id, now - 3600))).fetchone()
         if count[0] >= (30 if user_id else 100):
             raise ValueError("Слишком много карточек. Попробуйте позже.")
-        await db.conn.execute("INSERT INTO engagement_shares(token,owner_id,kind,payload,target,created,expires,score_id,league_id,invite_token) VALUES(?,?,?,?,?,?,?,?,?,?)",
+        await conn.execute("INSERT INTO engagement_shares(token,owner_id,kind,payload,target,created,expires,score_id,league_id,invite_token) VALUES(?,?,?,?,?,?,?,?,?,?)",
                               (token, user_id, kind, json.dumps(payload, ensure_ascii=False), target, now, now + 30 * 86400, score_id, league_id, invite))
         if kind in {'profile', 'prediction', 'race', 'league'}:
-            await db.conn.execute('INSERT INTO engagement_share_consents VALUES(?,?,?)',
+            await conn.execute('INSERT INTO engagement_share_consents VALUES(?,?,?)',
                                   (token, '2026-12-02', now))
-        await db.conn.commit()
     return token
 
 
@@ -274,26 +273,20 @@ async def arrival(user_id, token):
         return
     # Existing participants may accept challenges, but aren't acquired newcomers.
     old = await (await db.conn.execute("SELECT EXISTS(SELECT 1 FROM race_predictions WHERE user_id=?) OR EXISTS(SELECT 1 FROM race_game_scores WHERE telegram_id=(SELECT telegram_id FROM users WHERE id=?))", (user_id, user_id))).fetchone()
-    async with db.write_lock:
+    async with db.transaction() as conn:
         if not old[0]:
-            await db.conn.execute("INSERT OR IGNORE INTO engagement_referrals(user_id,referrer_id,token,created) VALUES(?,?,?,?)", (user_id, item["owner_id"], token, time.time()))
-        await db.conn.commit()
+            await conn.execute("INSERT OR IGNORE INTO engagement_referrals(user_id,referrer_id,token,created) VALUES(?,?,?,?)", (user_id, item["owner_id"], token, time.time()))
 
 
 async def activate(user_id, activity, season=None, round_num=None, database=None):
     """Called ONLY after a real saved prediction or accepted game score."""
     now = time.time()
     storage = database or db
-    async with storage.write_lock:
-        try:
-            await storage.conn.execute("UPDATE engagement_referrals SET activated=?,activity=?,season=?,round=? WHERE user_id=? AND activated IS NULL AND created>?", (now, activity, season, round_num, user_id, now - 30 * 86400))
-            if activity == "prediction":
-                await storage.conn.execute("UPDATE engagement_referrals SET season=?,round=? WHERE user_id=? AND activated IS NOT NULL AND season IS NULL", (season, round_num, user_id))
-                await storage.conn.execute("UPDATE engagement_referrals SET returned=1 WHERE user_id=? AND (season<? OR (season=? AND round<?)) AND activated IS NOT NULL", (user_id, season, season, round_num))
-            await storage.conn.commit()
-        except Exception:
-            await storage.conn.rollback()
-            raise
+    async with storage.transaction() as conn:
+        await conn.execute("UPDATE engagement_referrals SET activated=?,activity=?,season=?,round=? WHERE user_id=? AND activated IS NULL AND created>?", (now, activity, season, round_num, user_id, now - 30 * 86400))
+        if activity == "prediction":
+            await conn.execute("UPDATE engagement_referrals SET season=?,round=? WHERE user_id=? AND activated IS NOT NULL AND season IS NULL", (season, round_num, user_id))
+            await conn.execute("UPDATE engagement_referrals SET returned=1 WHERE user_id=? AND (season<? OR (season=? AND round<?)) AND activated IS NOT NULL", (user_id, season, season, round_num))
 
 
 async def activate_saved(*args, **kwargs):
@@ -323,13 +316,8 @@ async def record_challenge(token, telegram_id, score_id):
     source = await (await db.conn.execute("SELECT track_id,time_ms FROM race_game_scores WHERE id=?", (item["score_id"],))).fetchone()
     if not score or score["track_id"] != source["track_id"] or not score["telemetry_json"]:
         raise ValueError("Трасса вызова не совпадает с заездом")
-    async with db.write_lock:
-        try:
-            await db.conn.execute("INSERT INTO race_challenge_entries(token,telegram_id,score_id) VALUES(?,?,?) ON CONFLICT(token,telegram_id) DO UPDATE SET score_id=excluded.score_id WHERE (SELECT time_ms FROM race_game_scores WHERE id=excluded.score_id)<(SELECT time_ms FROM race_game_scores WHERE id=race_challenge_entries.score_id)", (token, telegram_id, score_id))
-            await db.conn.commit()
-        except Exception:
-            await db.conn.rollback()
-            raise
+    async with db.transaction() as conn:
+        await conn.execute("INSERT INTO race_challenge_entries(token,telegram_id,score_id) VALUES(?,?,?) ON CONFLICT(token,telegram_id) DO UPDATE SET score_id=excluded.score_id WHERE (SELECT time_ms FROM race_game_scores WHERE id=excluded.score_id)<(SELECT time_ms FROM race_game_scores WHERE id=race_challenge_entries.score_id)", (token, telegram_id, score_id))
     return {"difference_ms": score["time_ms"] - source["time_ms"], "beaten": score["time_ms"] < source["time_ms"]}
 
 
@@ -371,11 +359,10 @@ async def personal_engagement(user_id):
 
 async def record_event(token, visitor, event):
     await row(token)
-    async with db.write_lock:
+    async with db.transaction() as conn:
         now = time.time()
-        await db.conn.execute("INSERT OR IGNORE INTO engagement_events VALUES(?,?,?,?,?)", (token, visitor, event, int(now) // 300, now))
-        await db.conn.execute("DELETE FROM engagement_events WHERE created<?", (now - 366 * 86400,))
-        await db.conn.commit()
+        await conn.execute("INSERT OR IGNORE INTO engagement_events VALUES(?,?,?,?,?)", (token, visitor, event, int(now) // 300, now))
+        await conn.execute("DELETE FROM engagement_events WHERE created<?", (now - 366 * 86400,))
 
 
 def card_image(payload):

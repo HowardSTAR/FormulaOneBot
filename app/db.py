@@ -55,19 +55,24 @@ class Database:
             logger.info("Database connection established (WAL mode enabled).")
 
     @asynccontextmanager
-    async def transaction(self, *, timeout: float = 30):
+    async def writer(self, *, timeout: float = 30):
         """An isolated writer cannot inherit a stale WAL read snapshot from a job."""
         async with self.write_lock:
             async with aiosqlite.connect(self.db_path, timeout=timeout) as conn:
                 conn.row_factory = aiosqlite.Row
                 await conn.execute("PRAGMA foreign_keys = ON")
-                await conn.execute("BEGIN IMMEDIATE")
-                try:
-                    yield conn
-                    await conn.commit()
-                except BaseException:
-                    await conn.rollback()
-                    raise
+                yield conn
+
+    @asynccontextmanager
+    async def transaction(self, *, timeout: float = 30):
+        async with self.writer(timeout=timeout) as conn:
+            await conn.execute("BEGIN IMMEDIATE")
+            try:
+                yield conn
+                await conn.commit()
+            except BaseException:
+                await conn.rollback()
+                raise
 
     async def close(self):
         """Закрывает соединение."""
@@ -115,8 +120,8 @@ async def get_or_create_user(telegram_id) -> int:
             return row['id'] if hasattr(row, 'keys') else row[0]
 
     # Создаем, заполняя именно telegram_id
-    await db.conn.execute("INSERT OR IGNORE INTO users (telegram_id, reminder_sessions, notification_topics, notification_channel) VALUES (?, 0, 0, 'inbox')", (tg_id,))
-    await db.conn.commit()
+    async with db.transaction() as conn:
+        await conn.execute("INSERT OR IGNORE INTO users (telegram_id, reminder_sessions, notification_topics, notification_channel) VALUES (?, 0, 0, 'inbox')", (tg_id,))
 
     # Возвращаем внутренний id базы
     async with db.conn.execute("SELECT id FROM users WHERE telegram_id = ?", (tg_id,)) as cursor:
@@ -159,17 +164,16 @@ async def toggle_notification_interval(telegram_id: int, minutes: int) -> list[i
     if type(minutes) is not int or minutes not in INTERVAL_BITS:
         raise ValueError("Invalid reminder interval")
     await get_or_create_user(telegram_id)
-    async with db.write_lock:
+    async with db.transaction() as conn:
         # One SQL update, not read-modify-write: bot/web use separate processes
         # and their Python locks alone cannot protect the shared SQLite file.
         cases = " ".join(f"WHEN {value} THEN {bit}" for value, bit in INTERVAL_BITS.items())
         current = f"COALESCE(notify_before_mask, CASE notify_before {cases} ELSE 4 END)"
-        cursor = await db.conn.execute(
+        cursor = await conn.execute(
             f"UPDATE users SET notify_before_mask=({current} | ?) - ({current} & ?),updated_at=CURRENT_TIMESTAMP WHERE telegram_id=? RETURNING notify_before_mask",
             (INTERVAL_BITS[minutes], INTERVAL_BITS[minutes], telegram_id))
         row = await cursor.fetchone()
         await cursor.close()
-        await db.conn.commit()
     return reminder_intervals(row[0])
 
 
@@ -181,22 +185,22 @@ async def update_user_setting(telegram_id, key: str, value: Any) -> None:
     await get_or_create_user(tg_id)
 
     # Обновляем строго по telegram_id
-    await db.conn.execute(f"UPDATE users SET {key} = ? WHERE telegram_id = ?", (value, tg_id))
-    await db.conn.commit()
+    async with db.transaction() as conn:
+        await conn.execute(f"UPDATE users SET {key} = ? WHERE telegram_id = ?", (value, tg_id))
 
 
 # --- Избранное (пилоты) ---
 async def add_favorite_driver(telegram_id: int, driver_code: str) -> None:
     user_id = await get_or_create_user(telegram_id)
-    await db.conn.execute("INSERT OR IGNORE INTO favorite_drivers (user_id, driver_code) VALUES (?, ?)",
-                          (user_id, driver_code))
-    await db.conn.commit()
+    async with db.transaction() as conn:
+        await conn.execute("INSERT OR IGNORE INTO favorite_drivers (user_id, driver_code) VALUES (?, ?)",
+                              (user_id, driver_code))
 
 
 async def remove_favorite_driver(telegram_id: int, driver_code: str) -> None:
     user_id = await get_or_create_user(telegram_id)
-    await db.conn.execute("DELETE FROM favorite_drivers WHERE user_id = ? AND driver_code = ?", (user_id, driver_code))
-    await db.conn.commit()
+    async with db.transaction() as conn:
+        await conn.execute("DELETE FROM favorite_drivers WHERE user_id = ? AND driver_code = ?", (user_id, driver_code))
 
 
 async def get_favorite_drivers(telegram_id: int) -> List[str]:
@@ -445,11 +449,11 @@ async def save_race_vote(telegram_id: int, season: int, round_num: int, rating: 
 async def save_race_vote_for_user_id(user_id: int, season: int, round_num: int, rating: int) -> None:
     """Save a race rating for the canonical website/Telegram account."""
     if not db.conn: await db.connect()
-    await db.conn.execute(
-        "INSERT OR REPLACE INTO race_votes (user_id, season, round, rating) VALUES (?, ?, ?, ?)",
-        (user_id, season, round_num, rating),
-    )
-    await db.conn.commit()
+    async with db.transaction() as conn:
+        await conn.execute(
+            "INSERT OR REPLACE INTO race_votes (user_id, season, round, rating) VALUES (?, ?, ?, ?)",
+            (user_id, season, round_num, rating),
+        )
 
 
 async def save_driver_vote(telegram_id: int, season: int, round_num: int, driver_code: str) -> None:
@@ -460,11 +464,11 @@ async def save_driver_vote(telegram_id: int, season: int, round_num: int, driver
 
 async def save_driver_vote_for_user_id(user_id: int, season: int, round_num: int, driver_code: str) -> None:
     if not db.conn: await db.connect()
-    await db.conn.execute(
-        "INSERT OR REPLACE INTO driver_votes (user_id, season, round, driver_code) VALUES (?, ?, ?, ?)",
-        (user_id, season, round_num, driver_code.upper()),
-    )
-    await db.conn.commit()
+    async with db.transaction() as conn:
+        await conn.execute(
+            "INSERT OR REPLACE INTO driver_votes (user_id, season, round, driver_code) VALUES (?, ?, ?, ?)",
+            (user_id, season, round_num, driver_code.upper()),
+        )
 
 
 async def get_user_votes(telegram_id: int, season: int) -> Tuple[dict, dict]:
@@ -661,19 +665,19 @@ async def upsert_reaction_profile(
     next_participate = current["participate"] if participate is None else bool(participate)
     next_prompt_seen = current["prompt_seen"] if prompt_seen is None else bool(prompt_seen)
 
-    await db.conn.execute(
-        """
-        INSERT INTO reaction_leaderboard_profiles (telegram_id, display_name, leaderboard_opt_in, prompt_seen)
-        VALUES (?, ?, ?, ?)
-        ON CONFLICT(telegram_id) DO UPDATE SET
-          display_name = excluded.display_name,
-          leaderboard_opt_in = excluded.leaderboard_opt_in,
-          prompt_seen = excluded.prompt_seen,
-          updated_at = CURRENT_TIMESTAMP
-        """,
-        (tg_id, next_name, int(next_participate), int(next_prompt_seen)),
-    )
-    await db.conn.commit()
+    async with db.transaction() as conn:
+        await conn.execute(
+            """
+            INSERT INTO reaction_leaderboard_profiles (telegram_id, display_name, leaderboard_opt_in, prompt_seen)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(telegram_id) DO UPDATE SET
+              display_name = excluded.display_name,
+              leaderboard_opt_in = excluded.leaderboard_opt_in,
+              prompt_seen = excluded.prompt_seen,
+              updated_at = CURRENT_TIMESTAMP
+            """,
+            (tg_id, next_name, int(next_participate), int(next_prompt_seen)),
+        )
 
     return {"display_name": next_name, "participate": next_participate, "prompt_seen": next_prompt_seen}
 
@@ -708,15 +712,15 @@ async def ensure_race_game_profile(telegram_id: int) -> tuple[dict, bool]:
         or (user["telegram_username"] if user else None)
         or f"Pilot #{str(tg_id)[-4:]}"
     )
-    insert = await db.conn.execute(
-        """
-        INSERT OR IGNORE INTO reaction_leaderboard_profiles(
-            telegram_id, display_name, leaderboard_opt_in, prompt_seen
-        ) VALUES (?, ?, 1, 1)
-        """,
-        (tg_id, suggested_name),
-    )
-    await db.conn.commit()
+    async with db.transaction() as conn:
+        insert = await conn.execute(
+            """
+            INSERT OR IGNORE INTO reaction_leaderboard_profiles(
+                telegram_id, display_name, leaderboard_opt_in, prompt_seen
+            ) VALUES (?, ?, 1, 1)
+            """,
+            (tg_id, suggested_name),
+        )
     return await get_reaction_profile(tg_id), bool(insert.rowcount)
 
 
@@ -736,11 +740,11 @@ async def save_reaction_score(telegram_id: int, time_ms: int) -> bool:
     if normalized_time <= 0:
         return False
 
-    await db.conn.execute(
-        "INSERT INTO reaction_leaderboard_scores (telegram_id, time_ms) VALUES (?, ?)",
-        (tg_id, normalized_time),
-    )
-    await db.conn.commit()
+    async with db.transaction() as conn:
+        await conn.execute(
+            "INSERT INTO reaction_leaderboard_scores (telegram_id, time_ms) VALUES (?, ?)",
+            (tg_id, normalized_time),
+        )
     return True
 
 
@@ -825,10 +829,9 @@ async def save_race_game_score(
         if telemetry
         else None
     )
-    async with db.write_lock:
-        await db.conn.execute('BEGIN IMMEDIATE')
+    async with db.transaction() as conn:
         try:
-            cursor = await db.conn.execute(
+            cursor = await conn.execute(
                 """
                 INSERT INTO race_game_scores (telegram_id, time_ms, track_id, telemetry_json)
                 VALUES (?, ?, ?, ?)
@@ -836,10 +839,9 @@ async def save_race_game_score(
                 (tg_id, normalized_time, normalized_track, telemetry_json),
             )
             from app.services.weekly_race_overtakes import record_overtakes
-            await record_overtakes(db.conn,cursor.lastrowid)
-            await db.conn.commit()
+            await record_overtakes(conn,cursor.lastrowid)
         except BaseException:
-            await db.conn.rollback()
+            await conn.rollback()
             raise
     return cursor.lastrowid if return_score_id else True
 
@@ -968,14 +970,14 @@ async def save_reflex_grid_score(
     if normalized_score < 0 or normalized_time <= 0:
         return False
 
-    await db.conn.execute(
-        """
-        INSERT INTO reflex_grid_scores (telegram_id, mode, difficulty, score, time_ms)
-        VALUES (?, ?, ?, ?, ?)
-        """,
-        (tg_id, normalized_mode, normalized_difficulty, normalized_score, normalized_time),
-    )
-    await db.conn.commit()
+    async with db.transaction() as conn:
+        await conn.execute(
+            """
+            INSERT INTO reflex_grid_scores (telegram_id, mode, difficulty, score, time_ms)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (tg_id, normalized_mode, normalized_difficulty, normalized_score, normalized_time),
+        )
     return True
 
 
@@ -1089,19 +1091,19 @@ async def add_group_chat(chat_id: int) -> None:
     """Добавить чат (группу) для рассылки общих уведомлений."""
     if not db.conn:
         await db.connect()
-    await db.conn.execute(
-        "INSERT OR IGNORE INTO group_chats (chat_id) VALUES (?)",
-        (chat_id,),
-    )
-    await db.conn.commit()
+    async with db.transaction() as conn:
+        await conn.execute(
+            "INSERT OR IGNORE INTO group_chats (chat_id) VALUES (?)",
+            (chat_id,),
+        )
 
 
 async def remove_group_chat(chat_id: int) -> None:
     """Удалить чат из рассылки (бот удалён из группы)."""
     if not db.conn:
         await db.connect()
-    await db.conn.execute("DELETE FROM group_chats WHERE chat_id = ?", (chat_id,))
-    await db.conn.commit()
+    async with db.transaction() as conn:
+        await conn.execute("DELETE FROM group_chats WHERE chat_id = ?", (chat_id,))
 
 
 async def get_all_group_chats() -> List[int]:
