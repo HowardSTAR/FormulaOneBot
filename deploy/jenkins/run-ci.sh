@@ -39,7 +39,7 @@ case "${1:?stage required}" in
         [[ "$key" == VITE_* ]] && args+=(--build-arg "$key=$value")
       done < "$CI_SCRIPTS/build.env"
     fi
-    docker buildx build --builder f1hub-ci --load --progress plain \
+    docker buildx build --builder f1hub-ci --load --provenance=false --progress plain \
       ${network_args[@]+"${network_args[@]}"} \
       --build-arg "APP_VERSION=$(git rev-parse --short=12 HEAD)" \
       --label ru.f1hub.ci.app=true \
@@ -124,6 +124,17 @@ case "${1:?stage required}" in
     [[ -n "$current" ]] || exit 1
     if [[ "$current" != "$revision" ]]; then echo superseded; exit 0; fi
     repository=$(cat "$CI_SCRIPTS/repository")
+    if [[ "$repository" == 127.0.0.1:5108/f1hub ]]; then
+      [[ "${F1HUB_ROOTLESS:-0}" == 1 ]] || exit 1
+      # Single VPS. Keep registry data only until this build's release finishes.
+      docker run -d --rm --name "f1hub-ci-registry-$BUILD_NUMBER" \
+        -p 127.0.0.1:5108:5000 --memory=128m --cpus=0.25 \
+        registry@sha256:66d78699d82f4e3d727920a71d4eea2fca96629a9179a92e3e5374c93283fdf5 >&2
+      for try in {1..15}; do
+        if curl -fs --max-time 2 http://127.0.0.1:5108/v2/ >/dev/null; then break; fi
+        sleep 1
+      done
+    fi
     image_id=$(docker image inspect "$APP_IMAGE" --format '{{.Id}}')
     ref="$repository:$revision"
     docker tag "$image_id" "$ref"
@@ -135,7 +146,7 @@ case "${1:?stage required}" in
     printf '%s %s %s\n' "$revision" "$digest" "$image_id"
     ;;
   receive)
-    # Forced SSH command. Only these three identifiers cross the trust boundary.
+    # Forced SSH command or local socket. Never accept a command or repository URL.
     read -r revision digest image_id
     [[ "$revision" =~ ^[0-9a-f]{40}$ && "$digest" =~ ^sha256:[0-9a-f]{64}$ && "$image_id" =~ ^sha256:[0-9a-f]{64}$ ]] || exit 1
     exec 9>"$WORKSPACE/release.lock"
@@ -198,7 +209,7 @@ case "${1:?stage required}" in
       -v "$WORKSPACE/reports:/reports:ro" python:3.11-alpine python /notify.py
     ;;
   cleanup)
-    for part in front python contracts smoke; do
+    for part in front python contracts smoke registry; do
       docker rm -f "f1hub-ci-$part-$BUILD_NUMBER" >/dev/null 2>&1 || true
     done
     docker image rm "$APP_IMAGE" >/dev/null 2>&1 || true

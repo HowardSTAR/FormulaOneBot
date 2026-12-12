@@ -50,7 +50,12 @@ pipeline {
                         def outcome = node('f1hub-release') {
                             withEnv(["CANDIDATE=${candidate}"]) {
                                 int status = sh(returnStatus: true, script: '''
-                                    printf '%s\\n' "$CANDIDATE" | ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes f1hub-release > deployment.json
+                                    if test -S /run/f1hub-release.sock; then
+                                        printf '%s\\n' "$CANDIDATE" | nc -N -U /run/f1hub-release.sock > deployment.json || exit 1
+                                        grep -Exq '[{]"status":"(deployed|unchanged|superseded)"[}]' deployment.json
+                                    else
+                                        printf '%s\\n' "$CANDIDATE" | ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes f1hub-release > deployment.json
+                                    fi
                                 ''')
                                 return [status, readFile('deployment.json').trim()]
                             }
