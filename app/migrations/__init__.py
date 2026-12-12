@@ -48,6 +48,10 @@ async def migrate(database):
             except BaseException:
                 await conn.rollback()
                 raise
+        # Additive indexes are compatible with the previous schema reader.
+        await conn.execute("""CREATE INDEX IF NOT EXISTS idx_telegram_cooldown
+                              ON telegram_deliveries(next_attempt) WHERE error='rate_limited'""")
+        await conn.commit()
     finally:
         lock.close()
 

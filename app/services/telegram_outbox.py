@@ -49,7 +49,6 @@ async def connection():
     async with aiosqlite.connect(db.db_path, timeout=30) as conn:
         conn.row_factory = aiosqlite.Row
         await conn.execute('PRAGMA foreign_keys=ON')
-        await conn.executescript(SCHEMA)
         yield conn
 
 
@@ -116,34 +115,35 @@ async def prune_payloads():
 
 
 async def drain(bot=None, *, event_key=None, event_prefix=None, limit=50):
-    for _ in range(limit):
-        now = time.time()
-        async with connection() as conn:
+    async with connection() as conn:
+        for index in range(limit):
+            now = time.time()
             await conn.execute('BEGIN IMMEDIATE')
+            if index == 0:
+                # A process might have died after Telegram accepted a message.
+                await conn.execute("UPDATE telegram_deliveries SET status='unknown',error='worker_interrupted' WHERE status='sending' AND updated<?", (now-600,))
+                await conn.execute("UPDATE telegram_deliveries SET status='expired',updated=? WHERE status IN ('pending','retry') AND event_key IN (SELECT event_key FROM telegram_delivery_batches WHERE expires<=?)", (now, now))
+                await conn.execute(
+                    """UPDATE telegram_deliveries AS d SET status='cancelled',updated=?
+                       WHERE d.status IN ('pending','retry')
+                         AND d.event_key NOT IN (SELECT event_key FROM delivery_payloads WHERE channel='webpush')
+                         AND ((d.event_key GLOB 'season-review:*' AND d.telegram_id IS NOT ?)
+                              OR (d.telegram_id>0 AND NOT EXISTS (
+                                  SELECT 1 FROM users u WHERE u.telegram_id=d.telegram_id AND u.archived_at IS NULL))
+                              OR (d.telegram_id<0 AND d.event_key NOT GLOB 'season-review:*'
+                                  AND NOT EXISTS (SELECT 1 FROM group_chats g WHERE g.chat_id=d.telegram_id)))""",
+                    (now, season_review_chat_id()),
+                )
             cooldown = await (await conn.execute("SELECT MAX(next_attempt) FROM telegram_deliveries WHERE error='rate_limited'")).fetchone()
             telegram_ready = not cooldown[0] or cooldown[0] <= now
-            # A process might have died after Telegram accepted a message.
-            await conn.execute("UPDATE telegram_deliveries SET status='unknown',error='worker_interrupted' WHERE status='sending' AND updated<?", (now-600,))
-            await conn.execute("UPDATE telegram_deliveries SET status='expired',updated=? WHERE status IN ('pending','retry') AND event_key IN (SELECT event_key FROM telegram_delivery_batches WHERE expires<=?)", (now, now))
-            await conn.execute(
-                """UPDATE telegram_deliveries AS d SET status='cancelled',updated=?
-                   WHERE d.status IN ('pending','retry')
-                     AND d.event_key NOT IN (SELECT event_key FROM delivery_payloads WHERE channel='webpush')
-                     AND ((d.event_key GLOB 'season-review:*' AND d.telegram_id IS NOT ?)
-                          OR (d.telegram_id>0 AND NOT EXISTS (
-                              SELECT 1 FROM users u WHERE u.telegram_id=d.telegram_id AND u.archived_at IS NULL))
-                          OR (d.telegram_id<0 AND d.event_key NOT GLOB 'season-review:*'
-                              AND NOT EXISTS (SELECT 1 FROM group_chats g WHERE g.chat_id=d.telegram_id)))""",
-                (now, season_review_chat_id()),
-            )
             row = await (await conn.execute(
                 "SELECT d.*,b.text,b.keyboard,b.expires,p.channel,p.payload, "
                 "json_type(p.payload,'$.english_text')='text' AS has_english "
                 "FROM telegram_deliveries d JOIN telegram_delivery_batches b USING(event_key) LEFT JOIN delivery_payloads p USING(event_key) "
-                "WHERE d.status IN ('pending','retry') AND d.next_attempt<=? AND (? IS NULL OR d.event_key=?) "
+                "WHERE d.status IN ('pending','retry') AND d.next_attempt<=? AND b.expires>? AND (? IS NULL OR d.event_key=?) "
                 "AND (? IS NULL OR substr(d.event_key,1,length(?))=?) "
                 "AND (p.channel='webpush' OR ?) ORDER BY d.next_attempt,d.updated LIMIT 1",
-                (now,event_key,event_key,event_prefix,event_prefix,event_prefix,
+                (now,now,event_key,event_key,event_prefix,event_prefix,event_prefix,
                  bool(bot is not None and telegram_ready)))).fetchone()
             language = None
             allowed = True
@@ -154,12 +154,20 @@ async def drain(bot=None, *, event_key=None, event_prefix=None, limit=50):
                     'SELECT id,language,notification_channel,notification_topics,reminder_sessions,notify_before,notify_before_mask FROM users '
                     'WHERE telegram_id=? AND archived_at IS NULL', (row['telegram_id'],),
                 )).fetchone()
+                allowed = preference is not None
                 if preference:
                     language = preference['language']
                     allowed = await delivery_allowed(conn, preference, row['event_key'], 'telegram')
                     if allowed and row['event_key'].startswith('prediction:closing:'):
                         from app.services.session_alerts import telegram_deadline_guard
                         guard = await telegram_deadline_guard(conn, row, preference, now)
+            if row and row['channel'] != 'webpush' and row['telegram_id'] < 0:
+                if row['event_key'].startswith('season-review:'):
+                    allowed = row['telegram_id'] == season_review_chat_id()
+                else:
+                    allowed = bool(await (await conn.execute(
+                        "SELECT 1 FROM group_chats WHERE chat_id=?", (row['telegram_id'],)
+                    )).fetchone())
             stale = False
             if row and row['channel'] != 'webpush':
                 from app.services.schedule_changes import current_delivery
@@ -167,54 +175,53 @@ async def drain(bot=None, *, event_key=None, event_prefix=None, limit=50):
             if row:
                 await conn.execute("UPDATE telegram_deliveries SET status='sending',attempts=attempts+1,updated=? WHERE event_key=? AND telegram_id=?", (now,row['event_key'],row['telegram_id']))
             await conn.commit()
-        if not row:
-            return
-        status, error, message_id, retry_at = 'sent', None, None, 0
-        try:
-            if stale:
-                status, error = 'cancelled', 'schedule_changed'
-            elif not allowed:
-                status, error = 'cancelled', 'preference_changed'
-            elif guard:
-                status, error, message_id, retry_at = guard
-            elif row['has_english']:
-                variant = json.loads(row['payload'])
-                text_row = dict(row)
-                if language == 'en':
-                    text_row.update(text=variant['english_text'], keyboard=variant['english_keyboard'])
-                status, error, message_id, retry_at = await _legacy_text(bot, text_row)
-            elif row['payload']:
-                from app.services.delivery_adapters import dispatch
-                status, error, message_id, retry_at = await dispatch(bot, dict(row))
-            else:
-                status, error, message_id, retry_at = await _legacy_text(bot, row)
-        except TelegramRetryAfter as exc:
-            status = 'retry' if row['attempts'] < 7 else 'failed'
-            retry_at = time.time() + max(float(exc.retry_after), min(30 * 2**row['attempts'], 3600))
-            error = 'rate_limited'
-        except TelegramForbiddenError:
-            status, error = 'blocked', 'telegram_forbidden'
-        except TelegramBadRequest as exc:
-            # A bare error code makes a rejected photo impossible to diagnose
-            # after the request has finished. Telegram's description is the
-            # only source of the specific 400 reason (caption, image, etc.).
-            from app.services.error_alerts import redact
-            detail = redact(' '.join(str(getattr(exc, 'message', '') or '').split()))[:300]
-            status, error = 'failed', f'telegram_bad_request: {detail}' if detail else 'telegram_bad_request'
-            logger.warning('Telegram rejected delivery event=%s recipient=%s: %s',
-                           row['event_key'], row['telegram_id'], detail or 'Bad Request')
-        except (TelegramNetworkError, TelegramServerError, TimeoutError):
-            status, error = 'unknown', 'delivery_not_confirmed'
-        except Exception:
-            logger.exception('Outbox delivery failed for %s', row['event_key'])
-            status, error = 'unknown', 'unexpected_delivery_error'
-        async with connection() as conn:
+            if not row:
+                return
+            status, error, message_id, retry_at = 'sent', None, None, 0
+            try:
+                if stale:
+                    status, error = 'cancelled', 'schedule_changed'
+                elif not allowed:
+                    status, error = 'cancelled', 'preference_changed'
+                elif guard:
+                    status, error, message_id, retry_at = guard
+                elif row['has_english']:
+                    variant = json.loads(row['payload'])
+                    text_row = dict(row)
+                    if language == 'en':
+                        text_row.update(text=variant['english_text'], keyboard=variant['english_keyboard'])
+                    status, error, message_id, retry_at = await _legacy_text(bot, text_row)
+                elif row['payload']:
+                    from app.services.delivery_adapters import dispatch
+                    status, error, message_id, retry_at = await dispatch(bot, dict(row))
+                else:
+                    status, error, message_id, retry_at = await _legacy_text(bot, row)
+            except TelegramRetryAfter as exc:
+                status = 'retry' if row['attempts'] < 7 else 'failed'
+                retry_at = time.time() + max(float(exc.retry_after), min(30 * 2**row['attempts'], 3600))
+                error = 'rate_limited'
+            except TelegramForbiddenError:
+                status, error = 'blocked', 'telegram_forbidden'
+            except TelegramBadRequest as exc:
+                # A bare error code makes a rejected photo impossible to diagnose
+                # after the request has finished. Telegram's description is the
+                # only source of the specific 400 reason (caption, image, etc.).
+                from app.services.error_alerts import redact
+                detail = redact(' '.join(str(getattr(exc, 'message', '') or '').split()))[:300]
+                status, error = 'failed', f'telegram_bad_request: {detail}' if detail else 'telegram_bad_request'
+                logger.warning('Telegram rejected delivery event=%s recipient=%s: %s',
+                               row['event_key'], row['telegram_id'], detail or 'Bad Request')
+            except (TelegramNetworkError, TelegramServerError, TimeoutError):
+                status, error = 'unknown', 'delivery_not_confirmed'
+            except Exception:
+                logger.exception('Outbox delivery failed for %s', row['event_key'])
+                status, error = 'unknown', 'unexpected_delivery_error'
             await conn.execute(
                 'UPDATE telegram_deliveries SET status=?,error=?,message_id=?,next_attempt=?,updated=? WHERE event_key=? AND telegram_id=?',
                 (status,error,message_id,retry_at,time.time(),row['event_key'],row['telegram_id']))
             await conn.commit()
-        logger.info('Delivery event=%s recipient=%s status=%s', row['event_key'],row['telegram_id'],status)
-        await asyncio.sleep(0.05)
+            logger.info('Delivery event=%s recipient=%s status=%s', row['event_key'],row['telegram_id'],status)
+            await asyncio.sleep(0.05)
 
 
 async def _legacy_text(bot, row):
