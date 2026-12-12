@@ -43,6 +43,7 @@ def test_fia_utc_and_format():
 
 @pytest.mark.asyncio
 async def test_handover_keeps_final_standings(api_client, monkeypatch):
+    from app.api import miniapp_api
     from app.f1_data import get_season_schedule_short_async
     from app.services import prediction_service
 
@@ -56,7 +57,9 @@ async def test_handover_keeps_final_standings(api_client, monkeypatch):
             return [dict(round=23, race_start_utc="2026-12-06T13:00:00Z")]
         return await get_season_schedule_short_async(year)
 
+    monkeypatch.setattr(miniapp_api, "datetime", Clock)
     monkeypatch.setattr(race_schedule, "datetime", Clock)
+    assert (await api_client.get("/api/seasons")).json() == {"current": 2026, "latest": 2027}
     monkeypatch.setattr(race_schedule, "get_season_schedule_short_async", schedule)
     monkeypatch.setattr(prediction_service, "get_season_schedule_short_async", schedule)
     home = (await api_client.get("/api/next-race")).json()
@@ -68,6 +71,13 @@ async def test_handover_keeps_final_standings(api_client, monkeypatch):
         items = (await api_client.get(url)).json()["sessions"]
         assert [s["name"] for s in items] == ["Практика 1", "Спринт-квалификация", "Спринт", "Квалификация", "Гонка"]
         assert items[-1]["utc_iso"] == home["race_start_utc"]
+    shanghai = (await api_client.get("/api/weekend-schedule?season=2027&round_number=5")).json()
+    assert [s["name"] for s in shanghai["sessions"]] == [
+        "Практика 1", "Практика 2", "Практика 3", "Квалификация", "Гонка",
+    ]
+    vegas = await api_client.get("/api/calendar/weekend.ics?season=2027&round=22")
+    assert vegas.text.count("DTSTART:") == 5
+    assert "DTSTART:20271121T040000Z" in vegas.text
 
 
 @pytest.mark.asyncio

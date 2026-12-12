@@ -702,7 +702,7 @@ async def api_season(
 ):
     if season is None:
         season = datetime.now().year
-    snapshot = calendars.calendar(season) if season in calendars.PUBLISHED else None
+    snapshot = await asyncio.to_thread(calendars.calendar, season) if season in calendars.PUBLISHED else None
     races = calendars.races(snapshot) if snapshot else await get_season_schedule_short_async(season)
     # Защита от "застывшего" async-кеша расписания (иногда обрезается до первых этапов).
     # Для текущего/будущего сезона при слишком коротком списке пробуем свежий sync-source.
@@ -2537,7 +2537,8 @@ async def serve_mpa_or_static(full_path: str):
             if not path.is_relative_to(root):
                 raise HTTPException(404, "Page not found")
             if path.is_file():
-                return FileResponse(str(path))
+                headers = {"Cache-Control": "no-cache"} if path.suffix == ".html" else None
+                return FileResponse(str(path), headers=headers)
         except (ValueError, RuntimeError, OSError):
             raise HTTPException(404, "Page not found") from None
     raise HTTPException(404, "Page not found")

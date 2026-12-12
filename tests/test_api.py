@@ -1694,7 +1694,10 @@ async def test_spa_confines_files_to_web_root(tmp_path, monkeypatch):
     (tmp_path / "outside").write_text("private")
     (root / "external").symlink_to(tmp_path / "outside")
     monkeypatch.setattr(api, "WEB_DIR", root)
-    assert (await api.serve_mpa_or_static("season")).path == str(root / "index.html")
+    for route in ("", "season", "predictions"):
+        response = await api.serve_mpa_or_static(route)
+        assert response.path == str(root / "index.html")
+        assert response.headers["cache-control"] == "no-cache"
     for path in ("../outside", str(tmp_path / "outside"), "external", "api/missing"):
         with pytest.raises(HTTPException) as error:
             await api.serve_mpa_or_static(path)
