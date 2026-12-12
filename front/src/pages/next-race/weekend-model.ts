@@ -65,6 +65,13 @@ export function availableResults(sessions: SessionItem[], now: number) {
   });
 }
 
+export function defaultResultSession(sessions: SessionItem[], selected: string, now: number) {
+  if (selected) return selected;
+  const race = sessions.find(item => weekendSession(item.name)?.id === 'race');
+  if (race && (sessionStart(race) ?? Infinity) <= now) return 'race';
+  return weekendResultGroups(sessions)[0]?.sessions[0]?.id || '';
+}
+
 export function weekendResultGroups(sessions: SessionItem[]) {
   const definitions = [
     { id: 'practice', label: 'Практика', ids: ['fp1', 'fp2', 'fp3'], labels: ['P1', 'P2', 'P3'] },

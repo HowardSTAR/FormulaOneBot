@@ -2,7 +2,7 @@ import { calendarWeekendLink, calendarResultsLink } from '../src/helpers/seasonC
 import { calendarPreviewStage } from './fixtures/calendar.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { weekendResultGroups } from '../src/pages/next-race/weekend-model.ts';
+import { defaultResultSession, weekendResultGroups } from '../src/pages/next-race/weekend-model.ts';
 
 test('sprint weekends group one practice, SQ/SR and qualifying/race', () => {
   const groups = weekendResultGroups(['Практика 1','Спринт-квалификация','Спринт','Квалификация','Гонка'].map(name => ({ name })));
@@ -29,4 +29,16 @@ test('both calendar actions and demo data refer to the clicked Singapore stage, 
   assert.equal(calendarPreviewStage(2026, 19)!.event_name, 'United States Grand Prix');
   assert.equal(calendarPreviewStage(2025, 18)!.season, 2025);
   assert.equal(calendarPreviewStage(2026, 1), null);
+});
+
+test('Abu Dhabi defaults to race classification and honors direct session links', () => {
+  const sessions = [
+    { name: 'Практика 1', utc_iso: '2026-12-04T10:30:00Z' },
+    { name: 'Квалификация', utc_iso: '2026-12-05T14:00:00Z' },
+    { name: 'Гонка', utc_iso: '2026-12-06T13:00:00Z' },
+  ];
+  const after = Date.parse('2026-12-12T12:00Z');
+  assert.equal(defaultResultSession(sessions, '', after), 'race');
+  for (const id of ['fp1', 'quali', 'race']) assert.equal(defaultResultSession(sessions, id, after), id);
+  assert.equal(defaultResultSession(sessions, '', Date.parse('2026-12-04T14:00Z')), 'fp1');
 });

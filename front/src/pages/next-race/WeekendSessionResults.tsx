@@ -7,7 +7,7 @@ import { CustomSelect } from '../../components/CustomSelect';
 import { apiRequest } from '../../helpers/api';
 import { SessionClassification } from '../../components/SessionClassification';
 import type { SessionResultKind, SessionResultRow } from '../../helpers/sessionClassification';
-import { matchesWeekendResult, sessionStart, weekendSession, weekendSessionLink, weekendResultGroups } from './weekend-model';
+import { defaultResultSession, matchesWeekendResult, sessionStart, weekendSession, weekendSessionLink, weekendResultGroups } from './weekend-model';
 import './weekend-results.css';
 
 type Response = { season?: number; round?: number | null; session?: number; results?: SessionResultRow[] };
@@ -22,7 +22,7 @@ export function WeekendSessionResults({ season, round, eventName, sessions, sele
   const fromCalendar = params.get('from') === 'calendar';
   const title = useRef<HTMLHeadingElement>(null);
   const groups = weekendResultGroups(sessions);
-  const activeSession = selected || groups[0]?.sessions[0]?.id || '';
+  const activeSession = defaultResultSession(sessions, selected, now);
   const group = groups.find(item => item.sessions.some(session => session.id === activeSession));
   const session = sessions.find(item => weekendSession(item.name)?.id === activeSession);
   const target = session && weekendSession(session.name);
@@ -58,17 +58,17 @@ export function WeekendSessionResults({ season, round, eventName, sessions, sele
     <div className="weekend-session-title"><h1 ref={title} tabIndex={-1}>{session ? translatePage("Результаты") : translatePage("Сессия не найдена")}</h1><p>{eventName} · {season}{translatePage(" · этап ")}{round}</p></div>
     {groups.length > 0 && <section className="weekend-result-controls" aria-label={translatePage("Выбор результатов")}>
       <div className="weekend-session-select"><CustomSelect ariaLabel={translatePage("Раздел результатов")} options={options} value={group?.id || ''}
-        onChange={value => { const first = groups.find(item => item.id === value)?.sessions[0]; if (first) navigate(sessionLink(first.session.name), { preventScrollReset: true }); }} /></div>
+        onChange={value => { const items = groups.find(item => item.id === value)?.sessions; const target = items?.find(item => item.id === defaultResultSession(sessions, '', now)) ?? items?.[0]; if (target) navigate(sessionLink(target.session.name), { preventScrollReset: true }); }} /></div>
       {group && <GlassSwitch className="weekend-result-switch" label={translatePage("Сессии: {{0}}", [(group.label)])} selected={activeSession} replace
         items={group.sessions.map(item => ({ id: item.id, label: item.label, to: sessionLink(item.session.name) }))} />}
 
-      {session && <p className="weekend-result-session-name">{session.name}</p>}
+      {session && group?.id !== 'weekend' && <p className="weekend-result-session-name">{translatePage(session.name)}</p>}
     </section>}
     {!target || !started ? <p className="weekend-empty" role="status">{translatePage("Результаты этой сессии пока недоступны. Выберите прошедшую сессию или вернитесь к расписанию.")}</p>
       : loading || !state ? <div className="weekend-result-loading" role="status">{translatePage("Загружаем классификацию…")}<div aria-hidden="true"><span /><span /><span /></div></div>
       : state.status === 'error' ? <div className="weekend-result-feedback" role="alert"><p>{translatePage(state.message)}</p><button type="button" className="weekend-button" onClick={() => { setAttempt(value => value + 1); }}>{translatePage("Повторить загрузку")}</button></div>
       : !state.rows.length ? <p className="weekend-empty" role="status">{translatePage("Классификация выбранной сессии ещё не опубликована. Источник может обновить её с задержкой после финиша.")}</p>
-      : <SessionClassification rows={state.rows} kind={(practice ? 'practice' : activeSession) as SessionResultKind} season={season} label={session.name} />}
+      : <SessionClassification rows={state.rows} kind={(practice ? 'practice' : activeSession) as SessionResultKind} season={season} label={translatePage(session.name)} />}
 
   </main>;
 }
