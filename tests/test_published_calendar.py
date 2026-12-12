@@ -53,7 +53,7 @@ async def test_handover_keeps_final_standings(api_client, monkeypatch):
 
     async def schedule(year):
         if year == 2026:
-            return [dict(round=22, race_start_utc="2026-12-06T13:00:00Z")]
+            return [dict(round=23, race_start_utc="2026-12-06T13:00:00Z")]
         return await get_season_schedule_short_async(year)
 
     monkeypatch.setattr(race_schedule, "datetime", Clock)

@@ -1,12 +1,13 @@
 import { useLanguage as usePageLanguage } from '../../helpers/language';
-import { localDateTime, optionalNumber, timezoneName } from '../../helpers/presentation';
+import { optionalNumber, timezoneName } from '../../helpers/presentation';
 import { useState, useEffect, useCallback, useMemo, useRef, useLayoutEffect } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { AnimatedTrackMap } from "../../components/AnimatedTrackMap";
 import { BackButton } from "../../components/BackButton";
 import { YearSelect } from "../../components/YearSelect";
 import { apiRequest } from "../../helpers/api";
-import { getDisplayTimezone } from "../../helpers/timezone";
+import { useHeroData } from '../../context/useHeroData';
+import { useSeasonYears } from '../../helpers/useSeasonYears';
 import { getCircuitInsightsRu } from "../../assets/circuitInsightsRu";
 import { visibleInterval } from "../../helpers/visibleInterval";
 import { PageFeedback } from '../../components/PageFeedback';
@@ -19,9 +20,7 @@ import { RaceFlagBackdrop } from '../../components/RaceFlagBackdrop';
 import '../index/home-controls.css';
 import './season.css';
 
-const currentRealYear = new Date().getFullYear();
-
-type SeasonResponse = { races?: Race[] };
+type SeasonResponse = { season: number; races?: Race[]; synced_at?: string | null; verified?: string };
 type RaceResult = {
   position: number;
   code: string;
@@ -45,11 +44,16 @@ const RACE_RESULTS_MIN_AGE_MS = 2 * 60 * 60 * 1000;
 function SeasonPage() {
   const { t: translatePage, locale: interfaceLocale } = usePageLanguage();
   const [searchParams, setSearchParams] = useSearchParams();
-  const {year, round: selectedRound, filter} = readCalendarQuery(searchParams, currentRealYear);
+  const years = useSeasonYears();
+  const ready = years !== null;
+  const currentRealYear = years?.current ?? new Date().getUTCFullYear();
+  const latest = years?.latest ?? currentRealYear;
+  const {year, round: selectedRound, filter} = readCalendarQuery(searchParams, latest);
+  const [sync, setSync] = useState<Pick<SeasonResponse, 'synced_at' | 'verified'>>({});
   const calendarRequest = useRef(0);
   const [races, setRaces] = useState<Race[]>([]);
   const [loadedYear, setLoadedYear] = useState<number | null>(null);
-  const userTz = getDisplayTimezone();
+  const { userTz } = useHeroData();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [emptyMessage, setEmptyMessage] = useState<string | null>(null);
@@ -62,22 +66,30 @@ function SeasonPage() {
   const isLoading = loading || loadedYear !== year;
   const filterParams = (value: CalendarFilter) => {
     const next = new URLSearchParams(searchParams);
+    next.set('year', String(year));
     next.set('filter', value);
     if (!filteredCalendar(activeRaces, calendarState.statusByRound, value).some(race => race.round === selectedRound)) next.delete('round');
     return next;
   };
   const setFilter = (value: CalendarFilter) => setSearchParams(filterParams(value), { replace: true });
 
-  const loadCalendar = useCallback(async (season: number) => {
+  const loadCalendar = useCallback(async (season: number, background = false) => {
     const request = ++calendarRequest.current;
-    setLoading(true);
-    setError(null);
-    setEmptyMessage(null);
-    setLatestReadyRound(null);
-    setPodiums({});
+    if (!background) {
+      setLoading(true);
+      setError(null);
+      setEmptyMessage(null);
+      setLatestReadyRound(null);
+      setPodiums({});
+    }
     try {
       const data = await apiRequest<SeasonResponse>("/api/season", { season });
       if (request !== calendarRequest.current) return;
+      if (data.season !== season) throw new Error('Расписание не найдено');
+      if (background && !data.races?.length) return;
+      setSync({ synced_at: data.synced_at, verified: data.verified });
+      setError(null);
+      setEmptyMessage(null);
       if (!data.races || data.races.length === 0) {
         setRaces([]);
         setEmptyMessage("Расписание не найдено");
@@ -87,6 +99,7 @@ function SeasonPage() {
       }
     } catch (e) {
       if (request !== calendarRequest.current) return;
+      if (background) return;
       console.error(e);
       setError(e instanceof Error ? e.message : "Ошибка загрузки");
       setRaces([]);
@@ -96,14 +109,16 @@ function SeasonPage() {
   }, []);
 
   useEffect(() => {
+    if (!ready) return;
     void loadCalendar(year);
-    return () => { calendarRequest.current += 1; };
-  }, [year, loadCalendar]);
+    const stop = visibleInterval(() => void loadCalendar(year, true), 300000);
+    return () => { stop(); calendarRequest.current += 1; };
+  }, [year, ready, loadCalendar]);
 
   const updateYear = useCallback((y: number) => {
     setPodiums({});
-    setSearchParams(y === currentRealYear ? {} : { year: String(y) }, { replace: true });
-  }, [setSearchParams]);
+    setSearchParams(y === latest ? {} : { year: String(y) }, { replace: true });
+  }, [latest, setSearchParams]);
 
   useEffect(() => {
     if (year !== currentRealYear || loadedYear !== year || races.length === 0) {
@@ -157,24 +172,12 @@ function SeasonPage() {
       cancelled = true;
       stop();
     };
-  }, [races, year, loadedYear]);
+  }, [races, year, loadedYear, currentRealYear]);
 
   useEffect(() => visibleInterval(() => setCalendarNowMs(Date.now()), 60_000), []);
 
   const handleYearChange = (y: number) => {
-    if (y > currentRealYear) {
-      setEmptyMessage("Мы не умеем смотреть в будущее");
-      setRaces([]);
-      setLoading(false);
-      return;
-    }
-    if (y < 1950) {
-      setEmptyMessage("Тогда гонок ещё не было");
-      setRaces([]);
-      setLoading(false);
-      return;
-    }
-    updateYear(y);
+    if (y >= 1950 && y <= latest) updateYear(y);
   };
 
   const calendarState = useMemo(() => getCalendarState(loadedYear === year ? races : [], year, calendarNowMs, latestReadyRound), [calendarNowMs, latestReadyRound, races, year, loadedYear]);
@@ -194,9 +197,12 @@ function SeasonPage() {
       })
     : null;
 
-  const selectedDateLabel = selectedRace ? raceDateParts(selectedRace, userTz).label : '—';
-  const selectedResultsHref = selectedRace ? calendarResultsLink(selectedRace, year) : null;
-  const formatSessionTime = (iso?: string | null): string => localDateTime(iso, userTz);
+  const selectedDateLabel = selectedRace ? raceDateParts(selectedRace, userTz, interfaceLocale).label : '—';
+  const selectedResultsHref = selectedRace && (isCompletedStatus(selectedStatus) || selectedStatus === 'weekend' || selectedStatus === 'live')
+    ? calendarResultsLink(selectedRace, year) : null;
+  const formatSessionTime = (iso?: string | null): string => iso ? new Date(iso).toLocaleString(interfaceLocale, {
+    timeZone: userTz, day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit',
+  }) : '—';
   const loadPodium = useCallback(async (round: number) => {
     const request = calendarRequest.current;
     if (podiums[round]?.loading || podiums[round]?.results.length) return;
@@ -251,6 +257,7 @@ function SeasonPage() {
     focusRound.current = race.round;
     setSearchParams(previous => {
       const next = new URLSearchParams(previous);
+      next.set('year', String(year));
       next.set('round', String(race.round));
       return next;
     }, { replace: true });
@@ -265,11 +272,12 @@ function SeasonPage() {
       <header className="calendar-heading">
         <div>
           <h1>{translatePage("Календарь")}</h1>
-          <p>{translatePage("Гоночные уик-энды Формулы-1 · ")}{year}</p>
+          {!isLoading && !error && sync.synced_at && <p>{translatePage("Синхронизация")} · <time dateTime={sync.synced_at}>{formatSessionTime(sync.synced_at)}</time></p>}
+          {!isLoading && !error && !sync.synced_at && sync.verified && <p>{translatePage("Проверено по FIA")} · {new Date(sync.verified).toLocaleDateString(interfaceLocale, {timeZone: 'UTC'})}</p>}
         </div>
         <div className="calendar-year">
           <YearSelect value={year} onChange={handleYearChange} minYear={1950}
-            maxYear={currentRealYear} ariaLabel={translatePage("Сезон календаря")} showCurrentYearBtn={year !== currentRealYear} />
+            maxYear={latest} ariaLabel={translatePage("Сезон календаря")} showCurrentYearBtn={year !== currentRealYear} />
         </div>
       </header>
 
@@ -280,7 +288,7 @@ function SeasonPage() {
             ['past', 'Прошедшие', 'history', completedRacesCount],
             ['all', 'Весь сезон', 'calendar', activeRaces.length],
           ] as const).map(([value, label, icon, count]) => ({
-            id: value, icon, label: !isLoading && !error ? `${label}: ${count}` : label,
+            id: value, icon, label: !isLoading && !error ? `${translatePage(label)}: ${count}` : translatePage(label),
             to: `/season?${filterParams(value)}`,
           }))} />
         {!isLoading && !error && activeRaces.length > 0 && <p className="calendar-season-total">{completedRacesCount}{translatePage(" из ")}{activeRaces.length}{translatePage(" этапов завершено")}</p>}
@@ -310,7 +318,7 @@ function SeasonPage() {
                 <div className="calendar-race-copy">
                   <h2 id="calendar-selected-name" ref={selectedHeading} tabIndex={-1}>{selectedRace.event_name}</h2>
                   <p className="calendar-venue">{[selectedRace.location, selectedRace.country].filter(Boolean).filter((part, index, parts) => parts.indexOf(part) === index).join(', ')}</p>
-                  <p className="calendar-round-status">{translatePage("Этап ")}{selectedRace.round}<span className={`calendar-status calendar-status--${selectedStatus}`}>{calendarStatusLabel[selectedStatus ?? 'unknown']}</span></p>
+                  <p className="calendar-round-status">{translatePage("Этап ")}{selectedRace.round}<span className={`calendar-status calendar-status--${selectedStatus}`}>{translatePage(calendarStatusLabel[selectedStatus ?? 'unknown'])}</span></p>
                 </div>
                 <div className="calendar-track" aria-hidden="true">
                   <AnimatedTrackMap eventName={selectedRace.event_name} location={selectedRace.location} season={year}
@@ -318,12 +326,12 @@ function SeasonPage() {
                 </div>
               </div>
               <div className="calendar-race-start">
-                <div><span>{translatePage("Гонка")}</span><strong>{selectedDateLabel}<span>{parseRaceTime(selectedRace.race_start_utc) !== null ? new Intl.DateTimeFormat(interfaceLocale, { timeZone: userTz, hour: '2-digit', minute: '2-digit' }).format(new Date(selectedRace.race_start_utc!)) : translatePage("Время уточняется")}</span></strong><small>{timezoneName(userTz)}</small></div>
+                <div><span>{translatePage("Гонка")}</span><strong>{selectedDateLabel}<span>{parseRaceTime(selectedRace.race_start_utc) !== null ? new Intl.DateTimeFormat(interfaceLocale, { timeZone: userTz, hour: '2-digit', minute: '2-digit' }).format(new Date(selectedRace.race_start_utc!)) : translatePage("Время уточняется")}</span></strong><small>{timezoneName(userTz, selectedRace.race_start_utc ? new Date(selectedRace.race_start_utc) : undefined, translatePage)}</small></div>
                 <Link className="calendar-primary" to={calendarWeekendLink(selectedRace, year)}>{translatePage("Открыть уик-энд")}<CalendarChevron /></Link>
               </div>
             </div>
             {selectedRace.is_cancelled ? <p className="calendar-cancelled-note">{translatePage("Этап отменён. Указанные даты сохранены для справки.")}</p> : <details className="calendar-disclosure">
-              <summary><span>{translatePage("Расписание сессий")}<small>{timezoneName(userTz)}</small></span><CalendarChevron /></summary>
+              <summary><span>{translatePage("Расписание сессий")}<small>{timezoneName(userTz, selectedRace.race_start_utc ? new Date(selectedRace.race_start_utc) : undefined, translatePage)}</small></span><CalendarChevron /></summary>
               <dl className="calendar-sessions">
                 {selectedSessions.map(session => <div key={session.key} className={session.key === 'race' ? 'calendar-session-race' : ''}>
                   <dt><GlossaryText>{session.label}</GlossaryText></dt>
@@ -360,14 +368,14 @@ function SeasonPage() {
           <ol className="calendar-stages">
             {visibleRaces.map(race => {
               const status = calendarState.statusByRound.get(race.round) || 'future';
-              const date = raceDateParts(race, userTz);
+              const date = raceDateParts(race, userTz, interfaceLocale);
               const selected = selectedRace.round === race.round;
               return <li key={race.round}>
                 <button type="button" className={`calendar-stage race-flag-scene${selected ? ' is-selected' : ''}`}
                   aria-label={translatePage("Выбрать этап {{0}}: {{1}}", [(race.round), (race.event_name)])} aria-pressed={selected} aria-controls="calendar-overview" onClick={() => selectRace(race)}>
                   <RaceFlagBackdrop country={race.country} eventName={race.event_name} />
                   <span className="calendar-stage-date"><strong>{date.day}</strong><span>{date.month}</span></span>
-                  <span className="calendar-stage-info"><span className="calendar-stage-meta">{translatePage("Этап ")}{race.round}{race.sprint_start_utc && <span>{translatePage("Спринт")}</span>}</span><strong>{race.event_name.replace(/Grand Prix/gi, 'GP')}</strong><span className="calendar-stage-location">{race.location}</span><span className={`calendar-status calendar-status--${status}`}>{calendarStatusLabel[status]}</span></span>
+                  <span className="calendar-stage-info"><span className="calendar-stage-meta">{translatePage("Этап ")}{race.round}{race.sprint_start_utc && <span>{translatePage("Спринт")}</span>}</span><strong>{race.event_name.replace(/Grand Prix/gi, 'GP')}</strong><span className="calendar-stage-location">{race.location}</span><span className={`calendar-status calendar-status--${status}`}>{translatePage(calendarStatusLabel[status])}</span></span>
                   <CalendarChevron />
                 </button>
               </li>;

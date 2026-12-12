@@ -86,6 +86,7 @@ test('only obsolete blanket warning is removed after all facts confirmed', () =>
   assert.equal(presentation.confirmedFactsNote(note, items.slice(1)), note);
 });
 test('race link opens requested stage, and explicit latest stays latest', () => {
+  assert.equal(readSessionFilters(new URLSearchParams('season=2027&round=1'),1950,2026,2027).season,2027);
   assert.deepEqual(readSessionFilters(new URLSearchParams('season=1997&round=4'),1950,2026), {season:1997, selectedRound:4, mode:'archive'});
   assert.equal(readSessionFilters(new URLSearchParams('round=15&mode=latest')).mode, 'latest');
   for (const query of ['season=2000junk&round=3junk','season=-1&round=-5','season=9999&round=999']) assert.equal(readSessionFilters(new URLSearchParams(query),1950,2026).selectedRound, null);

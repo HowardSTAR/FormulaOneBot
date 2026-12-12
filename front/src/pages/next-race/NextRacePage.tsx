@@ -7,7 +7,9 @@ import { DetailedTrackMap } from '../../components/DetailedTrackMap';
 import { CalendarDownload } from '../../components/CalendarDownload';
 import { getCircuitInsightsRu } from '../../assets/circuitInsightsRu';
 import { apiRequest } from '../../helpers/api';
-import { getDisplayTimezone, formatTimezoneLabel } from '../../helpers/timezone';
+import { useHeroData } from '../../context/useHeroData';
+import { visibleInterval } from '../../helpers/visibleInterval';
+import { formatTimezoneLabel } from '../../helpers/timezone';
 import { useVisibleClock } from '../../helpers/useVisibleClock';
 import type { NextRaceResponse, SessionItem } from '../../context/HeroDataContext';
 import { sessionStart, sortedWeekend, stageSelection, matchesWeekendStage, weekendSession, weekendSessionLink, type StageSelection } from './weekend-model';
@@ -42,7 +44,7 @@ function WeekendContent({ selection }: { selection: Exclude<StageSelection, { ki
   const [revision, setRevision] = useState(0);
   const selectedSession = params.get('session');
   const previousSession = useRef(selectedSession);
-  const timezone = getDisplayTimezone();
+  const { userTz: timezone } = useHeroData();
   const now = useVisibleClock(30000);
   const retry = () => { setState({ status: 'loading' }); setRevision(value => value + 1); };
 
@@ -78,11 +80,13 @@ function WeekendContent({ selection }: { selection: Exclude<StageSelection, { ki
         }
         if (active) setState({ status: 'ready', race, sessions: sortedWeekend(sessions), scheduleFailed });
       } catch (error) {
-        if (active) setState({ status: 'error', message: error instanceof Error ? error.message : 'Не удалось загрузить этап.' });
+        if (active) setState(previous => previous.status === 'ready' && previous.race.season === season && previous.race.round === round
+          ? previous : { status: 'error', message: error instanceof Error ? error.message : 'Не удалось загрузить этап.' });
       }
     };
     void load();
-    return () => { active = false; };
+    const stop = visibleInterval(() => setRevision(value => value + 1), 300000);
+    return () => { active = false; stop(); };
   }, [season, round, revision]);
 
   const profileState = useCircuitProfile(state.status === 'ready' ? state.race.season : undefined, state.status === 'ready' ? state.race.round : undefined, state.status === 'ready' ? state.race.event_name : undefined);
@@ -119,15 +123,15 @@ function WeekendContent({ selection }: { selection: Exclude<StageSelection, { ki
         <WeekendCircuitStats insights={insights} limit={3} />
       </div>
       <div className="weekend-race-start"><span>{race.is_cancelled ? translatePage("Статус") : translatePage("Старт гонки")}</span>
-        {race.is_cancelled ? <strong>{translatePage("Отменён организатором")}</strong> : raceStart ? <time dateTime={raceStart}><span className="weekend-start-date">{new Date(raceStart).toLocaleDateString(interfaceLocale, { timeZone: timezone, day: 'numeric', month: 'long' })}</span><strong className="weekend-start-time">{new Date(raceStart).toLocaleTimeString(interfaceLocale, { timeZone: timezone, hour: '2-digit', minute: '2-digit' })}</strong><span className="weekend-timezone">{formatTimezoneLabel(timezone)}</span></time> : publishedDate ? <time dateTime={publishedDate}><strong>{new Date(publishedDate).toLocaleDateString(interfaceLocale, { timeZone: 'UTC', day: 'numeric', month: 'long' })}</strong><span className="weekend-timezone">{translatePage("Время уточняется")}</span></time> : <strong>{translatePage("Время уточняется")}</strong>}
+        {race.is_cancelled ? <strong>{translatePage("Отменён организатором")}</strong> : raceStart ? <time dateTime={raceStart}><span className="weekend-start-date">{new Date(raceStart).toLocaleDateString(interfaceLocale, { timeZone: timezone, day: 'numeric', month: 'long' })}</span><strong className="weekend-start-time">{new Date(raceStart).toLocaleTimeString(interfaceLocale, { timeZone: timezone, hour: '2-digit', minute: '2-digit' })}</strong><span className="weekend-timezone">{formatTimezoneLabel(timezone, interfaceLocale)}</span></time> : publishedDate ? <time dateTime={publishedDate}><strong>{new Date(publishedDate).toLocaleDateString(interfaceLocale, { timeZone: 'UTC', day: 'numeric', month: 'long' })}</strong><span className="weekend-timezone">{translatePage("Время уточняется")}</span></time> : <strong>{translatePage("Время уточняется")}</strong>}
       </div>
       <div className="weekend-track">
-        {race.event_name ? <DetailedTrackMap key={`${race.event_name}:${race.season}`} eventName={race.event_name} location={race.location} season={race.season ?? 0} triggerLabel="Статистика трассы" dialogTitle={circuitProfile?.name} preview={<AnimatedTrackMap fitRoute eventName={race.event_name} location={race.location} season={race.season} className="weekend-track-map" svgClassName="weekend-track-svg" loadingClassName="weekend-track-loading" />}><WeekendCircuitInfo insights={insights} profile={circuitProfile} season={race.season ?? 0} loading={profileState.loading} error={profileState.error} retry={profileState.retry} /></DetailedTrackMap> : <p>{translatePage("Схема появится после публикации этапа.")}</p>}
+        {race.event_name ? <DetailedTrackMap key={`${race.event_name}:${race.season}`} eventName={race.event_name} location={race.location} season={race.season ?? 0} triggerLabel={translatePage("Статистика трассы")} dialogTitle={circuitProfile?.name} preview={<AnimatedTrackMap fitRoute eventName={race.event_name} location={race.location} season={race.season} className="weekend-track-map" svgClassName="weekend-track-svg" loadingClassName="weekend-track-loading" />}><WeekendCircuitInfo insights={insights} profile={circuitProfile} season={race.season ?? 0} loading={profileState.loading} error={profileState.error} retry={profileState.retry} /></DetailedTrackMap> : <p>{translatePage("Схема появится после публикации этапа.")}</p>}
       </div>
     </section>
 
     <section className="weekend-schedule weekend-panel" aria-labelledby="weekend-schedule-title">
-      <header className="weekend-section-head"><div><h2 id="weekend-schedule-title">{translatePage("Расписание сессий")}</h2><p>{formatTimezoneLabel(timezone)}{translatePage(" · все даты в вашем часовом поясе")}</p></div>
+      <header className="weekend-section-head"><div><h2 id="weekend-schedule-title">{translatePage("Расписание сессий")}</h2><p>{formatTimezoneLabel(timezone, interfaceLocale)}{translatePage(" · все даты в вашем часовом поясе")}</p></div>
         {!race.is_cancelled && <CalendarDownload title={race.event_name || translatePage("Этап")} season={race.season ?? 0} round={race.round ?? 0} sessions={sessions} />}
       </header>
       {race.is_cancelled ? <p className="weekend-empty">{translatePage("Этап отменён. Сессии не состоятся.")}</p> : scheduleFailed ? <div className="weekend-empty" role="status"><p>{translatePage("Сведения об этапе загружены, но расписание сейчас недоступно.")}</p><button type="button" className="weekend-secondary" onClick={retry}>{translatePage("Повторить загрузку")}</button></div> : !sessions.length ? <p className="weekend-empty">{translatePage("Расписание пока не опубликовано.")}</p> : <ol className="weekend-timetable">
@@ -139,7 +143,7 @@ function WeekendContent({ selection }: { selection: Exclude<StageSelection, { ki
             ? weekendSessionLink(race.season, race.round, session.name) : null;
           const content = <>
             <span className="weekend-session-day">{date ? <><strong>{date.toLocaleDateString(interfaceLocale, { timeZone: timezone, day: 'numeric' })}</strong><span>{date.toLocaleDateString(interfaceLocale, { timeZone: timezone, weekday: 'short', month: 'short' })}</span></> : translatePage("Дата уточняется")}</span>
-            <span className="weekend-session-name">{session.name}<span className="weekend-session-start">{date ? <time dateTime={session.utc_iso}>{date.toLocaleTimeString(interfaceLocale, { timeZone: timezone, hour: '2-digit', minute: '2-digit' })}</time> : translatePage("Время уточняется")}</span>{session === next && <small>{translatePage("Следующая сессия")}</small>}</span>
+            <span className="weekend-session-name">{translatePage(session.name)}<span className="weekend-session-start">{date ? <time dateTime={session.utc_iso}>{date.toLocaleTimeString(interfaceLocale, { timeZone: timezone, hour: '2-digit', minute: '2-digit' })}</time> : translatePage("Время уточняется")}</span>{session === next && <small>{translatePage("Следующая сессия")}</small>}</span>
             {resultLink && <span className="weekend-session-result">{translatePage("Результаты ")}<span aria-hidden="true">›</span></span>}
           </>;
           return <li key={`${session.name}:${session.utc_iso || index}`} className={session === next ? 'is-next' : undefined}>

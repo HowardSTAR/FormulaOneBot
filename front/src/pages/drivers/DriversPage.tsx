@@ -12,7 +12,7 @@ import '../index/home-team-colors.css';
 import '../../assets/entrant-highlight.css';
 import './drivers.css';
 
-const currentRealYear = new Date().getFullYear();
+import { useSeasonYears } from '../../helpers/useSeasonYears';
 const numberFormat = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 1 });
 
 type Driver = {
@@ -53,7 +53,10 @@ function DriversPage() {
   const { t: translatePage } = usePageLanguage();
   const [searchParams, setSearchParams] = useSearchParams();
   const requestedYear = Number(searchParams.get('year'));
-  const year = Number.isInteger(requestedYear) && requestedYear >= 1950 && requestedYear <= currentRealYear
+  const years = useSeasonYears();
+  const currentRealYear = years?.current ?? new Date().getUTCFullYear();
+  const latest = years?.latest ?? currentRealYear + Number(requestedYear === currentRealYear + 1);
+  const year = Number.isInteger(requestedYear) && requestedYear >= 1950 && requestedYear <= latest
     ? requestedYear : currentRealYear;
   const [drivers, setDrivers] = useState<Driver[]>([]);
   const [titleRound, setTitleRound] = useState<number | null>(null);
@@ -131,7 +134,7 @@ function DriversPage() {
           <h1>{translatePage("Пилоты")}</h1>
           <p>{translatePage("Личный зачёт Формулы-1. От первой гонки до титула.")}</p>
           <div className="drivers-tools">
-            <YearSelect value={year} onChange={updateYear} minYear={1950} maxYear={currentRealYear}
+            <YearSelect value={year} onChange={updateYear} minYear={1950} maxYear={latest}
               showCurrentYearBtn={year !== currentRealYear} ariaLabel={translatePage("Сезон личного зачёта")} />
             <Link className="drivers-history" to="/history?kind=drivers">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="M3 11a9 9 0 1 1 2.7 7.4M3 4v7h7m2-4v5l3 2" strokeLinecap="round" strokeLinejoin="round" /></svg>{translatePage("История сезонов")}</Link>
@@ -181,8 +184,8 @@ function DriversPage() {
         {isLoading && <div className="drivers-state drivers-state--loading" role="status"><div className="spinner" aria-hidden="true" /><p>{translatePage("Загрузка пилотов…")}</p></div>}
         {!isLoading && error && <PageFeedback message={translatePage(error)} retry={() => void loadDrivers(year)} />}
         {!isLoading && !error && drivers.length === 0 && <div className="drivers-state" role="status">
-          <h3>{year === currentRealYear ? translatePage("Сезон ещё не начался") : translatePage("Нет данных за этот сезон")}</h3>
-          <p>{year === currentRealYear ? translatePage("После первой гонки здесь появятся пилоты и очки.") : translatePage("Информация за {{0}} год отсутствует. Выберите другой сезон.", [(year)])}</p>
+          <h3>{year >= currentRealYear ? translatePage("Сезон ещё не начался") : translatePage("Нет данных за этот сезон")}</h3>
+          <p>{year >= currentRealYear ? translatePage("После первой гонки здесь появятся пилоты и очки.") : translatePage("Информация за {{0}} год отсутствует. Выберите другой сезон.", [(year)])}</p>
         </div>}
         {hasData && <>
           <div className="drivers-columns" aria-hidden="true"><span>{translatePage("Место")}</span><span>{translatePage("Пилот / команда")}</span><span className="drivers-columns-comparison"><span>{translatePage("Соотношение очков")}</span><span>{translatePage("Отставание")}</span></span><span>{translatePage("Последняя гонка")}</span><span>{translatePage("Очки")}</span></div>

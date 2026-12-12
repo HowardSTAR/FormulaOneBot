@@ -6,9 +6,9 @@ import { TyreIllustration, type TyreKind } from './TyreIllustration';
 import './weekend-circuit-info.css';
 
 export function WeekendCircuitStats({ insights, limit }: { insights: CircuitInsights; limit?: number }) {
-  const { t: translatePage } = usePageLanguage();
+  const { t: translatePage, language } = usePageLanguage();
   return <dl className="weekend-stats">{insights.stats.slice(0, limit).map(stat => <div key={stat.label}>
-    <dt>{translatePage(stat.label)}</dt><dd>{stat.value}{stat.hint && <small>{translatePage(stat.hint)}</small>}</dd>
+    <dt>{translatePage(stat.label)}</dt><dd>{language === 'en' ? String(stat.value).replace('км', 'km') : stat.value}{stat.hint && <small>{translatePage(stat.hint)}</small>}</dd>
   </div>)}</dl>;
 }
 

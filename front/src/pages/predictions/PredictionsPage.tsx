@@ -389,14 +389,14 @@ function PredictionsContent({ guest }: { guest: boolean }) {
         <section className="prediction-form-shell">
           <div className="prediction-round-title">
             <div><span>{translatePage("Этап ")}{current.round ?? "—"} · {current.season}</span><h2>{current.event_name || translatePage("Следующий Гран-при")}</h2></div>
-            {current.profile.completed && <span className="prediction-completion">{current.prediction && !editable ? translatePage("Ваш прогноз") : translatePage("Выбрано {{0}} из {{1}} пилотов", [(filledFields), (driverFields.length)])}</span>}
+            {current.profile.completed && current.drivers.length > 0 && <span className="prediction-completion">{current.prediction && !editable ? translatePage("Ваш прогноз") : translatePage("Выбрано {{0}} из {{1}} пилотов", [(filledFields), (driverFields.length)])}</span>}
           </div>
 
-          {!current.drivers.length && <p role="status">{translatePage("Состав пилотов на этот сезон ещё не опубликован.")}</p>}
-          {current.has_sprint && <p>{translatePage("Прогноз на спринт закрывается в начале спринт-квалификации.")}</p>}
+          {!current.drivers.length && <p className="predictions-message" role="status">{translatePage("Состав пилотов на этот сезон ещё не опубликован.")}</p>}
+          {current.has_sprint && current.drivers.length > 0 && <p className="predictions-message">{translatePage("Прогноз на спринт закрывается в начале спринт-квалификации.")}</p>}
           {!current.profile.completed && <ChampionshipForecast context={current.championship} season={current.season} drivers={current.drivers} answers={{}} conditionsOnly
             open={searchParams.get('championship') === '1'} onChange={() => {}} />}
-          {!current.profile.completed ? (
+          {!current.drivers.length && !current.prediction ? null : !current.profile.completed ? (
             <div className="prediction-name-card">
               <h3>{translatePage("Имя участника")}</h3>
               <p>{translatePage("Оно будет отображаться в общей турнирной таблице.")}</p>
@@ -449,7 +449,7 @@ function PredictionsContent({ guest }: { guest: boolean }) {
               {current.championship?.status === 'unavailable' && <p className="predictions-message">{translatePage("Условия титула временно недоступны. Основной прогноз можно сохранить.")}</p>}
               <div className="prediction-submit-row">
                 <p>{beforeOpening ? translatePage("Приём ещё не открыт. Заполнение и редактирование станут доступны после открытия; прогноз не отправлен автоматически.") : guest ? translatePage("Это только черновик в вашем браузере. Для участия нужно войти и отправить прогноз в период приёма.") : current.is_open
-                  ? current.race_day_exception ? translatePage("После старта гонки сервер заблокирует любые изменения.") : translatePage("После старта {{0}} сервер заблокирует любые изменения.", [(current.has_sprint ? "спринт-квалификации" : "квалификации")])
+                  ? current.race_day_exception ? translatePage("После старта гонки сервер заблокирует любые изменения.") : translatePage("Прогноз на топ-5 закрывается в момент старта квалификации Гран-при.")
                   : translatePage("Прогноз доступен только для просмотра.")}</p>
                 <button data-analytics-action="prediction_submit" disabled={!editable || (!guest && !formComplete) || saving || !current.round} onClick={() => void savePrediction()}>
                   {saving ? translatePage("Сохраняем…") : !editable ? beforeOpening ? translatePage("Приём ещё не открыт") : translatePage("Приём закрыт") : guest ? translatePage("Войти и сохранить черновик") : current.prediction ? translatePage("Обновить прогноз") : translatePage("Отправить прогноз")}

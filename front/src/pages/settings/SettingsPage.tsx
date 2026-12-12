@@ -12,6 +12,7 @@ import { useAuthState } from '../../helpers/auth';
 import { SettingsDayClock } from './SettingsDayClock';
 import './settings.css';
 import { Link, useBlocker } from 'react-router-dom';
+import { useHeroData } from '../../context/useHeroData';
 import { FIXED_TIMEZONE_OPTIONS, timezoneName } from '../../helpers/presentation';
 import { notificationChannels, notificationTopics, type Channel } from '../../helpers/onboarding';
 import { NOTIFY_OPTIONS, selectedIntervals, toggleInterval } from '../../helpers/reminderIntervals';
@@ -34,6 +35,7 @@ function SettingsPage({ embedded = false }: { embedded?: boolean }) {
   const { t: translatePage } = usePageLanguage();
   const auth = useAuthState();
   const { t, language } = useLanguage();
+  const { setUserTimezone } = useHeroData();
   const [timezone, setTimezone] = useState("Etc/GMT-3");
   const [notifyBefore, setNotifyBefore] = useState(60);
   const [notifyBeforeMinutes, setNotifyBeforeMinutes] = useState<number[]>([60]);
@@ -165,6 +167,7 @@ function SettingsPage({ embedded = false }: { embedded?: boolean }) {
         "POST"
       );
       setToast(true);
+      setUserTimezone(timezone);
       setSaved(draft);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Не удалось сохранить настройки");

@@ -108,6 +108,9 @@ async function executeApiRequest<T = unknown>(
   }
 
   const options: RequestInit = { method, headers, credentials: 'include' };
+  if (/^\/api\/(seasons?|next-race|weekend-schedule|race-details|predictions\/(window|current|preview))$/.test(endpoint)) {
+    options.cache = 'no-store';
+  }
 
   if (method === 'GET') {
     Object.keys(params).forEach((key) => {

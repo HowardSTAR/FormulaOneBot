@@ -14,7 +14,7 @@ import '../index/home-team-colors.css';
 import '../../assets/entrant-highlight.css';
 import './constructors.css';
 
-const currentRealYear = new Date().getFullYear();
+import { useSeasonYears } from '../../helpers/useSeasonYears';
 const minConstructorYear = 1958;
 const numberFormat = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 1 });
 type Constructor = { position: number; name: string; points: number | null; is_favorite?: boolean; constructorId?: string };
@@ -51,7 +51,10 @@ function ConstructorsPage() {
   const { t: translatePage } = usePageLanguage();
   const [searchParams, setSearchParams] = useSearchParams();
   const requestedYear = Number(searchParams.get('year'));
-  const year = Number.isInteger(requestedYear) && requestedYear >= minConstructorYear && requestedYear <= currentRealYear ? requestedYear : currentRealYear;
+  const years = useSeasonYears();
+  const currentRealYear = years?.current ?? new Date().getUTCFullYear();
+  const latest = years?.latest ?? currentRealYear + Number(requestedYear === currentRealYear + 1);
+  const year = Number.isInteger(requestedYear) && requestedYear >= minConstructorYear && requestedYear <= latest ? requestedYear : currentRealYear;
   const [teams, setTeams] = useState<Constructor[]>([]);
   const [titleRound, setTitleRound] = useState<number | null>(null);
   const [loadedYear, setLoadedYear] = useState<number | null>(null);
@@ -105,7 +108,7 @@ function ConstructorsPage() {
         <h1>{translatePage("Команды")}</h1>
         <p>{translatePage("Кубок конструкторов Формулы-1. Два пилота — один результат.")}</p>
         <div className="constructors-tools">
-          <YearSelect value={year} onChange={updateYear} minYear={minConstructorYear} maxYear={currentRealYear}
+          <YearSelect value={year} onChange={updateYear} minYear={minConstructorYear} maxYear={latest}
             showCurrentYearBtn={year !== currentRealYear} ariaLabel={translatePage("Сезон Кубка конструкторов")} />
           <Link className="constructors-history" to="/history?kind=constructors" aria-label={translatePage("Сравнить команды по сезонам")} title={translatePage("Сравнить команды по сезонам")}>
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="M4 4v16h16M7 14l4-5 4 3 5-6" strokeLinecap="round" strokeLinejoin="round" /></svg>
@@ -135,8 +138,8 @@ function ConstructorsPage() {
       {isLoading && <div className="constructors-state" role="status"><div className="spinner" aria-hidden="true" /><p>{translatePage("Загрузка команд…")}</p></div>}
       {!isLoading && error && <PageFeedback message={translatePage(error)} retry={() => void loadTeams(year)} />}
       {!isLoading && !error && teams.length === 0 && <div className="constructors-state" role="status">
-        <h3>{year === currentRealYear ? translatePage("Сезон ещё не начался") : translatePage("Нет данных за этот сезон")}</h3>
-        <p>{year === currentRealYear ? translatePage("После первой гонки здесь появятся команды и очки.") : translatePage("Информация за {{0}} год отсутствует. Выберите другой сезон.", [(year)])}</p>
+        <h3>{year >= currentRealYear ? translatePage("Сезон ещё не начался") : translatePage("Нет данных за этот сезон")}</h3>
+        <p>{year >= currentRealYear ? translatePage("После первой гонки здесь появятся команды и очки.") : translatePage("Информация за {{0}} год отсутствует. Выберите другой сезон.", [(year)])}</p>
       </div>}
       {hasData && <>
         <div className="constructors-columns" aria-hidden="true"><span>{translatePage("Место")}</span><span>{translatePage("Команда")}</span><span className="constructors-columns-comparison">{translatePage("Соотношение очков")}</span><span>{translatePage("От лидера")}</span><span>{translatePage("Очки")}</span></div>

@@ -74,7 +74,7 @@ export const calendarStatusLabel: Record<CalendarRaceStatus, string> = {
   cancelled: 'Отменён', weekend: 'Уик-энд идёт', live: 'Гонка по расписанию', pending: 'Итоги уточняются', recent: 'Прошёл',
   next: 'Ближайший этап', finished: 'Прошёл', future: 'Предстоящий этап', unknown: 'Дата уточняется',
 };
-export function raceDateParts(race: CalendarRace, timeZone: string) {
+export function raceDateParts(race: CalendarRace, timeZone: string, locale = 'ru-RU') {
   const hasTime = parseRaceTime(race.race_start_utc) !== null;
   const value = hasTime ? race.race_start_utc : race.date;
   const timestamp = parseRaceTime(value);
@@ -82,9 +82,9 @@ export function raceDateParts(race: CalendarRace, timeZone: string) {
   // A date without a time is a calendar date, not midnight in the viewer's timezone.
   const zone = hasTime ? timeZone : 'UTC';
   const date = new Date(timestamp);
-  return {day: date.toLocaleDateString('ru-RU', {timeZone: zone, day: 'numeric'}),
-    month: date.toLocaleDateString('ru-RU', {timeZone: zone, month: 'short'}).replace('.', ''),
-    label: date.toLocaleDateString('ru-RU', {timeZone: zone, day: '2-digit', month: 'short'}).replace('.', '')};
+  return {day: date.toLocaleDateString(locale, {timeZone: zone, day: 'numeric'}),
+    month: date.toLocaleDateString(locale, {timeZone: zone, month: 'short'}).replace('.', ''),
+    label: date.toLocaleDateString(locale, {timeZone: zone, day: '2-digit', month: 'short'}).replace('.', '')};
 }
 export function raceSessions(race: CalendarRace) {
   return [

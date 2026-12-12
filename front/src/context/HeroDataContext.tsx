@@ -1,4 +1,6 @@
-import { useState, useCallback, useRef, type ReactNode } from "react";
+import { useAuthState } from '../helpers/auth';
+import { visibleInterval } from '../helpers/visibleInterval';
+import { useEffect, useState, useCallback, useRef, type ReactNode } from "react";
 import { apiRequest } from "../helpers/api";
 import { HeroDataContext } from "./heroDataContextObject";
 import { getDisplayTimezone } from '../helpers/timezone';
@@ -18,6 +20,7 @@ export type NextRaceResponse = {
   country?: string;
   location?: string;
   season?: number;
+  standings_season?: number;
   round?: number;
   date?: string;
   fmt_date?: string;
@@ -38,6 +41,7 @@ type HeroDataState = {
 
 export type HeroDataContextValue = HeroDataState & {
   load: () => Promise<void>;
+  setUserTimezone: (value: string) => void;
 };
 
 const initialState: HeroDataState = {
@@ -49,6 +53,20 @@ const initialState: HeroDataState = {
 
 export function HeroDataProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<HeroDataState>(initialState);
+  const { signedIn, loaded: identityLoaded } = useAuthState();
+  const setUserTimezone = useCallback((value: string) => {
+    try { new Intl.DateTimeFormat('en', { timeZone: value }); } catch { return; }
+    setState(previous => ({ ...previous, userTz: value }));
+  }, []);
+  useEffect(() => {
+    if (!identityLoaded) return;
+    if (!signedIn) { setUserTimezone(getDisplayTimezone()); return; }
+    let active = true;
+    void apiRequest<{ timezone?: string }>('/api/account/settings').then(settings => {
+      if (active && settings.timezone) setUserTimezone(settings.timezone);
+    }).catch(() => { /* Keep device time when settings are unavailable. */ });
+    return () => { active = false; };
+  }, [identityLoaded, signedIn, setUserTimezone]);
   const pending = useRef<Promise<void> | null>(null);
 
   const load = useCallback(() => {
@@ -56,7 +74,7 @@ export function HeroDataProvider({ children }: { children: ReactNode }) {
     const request = (async () => {
       try {
         const raceData = await apiRequest<NextRaceResponse>("/api/next-race");
-        setState({ nextRace: raceData, userTz: getDisplayTimezone(), schedule: [], loaded: false });
+        let schedule: SessionItem[] = [];
 
         if (raceData.status === "ok" && raceData.season && raceData.round) {
           try {
@@ -65,16 +83,16 @@ export function HeroDataProvider({ children }: { children: ReactNode }) {
               round_number: raceData.round,
             });
             if (scheduleData?.sessions?.length) {
-              setState((prev) => ({ ...prev, schedule: scheduleData.sessions! }));
+              schedule = scheduleData.sessions;
             }
           } catch {
             // Fallback to next_session_iso/next_session_name from next-race
           }
         }
-        setState(prev => ({ ...prev, loaded: true }));
+        setState(prev => ({ ...prev, nextRace: raceData, schedule, loaded: true }));
       } catch (e) {
         console.error(e);
-        setState((prev) => ({
+        setState((prev) => prev.nextRace?.status === "ok" ? prev : ({
           ...prev,
           nextRace: { status: "error", event_name: e instanceof Error ? e.message : "Ошибка" },
           loaded: true,
@@ -85,8 +103,12 @@ export function HeroDataProvider({ children }: { children: ReactNode }) {
     return request;
   }, []);
 
+  useEffect(() => {
+    if (state.loaded) return visibleInterval(() => void load(), 300000);
+  }, [state.loaded, load]);
+
   return (
-    <HeroDataContext.Provider value={{ ...state, load }}>
+    <HeroDataContext.Provider value={{ ...state, load, setUserTimezone }}>
       {children}
     </HeroDataContext.Provider>
   );

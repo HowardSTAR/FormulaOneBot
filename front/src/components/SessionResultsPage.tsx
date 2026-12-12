@@ -20,7 +20,7 @@ const sessionTypes = { practice: 'practice', quali: 'quali', 'sprint-quali': 'sp
 export function SessionResultsPage({ kind }: { kind: SessionResultKind }) {
   const { t: translatePage } = usePageLanguage();
   const minYear = kind === 'practice' ? 2018 : kind.startsWith('sprint') ? 2021 : 1950;
-  const { season, mode, selectedRound, setSelectedRound, selectedSession } = useSessionFilters(minYear);
+  const { season, latest, mode, selectedRound, setSelectedRound, selectedSession } = useSessionFilters(minYear);
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
   const [attempt, setAttempt] = useState(0);
@@ -80,7 +80,7 @@ export function SessionResultsPage({ kind }: { kind: SessionResultKind }) {
   return <main className="weekend-page weekend-session-page">
     <header className="weekend-session-header">
       <Link className="weekend-secondary" to={`/season?year=${season}${round ? `&round=${round}` : ''}&filter=all`}><span aria-hidden="true">←</span>{translatePage(" К календарю")}</Link>
-      <div className="session-results-year"><span>{translatePage("Сезон")}</span><CustomSelect ariaLabel={translatePage("Сезон результатов")} value={season} onChange={selectSeason} options={Array.from({ length: new Date().getFullYear() - minYear + 1 }, (_,i) => ({ value: new Date().getFullYear() - i, label: String(new Date().getFullYear() - i) }))} /></div>
+      <div className="session-results-year"><span>{translatePage("Сезон")}</span><CustomSelect ariaLabel={translatePage("Сезон результатов")} value={season} onChange={selectSeason} options={Array.from({ length: latest - minYear + 1 }, (_,i) => ({ value: latest - i, label: String(latest - i) }))} /></div>
     </header>
     <div className="weekend-session-title"><h1>{translatePage(labels[kind])}</h1><p>{data?.race_info?.event_name || selectedRace?.event_name || translatePage("Результаты сессии")} · {season}{round ? translatePage(" · этап {{0}}", [(round)]) : ''}</p></div>
     <div className="session-results-archive"><GlassSwitch className="weekend-result-switch" label={translatePage("Период результатов")} selected={mode} replace items={['latest','archive'].map(value => { const query = new URLSearchParams(params); query.set('mode',value); return { id: value, label: value === 'latest' ? 'Последние' : 'Архив', to: `/${kind}-results?${query}` }; })} />

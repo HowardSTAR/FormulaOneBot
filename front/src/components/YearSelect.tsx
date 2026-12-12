@@ -31,7 +31,7 @@ export function YearSelect({
         {years.map(year => <option key={year} value={year}>{year}</option>)}
       </SelectField>
       {showCurrentYearBtn && currentYear >= minYear && currentYear <= maxYear && <button type="button" className="current-year-btn"
-        aria-label={translatePage("Текущий сезон {{0}}", [(currentYear)])} onClick={() => onChange(currentYear)}>{translatePage("Текущий")}</button>}
+        aria-label={translatePage("Текущий сезон {{0}}", [(currentYear)])} onClick={() => onChange(currentYear)}>{maxYear > currentYear ? currentYear : translatePage("Текущий")}</button>}
     </div>
   </div>;
 }
