@@ -1,8 +1,14 @@
-import { apiRequest } from './api';
+import { analyticsEnabled, apiRequest } from './api';
 import { hasTelegramAuth } from './auth';
 import { pageTitles } from './pageTitles';
 
-const enabled = import.meta.env.VITE_ANALYTICS_ENABLED === 'true';
+let queue = Promise.resolve();
+function send(body: Record<string, unknown>, endpoint = 'event') {
+  // Serialize the first POST and subsequent actions so they share one visitor cookie.
+  queue = queue.then(async () => {
+    if (await analyticsEnabled()) await apiRequest('/api/analytics/' + endpoint, body, 'POST', 5000);
+  }).catch(() => {});
+}
 
 export function analyticsPlatform() {
   if (hasTelegramAuth()) return 'telegram';
@@ -11,21 +17,18 @@ export function analyticsPlatform() {
 }
 
 export function trackPrediction(event: 'prediction_view' | 'prediction_start', season: number, round: number) {
-  if (!enabled) return;
-  queue = queue.then(() => apiRequest('/api/analytics/event', { event, path: '/predictions', season, round, platform: analyticsPlatform() }, 'POST', 5000)).then(() => {}).catch(() => {});
+  send({ event, path: '/predictions', season, round, platform: analyticsPlatform() });
 }
 
 const actions = new Set(['calendar_open','session_open','results_open','compare_open','history_open','wiki_open',
   'prediction_submit','game_start','game_restart','settings_save','favorites_toggle','vote_submit','review_open',
   'filter_change','tab_change','back','expand','button','navigate','screen','game_hit']);
-let queue = Promise.resolve();
 const recent = new Map<string, number>();
 export function analyticsPath(path: string): string | null {
   if (path.startsWith('/share/')) return '/share';
   return pageTitles[path] && !['/admin','/prediction-analytics','/reset-password'].includes(path) ? path : null;
 }
 export function trackAction(action: string, path = window.location.pathname, destination = '') {
-  if (!enabled) return;
   const safePath = analyticsPath(path);
   if (!safePath || !actions.has(action)) return;
   const key = `${safePath}:${action}:${destination}`;
@@ -35,22 +38,18 @@ export function trackAction(action: string, path = window.location.pathname, des
   if (recent.size > 100) recent.delete(recent.keys().next().value!);
   const body = {event: 'click', action, path: safePath, destination: analyticsPath(destination) || '',
     event_id: crypto.randomUUID(), platform: analyticsPlatform()};
-  queue = queue.then(() => apiRequest('/api/analytics/event', body, 'POST', 5000)).then(() => {}).catch(() => {});
+  send(body);
 }
 export function trackScreen(path: string) {
-  if (!enabled) return;
   const safePath = analyticsPath(path);
   if (!safePath) return;
-  queue = queue.then(async () => {
-    await apiRequest('/api/analytics/visit', {path: safePath, platform: analyticsPlatform()}, 'POST', 5000);
-    await apiRequest('/api/analytics/event', {event: 'screen_view', action: 'screen', path: safePath,
-      event_id: crypto.randomUUID(), platform: analyticsPlatform()}, 'POST', 5000);
-  }).catch(() => {});
+  send({event: 'screen_view', action: 'screen', path: safePath,
+    event_id: crypto.randomUUID(), platform: analyticsPlatform()});
+  send({path: safePath, platform: analyticsPlatform()}, 'visit');
 }
 
 /** Only stable action codes and public route names. Never collect text, values or query strings. */
 export function observeActions() {
-  if (!enabled) return;
   const click = (event: MouseEvent) => {
     const target = event.target instanceof Element ? event.target.closest('button,a,summary,[data-analytics-action]') : null;
     if (!target || target.matches(':disabled,[aria-disabled="true"]')) return;

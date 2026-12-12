@@ -62,3 +62,18 @@ async def test_upgrade_preserves_legacy_shares_without_granting_publication(db_s
     with patch.object(engagement, 'db', db_session):
         with pytest.raises(ValueError, match='подтверждения'):
             await engagement.row(token)
+
+
+@pytest.mark.asyncio
+async def test_runtime_analytics_config_is_private_and_does_not_create_visitors(api_client, monkeypatch):
+    monkeypatch.setenv("POSTHOG_PROJECT_KEY", "not-public")
+    monkeypatch.setenv("POSTHOG_ENABLED", "true")
+    for value, expected in (("", False), ("true", True), ("false", False)):
+        monkeypatch.setenv("ANALYTICS_ENABLED", value)
+        response = await api_client.get("/api/analytics/config")
+        assert response.json() == {"enabled": expected}
+        assert "no-store" in response.headers["cache-control"]
+        if expected:
+            assert "set-cookie" not in response.headers
+        else:
+            assert "Max-Age=0" in response.headers["set-cookie"]

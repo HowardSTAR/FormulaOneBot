@@ -28,6 +28,18 @@ const REQUEST_TIMEOUT_MS = Number(import.meta.env.VITE_API_TIMEOUT_MS || 15000);
 const reportedErrors = new Map<string,number>();
 const pendingReads = new SingleFlight();
 
+// Shared by events and API diagnostics. Re-check long-lived tabs and installed PWAs.
+let policy: { until: number; enabled: Promise<boolean> } | undefined;
+export function analyticsEnabled(): Promise<boolean> {
+  const now = Date.now();
+  if (!policy || policy.until <= now) {
+    const enabled = apiRequest<{ enabled: boolean }>('/api/analytics/config', {}, 'GET', 4000)
+      .then(data => data.enabled === true).catch(() => false);
+    policy = { until: now + 60000, enabled };
+  }
+  return policy.enabled;
+}
+
 export function invalidateApiReads(): void {
   pendingReads.clear();
 }
@@ -108,6 +120,10 @@ async function executeApiRequest<T = unknown>(
   }
 
   const options: RequestInit = { method, headers, credentials: 'include' };
+  if (endpoint.startsWith('/api/analytics/')) {
+    options.cache = 'no-store';
+    options.keepalive = method === 'POST';
+  }
   if (/^\/api\/(seasons?|next-race|weekend-schedule|race-details|predictions\/(window|current|preview))$/.test(endpoint)) {
     options.cache = 'no-store';
   }
@@ -137,8 +153,10 @@ async function executeApiRequest<T = unknown>(
     reportedErrors.set(path,Date.now());
     const platform = getInitData() ? 'telegram' : window.matchMedia('(display-mode: standalone)').matches || (navigator as Navigator & { standalone?: boolean }).standalone ? 'pwa' : 'browser';
     // No response body, URL query, form values, or stack trace. Raw fetch avoids recursion.
-    void fetch(apiAssetUrl('/api/analytics/event'), { method:'POST',credentials:'include',headers,
-      body:JSON.stringify({event:'error',path,platform,error_code}),keepalive:true }).catch(() => {});
+    void analyticsEnabled().then(enabled => {
+      if (enabled) return fetch(apiAssetUrl('/api/analytics/event'), { method:'POST',credentials:'include',headers,
+        body:JSON.stringify({event:'error',path,platform,error_code}),keepalive:true });
+    }).catch(() => {});
   };
   try {
     ({ response, body } = await fetchBody(url, options, timeoutMs));

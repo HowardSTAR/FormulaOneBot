@@ -20,6 +20,15 @@ def analytics_disabled(response: Response) -> bool:
     response.delete_cookie('turbotears_visitor', path='/')
     response.headers['Cache-Control'] = 'no-store'
     return True
+
+
+@router.get("/config")
+async def analytics_config(response: Response):
+    """Expose the deployment's collection policy, never a project key or visitor ID."""
+    response.headers["Cache-Control"] = "no-store"
+    return {"enabled": not analytics_disabled(response)}
+
+
 PUBLIC_ROUTES = frozenset(('/', '/menu', '/account', '/compare', '/constructor-details', '/team-principal',
     '/constructors', '/driver-details', '/drivers', '/history', '/community', '/favorites', '/next-race',
     '/quali-results', '/race-details', '/race-results', '/reaction-game', '/reflex-grid-game', '/race-game',
