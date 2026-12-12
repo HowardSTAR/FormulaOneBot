@@ -72,6 +72,13 @@ async def run(*, broadcast_only: bool = False):
                 else:
                     await check_and_send_session_results(bot)
 
+            async def cleanup_auth():
+                from app.emailer import EnvironmentMailer
+                from app.services.auth_service import AuthService
+                from app.services.account_link_service import AccountLinkService
+                await AuthService(db, EnvironmentMailer()).cleanup_expired()
+                await AccountLinkService(db).cleanup_expired()
+
             async def backup():
                 await asyncio.to_thread(create_backup)
 
@@ -90,6 +97,7 @@ async def run(*, broadcast_only: bool = False):
                     ('recap_news', 900, refresh_recent_news, (), {}, True),
                     ('recap_race_control', 900, refresh_recent_race_control, (), {}, True),
                     ('prediction_analytics_settlement', 600, settle_forecasts, (), {}, False),
+                    ('auth_retention', 86400, cleanup_auth, (), {}, True),
                     ('backup', 86400, backup, (), {}, True),
                     ('delivery_retention', 86400, prune_payloads, (), {}, False),
                     ('notifications_job', 30, check_and_send_notifications, (bot,), {}, False),

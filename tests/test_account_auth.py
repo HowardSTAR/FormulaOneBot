@@ -310,3 +310,16 @@ async def test_reject_protected_merge(db_session, strategy, protected):
     with pytest.raises(LinkConflict):
         await AccountLinkService(db_session).merge_accounts(web, tg, strategy)
     assert (await (await db_session.conn.execute("SELECT COUNT(*) FROM users")).fetchone())[0] == 2
+
+
+@pytest.mark.asyncio
+async def test_bot_code_collision_and_retention(db_session, monkeypatch):
+    links = AccountLinkService(db_session)
+    codes = iter(["123456", "123456", "654321"])
+    monkeypatch.setattr(links, "_new_code", lambda: next(codes))
+    assert (await links.create_bot_code(101))["code"] == "123456"
+    assert (await links.create_bot_code(102))["code"] == "654321"
+    async with db_session.transaction() as conn:
+        await conn.execute("UPDATE telegram_login_codes SET expires_at='2000-01-01' WHERE telegram_id=101")
+    await links.cleanup_expired()
+    assert (await (await db_session.conn.execute("SELECT COUNT(*) FROM telegram_login_codes")).fetchone())[0] == 1

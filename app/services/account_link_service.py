@@ -77,6 +77,19 @@ class AccountLinkService:
     def _new_code() -> str:
         return f"{secrets.randbelow(1_000_000):06d}"
 
+    async def _available_code(self, conn, purpose):
+        # The caller holds BEGIN IMMEDIATE through the subsequent insert.
+        lookup = {
+            "web-short-code": "SELECT 1 FROM telegram_link_sessions WHERE short_code_hash=?",
+            "bot-code": "SELECT 1 FROM telegram_login_codes WHERE code_hash=?",
+        }[purpose]
+        for _ in range(8):
+            code = self._new_code()
+            async with conn.execute(lookup, (self._hash(purpose, code),)) as cursor:
+                if not await cursor.fetchone():
+                    return code
+        raise LinkError("Не удалось создать код. Повторите попытку позже")
+
     @staticmethod
     def _user(row: Any) -> dict[str, Any]:
         return {
@@ -90,7 +103,6 @@ class AccountLinkService:
         conn = await self._conn()
         # Telegram /start payload is limited to 64 characters, including "link_".
         raw_token = f"{uuid.uuid4().hex}{secrets.token_urlsafe(16)}"
-        short_code = self._new_code()
         expires_at = utc_now() + self.link_ttl
         async with self.database.transaction() as conn:
             async with conn.execute(
@@ -107,6 +119,7 @@ class AccountLinkService:
                 """,
                 (iso(utc_now()), web_user_id),
             )
+            short_code = await self._available_code(conn, "web-short-code")
             await conn.execute(
                 """
                 INSERT INTO telegram_link_sessions(
@@ -248,7 +261,6 @@ class AccountLinkService:
 
     async def create_bot_code(self, telegram_id: int) -> dict[str, Any]:
         conn = await self._conn()
-        code = self._new_code()
         expires_at = utc_now() + self.link_ttl
         async with self.database.transaction() as conn:
             await conn.execute("INSERT OR IGNORE INTO users(telegram_id,reminder_sessions,notification_topics,notification_channel) VALUES (?,0,0,'inbox')", (int(telegram_id),))
@@ -256,6 +268,7 @@ class AccountLinkService:
                 "UPDATE telegram_login_codes SET status = 'cancelled' WHERE telegram_id = ? AND status = 'pending'",
                 (int(telegram_id),),
             )
+            code = await self._available_code(conn, "bot-code")
             await conn.execute(
                 "INSERT INTO telegram_login_codes(code_hash, telegram_id, expires_at) VALUES (?, ?, ?)",
                 (self._hash("bot-code", code), int(telegram_id), iso(expires_at)),
@@ -527,3 +540,7 @@ class AccountLinkService:
                 "WHERE status = 'pending' AND expires_at <= ?",
                 (now,),
             )
+            # Keep recent status responses available for clients still polling.
+            cutoff = iso(utc_now() - timedelta(days=1))
+            await conn.execute("DELETE FROM telegram_login_codes WHERE expires_at < ?", (cutoff,))
+            await conn.execute("DELETE FROM telegram_link_sessions WHERE expires_at < ?", (cutoff,))
