@@ -122,7 +122,9 @@ async def main():
     )
 
     # 5. Сбрасываем старые апдейты (чтобы бот не обрабатывал клики, сделанные пока он лежал)
-    await bot.delete_webhook(drop_pending_updates=True)
+    # Preserve updates received while the bot was being restarted.
+    discard = os.getenv("BOT_DROP_PENDING_UPDATES", "").strip().lower() in {"1", "true", "yes"}
+    await bot.delete_webhook(drop_pending_updates=discard)
 
     # 6. Запускаем бота
     try:
