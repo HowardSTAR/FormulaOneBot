@@ -3,6 +3,12 @@ set -Eeuo pipefail
 cd "$WORKSPACE"
 F1HUB_APP_DIR=${F1HUB_APP_DIR:-/root/FormulaOneBot}
 export F1HUB_APP_DIR
+ci_user="$(id -u):$(id -g)"
+if [[ "${F1HUB_ROOTLESS:-0}" == 1 ]]; then
+  # In a rootless daemon, UID 0 maps to the unprivileged workspace owner.
+  docker info --format '{{json .SecurityOptions}}' | grep -q '"name=rootless"' || exit 1
+  ci_user=0:0
+fi
 # Optional, root-managed DNS overrides for routes unavailable from this host.
 # Keep hostnames intact so HTTPS certificate validation still applies.
 network_args=()
@@ -41,11 +47,11 @@ case "${1:?stage required}" in
     ;;
   frontend)
     # The source checkout contains the asset archive only.
-    docker run --rm --network none --user "$(id -u):$(id -g)" \
+    docker run --rm --network none --user "$ci_user" \
       -v "$WORKSPACE:/workspace" -w /workspace "$APP_IMAGE" \
       python scripts/pack_assets.py --extract
     docker run --rm --name "f1hub-ci-front-$BUILD_NUMBER" --memory=768m --cpus=1 \
-      --user "$(id -u):$(id -g)" -e HOME=/tmp -e npm_config_cache=/tmp/npm-cache \
+      --user "$ci_user" -e HOME=/tmp -e npm_config_cache=/tmp/npm-cache \
       -e NODE_OPTIONS=--max-old-space-size=512 \
       -v "$WORKSPACE:/workspace" -w /workspace node:22-alpine sh -ec '
         cd front
@@ -68,7 +74,7 @@ case "${1:?stage required}" in
     if [[ "${CI_LIVE_TESTS:-1}" == 1 ]]; then live_args=(--live); fi
     mkdir -p .ci-logs .ci-fastf1-cache .ci-f1bot-cache
     docker run --rm --name "f1hub-ci-python-$BUILD_NUMBER" --memory=768m --cpus=1 \
-      --user "$(id -u):$(id -g)" -e HOME=/tmp -e BOT_TOKEN=123456:TEST \
+      --user "$ci_user" -e HOME=/tmp -e BOT_TOKEN=123456:TEST \
       -e ADMIN_IDS=100000001 -e ADMIN_TELEGRAM_ID=100000001 -e ADMIN_EMAIL=ci-admin@example.com \
       -e DATABASE_PATH=/app/data/ci.db -e REDIS_URL= -e APP_ENV=test \
       -e COVERAGE_FILE=/app/reports/.coverage \
@@ -87,7 +93,7 @@ case "${1:?stage required}" in
     # Jenkins has Docker CLI only; use the application's Python for CI tests.
     # No Docker socket is mounted: deployment and cleanup use fake CLI fixtures.
     docker run --rm --name "f1hub-ci-contracts-$BUILD_NUMBER" --memory=128m --cpus=0.5 \
-      --user "$(id -u):$(id -g)" -e HOME=/tmp \
+      --user "$ci_user" -e HOME=/tmp \
       -v "$WORKSPACE/deploy/jenkins:/ci:ro" -w /ci "$APP_IMAGE" sh -ec '
         python test_network.py
         python test_deploy.py

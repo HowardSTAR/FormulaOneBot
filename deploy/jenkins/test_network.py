@@ -41,6 +41,23 @@ class NetworkOverridesTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertNotIn('--add-host', calls)
 
+    def test_workspace_uid_requires_rootless_daemon(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            write_fake_cli(root / 'docker', '''#!/usr/bin/python3
+import os,sys
+if sys.argv[1] == "info":
+    print(os.environ["OPTIONS"])
+else:
+    assert sys.argv[sys.argv.index("--user")+1] == "0:0"
+''')
+            env = cli_environment(root, WORKSPACE=temporary, CI_SCRIPTS=temporary, F1HUB_ROOTLESS='1',
+                                  APP_IMAGE='test', BUILD_NUMBER='1', OPTIONS='[]')
+            command = [self.shell, str(Path(__file__).with_name('run-ci.sh').resolve()), 'frontend']
+            self.assertNotEqual(subprocess.run(command, env=env, timeout=10).returncode, 0)
+            env['OPTIONS'] = '["name=rootless"]'
+            self.assertEqual(subprocess.run(command, env=env, timeout=10).returncode, 0)
+
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)
