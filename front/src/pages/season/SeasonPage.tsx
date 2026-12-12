@@ -335,7 +335,7 @@ function SeasonPage() {
               <dl className="calendar-sessions">
                 {selectedSessions.map(session => <div key={session.key} className={session.key === 'race' ? 'calendar-session-race' : ''}>
                   <dt><GlossaryText>{session.label}</GlossaryText></dt>
-                  <dd>{parseRaceTime(session.iso) === null ? translatePage("Время уточняется") : <time dateTime={session.iso!}>{formatSessionTime(session.iso)}</time>}</dd>
+                  <dd>{session.cancelled ? translatePage("Сессия отменена") : parseRaceTime(session.iso) === null ? translatePage("Время уточняется") : <time dateTime={session.iso!}>{formatSessionTime(session.iso)}</time>}</dd>
                 </div>)}
               </dl>
             </details>}

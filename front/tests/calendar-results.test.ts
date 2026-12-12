@@ -1,4 +1,4 @@
-import { calendarWeekendLink, calendarResultsLink } from '../src/helpers/seasonCalendar.ts';
+import { calendarWeekendLink, calendarResultsLink, raceSessions } from '../src/helpers/seasonCalendar.ts';
 import { calendarPreviewStage } from './fixtures/calendar.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -41,4 +41,14 @@ test('Abu Dhabi defaults to race classification and honors direct session links'
   assert.equal(defaultResultSession(sessions, '', after), 'race');
   for (const id of ['fp1', 'quali', 'race']) assert.equal(defaultResultSession(sessions, id, after), id);
   assert.equal(defaultResultSession(sessions, '', Date.parse('2026-12-04T14:00Z')), 'fp1');
+});
+
+test('cancelled sprint qualifying remains visible without a start or a phantom practice', () => {
+  const sessions = raceSessions({
+    round: 1, date: '2027-03-14', event_name: 'Bahrain Grand Prix', location: 'Sakhir',
+    sprint_qualifying_status: 'cancelled', sprint_start_utc: '2027-03-13T12:00Z',
+  });
+  assert.deepEqual(sessions.map(s => s.key), ['sprintQuali', 'sprint', 'quali', 'race']);
+  assert.deepEqual(sessions.filter(s => s.cancelled).map(s => s.label), ['Спринт-квалификация']);
+  assert.equal(sessions[0].iso, undefined);
 });

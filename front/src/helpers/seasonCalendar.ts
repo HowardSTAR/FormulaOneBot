@@ -1,4 +1,5 @@
-export type CalendarRace = {
+type SessionStatus = 'practice1' | 'practice2' | 'practice3' | 'sprint_qualifying' | 'sprint' | 'qualifying' | 'race';
+export type CalendarRace = Partial<Record<`${SessionStatus}_status`, string>> & {
   round: number;
   event_name: string;
   location: string;
@@ -88,14 +89,14 @@ export function raceDateParts(race: CalendarRace, timeZone: string, locale = 'ru
 }
 export function raceSessions(race: CalendarRace) {
   return [
-    {key: 'practice1', label: 'Практика 1', iso: race.practice1_start_utc},
-    {key: 'practice2', label: 'Практика 2', iso: race.practice2_start_utc},
-    {key: 'practice3', label: 'Практика 3', iso: race.practice3_start_utc},
-    {key: 'sprintQuali', label: 'Спринт-квалификация', iso: race.sprint_quali_start_utc},
-    {key: 'sprint', label: 'Спринт', iso: race.sprint_start_utc},
-    {key: 'quali', label: 'Квалификация', iso: race.quali_start_utc},
-    {key: 'race', label: 'Гонка', iso: race.race_start_utc},
-  ].filter(session => session.iso || session.key === 'quali' || session.key === 'race');
+    {key: 'practice1', label: 'Практика 1', iso: race.practice1_start_utc, cancelled: race.practice1_status === 'cancelled'},
+    {key: 'practice2', label: 'Практика 2', iso: race.practice2_start_utc, cancelled: race.practice2_status === 'cancelled'},
+    {key: 'practice3', label: 'Практика 3', iso: race.practice3_start_utc, cancelled: race.practice3_status === 'cancelled'},
+    {key: 'sprintQuali', label: 'Спринт-квалификация', iso: race.sprint_quali_start_utc, cancelled: race.sprint_qualifying_status === 'cancelled'},
+    {key: 'sprint', label: 'Спринт', iso: race.sprint_start_utc, cancelled: race.sprint_status === 'cancelled'},
+    {key: 'quali', label: 'Квалификация', iso: race.quali_start_utc, cancelled: race.qualifying_status === 'cancelled'},
+    {key: 'race', label: 'Гонка', iso: race.race_start_utc, cancelled: race.race_status === 'cancelled'},
+  ].filter(session => session.iso || session.cancelled || session.key === 'quali' || session.key === 'race');
 }
 export function calendarWeekendLink(race: CalendarRace, year: number): string {
   return `/next-race?season=${year}&round=${race.round}`;
