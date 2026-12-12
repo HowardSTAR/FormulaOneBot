@@ -2710,38 +2710,8 @@ DRIVER_CHAMPIONSHIPS_FALLBACK: dict[str, int] = {
 
 
 async def _count_driver_championships(driver_id: str, seasons: list[str]) -> int:
-    """Считает чемпионства пилота по итогам сезонов (position=1 в driverStandings)."""
-    if not seasons:
-        return 0
-    count = 0
-    async with _profile_http_session() as session:
-        for yr in seasons:
-            for base in _ERGAST_BASES:
-                try:
-                    async with session.get(f"{base}/{yr}/driverStandings.json?limit=100") as resp:
-                        if resp.status != 200:
-                            continue
-                        data = await resp.json()
-                        lists = data.get("MRData", {}).get("StandingsTable", {}).get("StandingsLists", [])
-                        if not lists:
-                            continue
-                        last_list = lists[-1]
-                        standings = last_list.get("DriverStandings", [])
-                        for ds in standings:
-                            if str(ds.get("position", "")) == "1":
-                                champ_id = ds.get("Driver", {}).get("driverId", "")
-                                if champ_id and champ_id.lower() == driver_id.lower():
-                                    count += 1
-                                break
-                        break
-                except Exception:
-                    continue
-    # Фоллбэк: если API вернул 0, но пилот — известный чемпион
-    if count == 0 and driver_id:
-        fallback = DRIVER_CHAMPIONSHIPS_FALLBACK.get(driver_id.lower())
-        if fallback is not None:
-            return fallback
-    return count
+    from app.services.standings_history import count_titles
+    return await count_titles("drivers", driver_id, seasons, DRIVER_CHAMPIONSHIPS_FALLBACK)
 
 
 def _highest_finish(results: list) -> dict:
@@ -3303,36 +3273,8 @@ CONSTRUCTOR_CHAMPIONSHIPS_FALLBACK: dict[str, int] = {
 
 
 async def _count_constructor_championships(constructor_id: str, seasons: list[str]) -> int:
-    """Считает чемпионства команды в кубке конструкторов."""
-    if not seasons:
-        return 0
-    base = "https://api.jolpi.ca/ergast/f1"
-    count = 0
-    async with _profile_http_session() as session:
-        for yr in seasons:
-            try:
-                async with session.get(f"{base}/{yr}/constructorStandings.json?limit=100") as resp:
-                    if resp.status != 200:
-                        continue
-                    data = await resp.json()
-                    lists = data.get("MRData", {}).get("StandingsTable", {}).get("StandingsLists", [])
-                    if not lists:
-                        continue
-                    last_list = lists[-1]
-                    standings = last_list.get("ConstructorStandings", [])
-                    for cs in standings:
-                        if str(cs.get("position", "")) == "1":
-                            champ_id = cs.get("Constructor", {}).get("constructorId", "")
-                            if champ_id and champ_id.lower() == constructor_id.lower():
-                                count += 1
-                            break
-            except Exception:
-                continue
-    if count == 0 and constructor_id:
-        fallback = CONSTRUCTOR_CHAMPIONSHIPS_FALLBACK.get(constructor_id.lower())
-        if fallback is not None:
-            return fallback
-    return count
+    from app.services.standings_history import count_titles
+    return await count_titles("constructors", constructor_id, seasons, CONSTRUCTOR_CHAMPIONSHIPS_FALLBACK)
 
 
 # --- СРАВНЕНИЕ ПИЛОТОВ --- #

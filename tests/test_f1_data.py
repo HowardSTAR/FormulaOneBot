@@ -612,3 +612,14 @@ async def test_published_standings_keep_round_metadata_and_fractional_points(mon
     assert sort_standings_zero_last(table).attrs["round"] == 2
     assert table["points"].tolist() == [12.5] * len(entries)
     assert urls[0].endswith(f"/2025/2/{'driver' if driver else 'constructor'}Standings.json?limit=100")
+
+
+async def test_profile_titles_are_local_and_skip_current_year(tmp_path, monkeypatch):
+    from app.services import standings_history as history
+    from datetime import datetime, timezone
+    year = datetime.now(timezone.utc).year
+    monkeypatch.setattr(history, "_TITLE_FILE", tmp_path / "champions.json")
+    history._publish_titles({f"drivers:{year-1}": "first", f"drivers:{year}": "first"})
+    assert await history.count_titles("drivers", "FIRST", [year-1,year], {}) == 1
+    assert await history.count_titles("drivers", "other", [year-1], {}) == 0
+    assert await history.count_titles("drivers", "first", [year-2], {"first": 2}) == 2

@@ -5,9 +5,11 @@ separate across renames: sporting continuity cannot be inferred from a name.
 """
 import asyncio
 import math
+import json
+import logging
 from datetime import datetime, timezone
 
-from app.f1_data import _profile_http_session, cache_result
+from app.f1_data import _cache_dir, _profile_http_session, cache_result
 
 BASE = "https://api.jolpi.ca/ergast/f1"
 
@@ -84,3 +86,57 @@ async def get_standings_history(kind: str, ids: list[str], start: int, end: int)
     return {"kind": kind, "series": list(series.values()), "years": years,
             "updated_at": datetime.now(timezone.utc).isoformat(),
             "note": "Места сравниваются в зачёте каждого сезона. Системы начисления очков менялись; очки разных эпох напрямую несопоставимы. Текущий сезон — промежуточный. Разные ID команд не объединяются автоматически."}
+
+
+_TITLE_FILE = _cache_dir / "champions.json"
+
+
+def _read_titles():
+    try:
+        data = json.loads(_TITLE_FILE.read_text(encoding="utf-8"))
+        if isinstance(data, dict) and all(isinstance(v, str) for v in data.values()):
+            return data
+    except (OSError, ValueError):
+        pass
+    return {}
+
+
+def _publish_titles(titles):
+    temporary = _TITLE_FILE.with_suffix(".tmp")
+    temporary.write_text(json.dumps(titles), encoding="utf-8")
+    temporary.replace(_TITLE_FILE)
+
+
+async def refresh_titles():
+    """Only the worker fills gaps. Completed years survive Redis eviction."""
+    titles = await asyncio.to_thread(_read_titles)
+    failures = 0
+    for year in range(datetime.now(timezone.utc).year - 1, 1949, -1):
+        for kind in ("drivers", "constructors"):
+            key = f"{kind}:{year}"
+            if key in titles or (year < 1958 and kind == "constructors"):
+                continue
+            try:
+                rows = await load_history_year(kind, year)
+            except Exception:
+                logging.getLogger(__name__).warning("Standings unavailable for %s", key)
+                failures += 1
+                if failures >= 3:
+                    raise
+                await asyncio.sleep(2)
+                continue
+            winner = next((r["id"] for r in rows if r["position"] == 1), None)
+            if winner:
+                titles[key] = winner.lower()
+                await asyncio.to_thread(_publish_titles, titles)
+
+
+async def count_titles(kind, identifier, seasons, fallback):
+    titles = await asyncio.to_thread(_read_titles)
+    identifier = identifier.lower()
+    years = {int(y) for y in seasons if int(y) < datetime.now(timezone.utc).year}
+    winners = [titles.get(f"{kind}:{year}") for year in years]
+    count = winners.count(identifier)
+    if not winners or None in winners:
+        return max(count, fallback.get(identifier, 0))
+    return count

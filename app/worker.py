@@ -22,6 +22,7 @@ async def run(*, broadcast_only: bool = False):
     from app.db import db
     from app.f1_data import init_redis_cache, close_redis_cache, warmup_cache
     from app.services import operations
+    from app.services.standings_history import refresh_titles
     from app.services.boosty_service import BoostyService
     from app.services.posthog_bridge import flush
     from app.services.prediction_analytics import run_job, settle_forecasts
@@ -92,6 +93,7 @@ async def run(*, broadcast_only: bool = False):
                     ('backup', 86400, backup, (), {}, True),
                     ('delivery_retention', 86400, prune_payloads, (), {}, False),
                     ('notifications_job', 30, check_and_send_notifications, (bot,), {}, False),
+                    ('champions', 3600, refresh_titles, (), {}, True),
                     ('warmup_sessions', 3600, warmup_cache, (), {}, True),
                     ('web_notifications_job', 30, poll_web_notifications, (), {'not_before': started.timestamp()}, False),
                     ('results_job', 30, results, (), {}, False),
