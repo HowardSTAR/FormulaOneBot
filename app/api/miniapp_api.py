@@ -2692,24 +2692,14 @@ async def serve_mpa_or_static(full_path: str):
     if full_path.startswith("api/"):
         raise HTTPException(status_code=404, detail="API route not found")
 
-    # 2. Если путь пустой (корень) - отдаем главную
-    if not full_path or full_path == "/":
-        file_path = WEB_DIR / "index.html"
-    else:
-        file_path = WEB_DIR / full_path
-
-    # 3. Отдаем точный файл, если он существует (например, картинку или стили)
-    if file_path.exists() and file_path.is_file():
-        return FileResponse(str(file_path))
-
-    # 4. Если запросили просто /season, ищем файл season.html
-    html_file = WEB_DIR / f"{full_path}.html"
-    if html_file.exists() and html_file.is_file():
-        return FileResponse(str(html_file))
-
-    # 5. SPA fallback: для React Router (drivers, compare, и т.д.) отдаем index.html
-    index_file = WEB_DIR / "index.html"
-    if index_file.exists():
-        return FileResponse(str(index_file))
-
-    raise HTTPException(status_code=404, detail="Page not found")
+    root = WEB_DIR.resolve()
+    for relative in (full_path, f"{full_path}.html", "index.html"):
+        try:
+            path = (root / relative).resolve()
+            if not path.is_relative_to(root):
+                raise HTTPException(404, "Page not found")
+            if path.is_file():
+                return FileResponse(str(path))
+        except (ValueError, RuntimeError, OSError):
+            raise HTTPException(404, "Page not found") from None
+    raise HTTPException(404, "Page not found")

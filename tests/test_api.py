@@ -1670,3 +1670,19 @@ async def test_api_static_not_api_route(api_client: AsyncClient):
     """Запрос api/xxx без реального эндпоинта — 404."""
     r = await api_client.get("/api/nonexistent")
     assert r.status_code == 404
+
+
+async def test_spa_confines_files_to_web_root(tmp_path, monkeypatch):
+    from app.api import miniapp_api as api
+    from fastapi import HTTPException
+    root = tmp_path / "web"
+    root.mkdir()
+    (root / "index.html").write_text("home")
+    (tmp_path / "outside").write_text("private")
+    (root / "external").symlink_to(tmp_path / "outside")
+    monkeypatch.setattr(api, "WEB_DIR", root)
+    assert (await api.serve_mpa_or_static("season")).path == str(root / "index.html")
+    for path in ("../outside", str(tmp_path / "outside"), "external", "api/missing"):
+        with pytest.raises(HTTPException) as error:
+            await api.serve_mpa_or_static(path)
+        assert error.value.status_code == 404
