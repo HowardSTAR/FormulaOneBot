@@ -1,6 +1,7 @@
 """
 Pytest fixtures for TurboTears tests.
 """
+import asyncio
 import os
 import random
 import socket
@@ -98,6 +99,9 @@ async def isolated_application_state(tmp_path, tmp_path_factory, monkeypatch):
     from app.db import db
     from app import f1_data
     await db.close()
+    # Contended asyncio locks bind to the event loop of the current test.
+    monkeypatch.setattr(db, "write_lock", asyncio.Lock())
+    monkeypatch.setattr(db, "_connection_lock", asyncio.Lock())
     original_path = db.db_path
     db.db_path = tmp_path / "application.db"
     monkeypatch.setenv("DATABASE_PATH", str(db.db_path))
