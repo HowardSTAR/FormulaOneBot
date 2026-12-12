@@ -204,7 +204,8 @@ async def test_navigation_and_guide_are_forwarded_once_with_context(api_client, 
         for _ in range(2):
             assert (await api_client.post("/api/analytics/event", json=body)).status_code == 200
         row = await (await db.conn.execute(
-            "SELECT e.device_type,e.platform,o.payload FROM ui_events e JOIN posthog_outbox o USING(event_id) "
+            "SELECT d.device_type,e.platform,o.payload FROM ui_events e JOIN posthog_outbox o USING(event_id) "
+            "JOIN ui_event_devices d USING(event_id) "
             "WHERE event_id=?", (event_id,))).fetchone()
         assert (row["device_type"], row["platform"]) == (device, platform)
         payload = json.loads(row["payload"])
@@ -220,3 +221,13 @@ async def test_navigation_and_guide_are_forwarded_once_with_context(api_client, 
 async def test_device_class_is_not_free_text(api_client):
     body = dict(event="guide_closed", path="/", event_id=str(uuid.uuid4()), device_type="some user agent")
     assert (await api_client.post("/api/analytics/event", json=body)).status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_device_metadata_is_additive_for_rollback(db_session):
+    conn = db_session.conn
+    # The previous image writes all nine columns positionally.
+    await conn.execute("INSERT INTO ui_events VALUES('old','v',NULL,'screen_view','/','screen','','browser',1)")
+    await conn.execute("INSERT INTO ui_event_devices VALUES('old','desktop')")
+    await conn.execute("DELETE FROM ui_events WHERE event_id='old'")
+    assert not await (await conn.execute("SELECT 1 FROM ui_event_devices WHERE event_id='old'")).fetchone()

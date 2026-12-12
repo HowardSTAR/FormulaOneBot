@@ -17,13 +17,15 @@ def weekend(conn, friday, now):
     end = start + timedelta(days=3)
     if end > now:
         raise ValueError("Уик-энд ещё не завершён")
-    device = "e.device_type" if any(r[1] == "device_type" for r in conn.execute(
-        "PRAGMA table_info(ui_events)")) else "'unknown'"
+    devices = conn.execute("PRAGMA table_info(ui_event_devices)").fetchone()
+    device = "COALESCE(d.device_type,'unknown')" if devices else "'unknown'"
+    join = "LEFT JOIN ui_event_devices d ON d.event_id=e.event_id" if devices else ""
     rows = conn.execute(f"""
         WITH events AS (
           SELECT e.platform, {device} AS device, e.visitor_id, e.event, e.action,
                  date(e.created,'unixepoch','+3 hours') AS day, o.sent
           FROM ui_events e LEFT JOIN posthog_outbox o ON o.event_id=e.event_id
+          {join}
           WHERE e.created>=? AND e.created<? AND e.event IN
               ('screen_view','guide_opened','guide_closed','schedule_opened')
         ), segments AS (

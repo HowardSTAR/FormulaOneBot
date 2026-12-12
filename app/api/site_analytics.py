@@ -186,11 +186,14 @@ async def record_event(body: ProductEvent, request: Request, response: Response)
             if count >= 120:
                 raise HTTPException(429, 'Too many analytics events')
             cursor = await conn.execute(
-                'INSERT OR IGNORE INTO ui_events(event_id,visitor_id,user_id,event,path,action,destination,platform,created,device_type) '
-                'VALUES(?,?,?,?,?,?,?,?,?,?)',
+                'INSERT OR IGNORE INTO ui_events(event_id,visitor_id,user_id,event,path,action,destination,platform,created) '
+                'VALUES(?,?,?,?,?,?,?,?,?)',
                 (str(body.event_id), visitor, user_id, body.event, body.path, body.action, body.destination,
-                 body.platform, now, body.device_type))
+                 body.platform, now))
             if cursor.rowcount:
+                if body.device_type != 'unknown':
+                    await conn.execute("INSERT INTO ui_event_devices(event_id,device_type) VALUES(?,?)",
+                                       (str(body.event_id), body.device_type))
                 if body.event == 'screen_view':
                     await _visit(conn, visitor, user_id, body, int(now) // 300)
                 from app.services.posthog_bridge import enqueue
