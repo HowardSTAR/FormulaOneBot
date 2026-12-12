@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from typing import Literal
 from app.api.auth_api import require_hybrid_user_id
-from app.services.web_notifications import connection, initialize, push_config, validate_subscription
+from app.services.web_notifications import connection, push_config, validate_subscription
 
 router = APIRouter(prefix="/api/web-notifications", tags=["web-notifications"])
 
@@ -20,7 +20,6 @@ async def unread_count(user_id: int = Depends(require_hybrid_user_id)):
 @router.get("")
 async def inbox(before: int = Query(0, ge=0), user_id: int = Depends(require_hybrid_user_id), category: Literal['all', 'results', 'predictions', 'voting', 'reminders', 'admin'] = 'all'):
     async with connection() as conn:
-        await initialize(conn)
         await conn.execute("INSERT OR IGNORE INTO web_notification_members VALUES(?,?)", (user_id,time.time()))
         await conn.commit()
         visible = "(event_key NOT LIKE 'admin-error:%' OR EXISTS(SELECT 1 FROM users u WHERE u.id=web_notifications.user_id AND u.role IN ('admin','superadmin') AND u.archived_at IS NULL))"
@@ -32,6 +31,20 @@ async def inbox(before: int = Query(0, ge=0), user_id: int = Depends(require_hyb
                   "reminder": reminder_metadata(r['event_key'], r['expires'])} for r in rows[:30]]
         from app.services.companion import delivery_allowed
         from app.services.session_alerts import without_forecast_note
+        keys = [row["event_key"].split(":")[1:4] for item, row in zip(items, rows) if item["reminder"]]
+        snapshots = {}
+        if keys:
+            async with conn.execute("""
+                WITH requested AS (
+                    SELECT value ->> 0 AS season, value ->> 1 AS round, value ->> 2 AS kind
+                    FROM json_each(?)
+                )
+                SELECT r.*, s.starts, s.cancelled, p.user_id IS NOT NULL AS submitted
+                FROM requested r
+                LEFT JOIN session_reminder_schedule s USING(season,round,kind)
+                LEFT JOIN race_predictions p ON p.user_id=? AND p.season=r.season AND p.round=r.round
+            """, (json.dumps(keys), user_id)) as cursor:
+                snapshots = {tuple(r[:3]): r for r in await cursor.fetchall()}
         owner = None
         for item, row in zip(items, rows):
             if not item["reminder"]:
@@ -41,11 +54,8 @@ async def inbox(before: int = Query(0, ge=0), user_id: int = Depends(require_hyb
                     "SELECT id,notification_channel,notification_topics,timezone,language FROM users WHERE id=?", (user_id,),
                 )).fetchone()
             _, season, round_num, kind, *_ = row["event_key"].split(":")
-            snapshot = await (await conn.execute(
-                "SELECT starts,cancelled FROM session_reminder_schedule WHERE season=? AND round=? AND kind=?",
-                (season, round_num, kind),
-            )).fetchone()
-            if snapshot and (snapshot["cancelled"] or snapshot["starts"] != row["expires"]):
+            snapshot = snapshots[(season, round_num, kind)]
+            if snapshot and snapshot["cancelled"] is not None and (snapshot["cancelled"] or snapshot["starts"] != row["expires"]):
                 from app.services.session_alerts import SESSION_LABELS
                 english = owner["language"] == "en"
                 label = SESSION_LABELS[kind][int(english)]
@@ -74,7 +84,7 @@ async def inbox(before: int = Query(0, ge=0), user_id: int = Depends(require_hyb
             if body == item["body"]:
                 continue
             _, season, round_num, *_ = row["event_key"].split(":")
-            if row["expires"] and row["expires"] > time.time() and await delivery_allowed(conn, owner, f"prediction-closing:{season}:{round_num}", "inbox"):
+            if row["expires"] and row["expires"] > time.time() and await delivery_allowed(conn, owner, f"prediction-closing:{season}:{round_num}", "inbox", submitted=snapshot["submitted"]):
                 item["prediction_url"] = "/predictions?tab=form"
             else:
                 item["body"] = body
@@ -103,7 +113,6 @@ class ReadBody(BaseModel):
 @router.post("/read")
 async def mark_read(body: ReadBody, user_id: int = Depends(require_hybrid_user_id)):
     async with connection() as conn:
-        await initialize(conn)
         await conn.execute("UPDATE web_notifications SET read_at=? WHERE user_id=? AND id<=? AND read_at IS NULL", (time.time(),user_id,body.through_id))
         await conn.commit()
     return {"ok":True}
@@ -123,7 +132,6 @@ async def subscribe(body: SubscriptionBody, user_id: int = Depends(require_hybri
     except (ValueError, TypeError):
         raise HTTPException(400, "Некорректная push-подписка")
     async with connection() as conn:
-        await initialize(conn)
         await conn.execute("BEGIN IMMEDIATE")
         existing = await (await conn.execute("SELECT user_id FROM web_push_subscriptions WHERE endpoint=?", (body.endpoint,))).fetchone()
         if existing and existing[0] != user_id:
@@ -142,7 +150,6 @@ class EndpointBody(BaseModel):
 @router.delete("/subscription")
 async def unsubscribe(body: EndpointBody, user_id: int = Depends(require_hybrid_user_id)):
     async with connection() as conn:
-        await initialize(conn)
         await conn.execute("DELETE FROM web_push_subscriptions WHERE user_id=? AND endpoint=?", (user_id,body.endpoint))
         await conn.commit()
     return {"ok":True}

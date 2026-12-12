@@ -49,6 +49,9 @@ async def store(tmp_path, monkeypatch):
         await conn.execute('ALTER TABLE users ADD COLUMN telegram_id INTEGER')
         await conn.execute('CREATE TABLE group_chats(chat_id INTEGER PRIMARY KEY)')
         await service.initialize(conn)
+        from app.services.telegram_outbox import SCHEMA
+        await conn.executescript(SCHEMA)
+        await conn.execute("CREATE TABLE race_predictions(user_id INTEGER,season INTEGER,round INTEGER)")
         await conn.executemany("INSERT INTO web_notification_members VALUES(?,?)",[(1,time.time()),(2,time.time())])
         await conn.execute("INSERT INTO web_push_subscriptions VALUES(1,1,?,?,?)",(subscription()["endpoint"],json.dumps(subscription()),time.time()))
         await conn.commit()

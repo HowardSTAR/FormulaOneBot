@@ -46,6 +46,8 @@ async def store(tmp_path, monkeypatch):
         await conn.execute('ALTER TABLE users ADD COLUMN reminder_sessions INTEGER DEFAULT 31')
         await conn.execute('CREATE TABLE group_chats(chat_id INTEGER PRIMARY KEY)')
         await web.initialize(conn)
+        from app.services.telegram_outbox import SCHEMA
+        await conn.executescript(SCHEMA)
         await conn.commit()
     return web
 

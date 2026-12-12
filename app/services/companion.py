@@ -69,7 +69,7 @@ def topic_for(key):
     return 0
 
 
-async def delivery_allowed(conn, user, key, channel):
+async def delivery_allowed(conn, user, key, channel, *, submitted=None):
     if key.startswith(("voting-invite:", "race-recap-text:")):
         return False
     if channel != "inbox" and key.startswith(("prediction:open:", "prediction-open:")):
@@ -93,11 +93,12 @@ async def delivery_allowed(conn, user, key, channel):
     if is_closing or is_result:
         offset = 2 if parts[0] == "prediction" else 1
         if len(parts) > offset + 1:
-            async with conn.execute(
-                "SELECT 1 FROM race_predictions WHERE user_id=? AND season=? AND round=?",
-                (user["id"], *parts[offset:offset + 2]),
-            ) as cursor:
-                submitted = await cursor.fetchone() is not None
+            if submitted is None:
+                async with conn.execute(
+                    "SELECT 1 FROM race_predictions WHERE user_id=? AND season=? AND round=?",
+                    (user["id"], *parts[offset:offset + 2]),
+                ) as cursor:
+                    submitted = await cursor.fetchone() is not None
             if (is_closing and submitted) or (is_result and not submitted):
                 return False
     return True

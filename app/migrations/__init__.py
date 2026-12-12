@@ -51,6 +51,8 @@ async def migrate(database):
         # Additive indexes are compatible with the previous schema reader.
         await conn.execute("""CREATE INDEX IF NOT EXISTS idx_telegram_cooldown
                               ON telegram_deliveries(next_attempt) WHERE error='rate_limited'""")
+        await conn.execute("""CREATE INDEX IF NOT EXISTS idx_web_push_owner
+                              ON web_push_subscriptions(user_id)""")
         await conn.commit()
     finally:
         lock.close()

@@ -2,7 +2,9 @@
 import base64
 import hashlib
 import html
+import json
 import logging
+from collections import defaultdict
 import os
 import re
 import time
@@ -102,15 +104,33 @@ async def publish(event_key: str, title: str, body: str, url: str, *, user_id=No
             "SELECT u.id,u.notification_channel,u.notification_topics,u.results_spoiler,u.language,u.reminder_sessions,u.notify_before,u.notify_before_mask,u.timezone FROM web_notification_members m JOIN users u ON u.id=m.user_id WHERE u.archived_at IS NULL AND m.joined_at<=?"
             + (" AND m.user_id=?" if user_id is not None else ""), (event_time,user_id) if user_id is not None else (event_time,),
         )).fetchall()
+        drivers_by_user, teams_by_user = defaultdict(set), defaultdict(set)
+        if rows:
+            targets = json.dumps([m["id"] for m in members if not m["results_spoiler"]])
+            async with conn.execute("""SELECT f.user_id, f.driver_code FROM json_each(?) j
+                                       JOIN favorite_drivers f ON f.user_id=j.value""", (targets,)) as cursor:
+                async for uid, code in cursor:
+                    drivers_by_user[uid].add(code.upper())
+            async with conn.execute("""SELECT f.user_id, f.constructor_name FROM json_each(?) j
+                                       JOIN favorite_teams f ON f.user_id=j.value""", (targets,)) as cursor:
+                async for uid, team in cursor:
+                    teams_by_user[uid].add(favorite_team_name(team).lower())
+        submitted = None
+        parts = event_key.replace("prediction:", "prediction-", 1).split(":")
+        if user_id is None and len(parts) >= 3 and (parts[0].startswith(("prediction-closing", "prediction-results")) or (parts[0] == "reminder" and forecast)):
+            async with conn.execute("SELECT user_id FROM race_predictions WHERE season=? AND round=?",
+                                    parts[1:3]) as cursor:
+                submitted = {r[0] for r in await cursor.fetchall()}
+        destinations = {}
         for member in members:
             uid = member["id"]
-            if not await delivery_allowed(conn, member, event_key, "inbox"):
+            predicted = uid in submitted if submitted is not None else None
+            if not await delivery_allowed(conn, member, event_key, "inbox", submitted=predicted):
                 continue
             hidden = bool(rows and member["results_spoiler"])
             personalized = ("Open the results when you’re ready." if member["language"] == "en" else "Откройте результаты, когда будете готовы.") if hidden else text
             if rows and not hidden:
-                drivers = {r[0].upper() for r in await (await conn.execute("SELECT driver_code FROM favorite_drivers WHERE user_id=?", (uid,))).fetchall()}
-                teams = {favorite_team_name(r[0]).lower() for r in await (await conn.execute("SELECT constructor_name FROM favorite_teams WHERE user_id=?", (uid,))).fetchall()}
+                drivers, teams = drivers_by_user[uid], teams_by_user[uid]
                 favorites = [r for r in rows if str(r.get("code", "")).upper() in drivers or favorite_team_name(str(r.get("team", ""))).lower() in teams]
                 if favorites:
                     personalized += "\n\n⭐ Ваше избранное\n" + "\n".join(f"P{r.get('position', '—')} · {r.get('name', '')} · {r.get('team', '')}" for r in favorites)
@@ -130,9 +150,12 @@ async def publish(event_key: str, title: str, body: str, url: str, *, user_id=No
             if item_key.startswith("reminder:") and (forecast or merge_session):
                 from app.services.session_alerts import forecast_note
                 _, season, round_num, *_ = item_key.split(":")
-                if await delivery_allowed(conn, member, f"prediction-closing:{season}:{round_num}", "inbox"):
+                if await delivery_allowed(conn, member, f"prediction-closing:{season}:{round_num}", "inbox", submitted=predicted):
                     personalized += "\n\n" + forecast_note(member["language"])
-            tracked_destination = await tracked_url(conn, item_key, destination, 'web')
+            key = (item_key, destination)
+            if key not in destinations:
+                destinations[key] = await tracked_url(conn, item_key, destination, 'web')
+            tracked_destination = destinations[key]
             cursor = await conn.execute("INSERT OR IGNORE INTO web_notifications(user_id,event_key,title,body,url,created_at) VALUES(?,?,?,?,?,?)",
                                         (uid,item_key,item_title,personalized,tracked_destination,now))
             if cursor.rowcount:
@@ -200,13 +223,15 @@ async def poll_web_notifications(*, not_before: float):
     now = time.time()
     season = datetime.now(timezone.utc).year
     schedule = await get_season_schedule_short_async(season) or []
+    from app.session_reminders import SESSION_BITS, session_enabled, reminder_intervals
     snapshots = await observe(season, schedule, datetime.fromtimestamp(now, timezone.utc))
     async with connection() as conn:
         members = await (await conn.execute("SELECT u.id,u.timezone,u.notify_before,u.notify_before_mask,u.reminder_sessions,u.language,m.joined_at FROM web_notification_members m JOIN users u ON u.id=m.user_id WHERE u.archived_at IS NULL")).fetchall()
+    intervals = [(user, reminder_intervals(user["notify_before_mask"], user["notify_before"])) for user in members]
+    leads = {minutes for _, values in intervals for minutes in values}
     for event in schedule:
         if event.get("is_cancelled") or not event.get("round"):
             continue
-        from app.session_reminders import SESSION_BITS, session_enabled, reminder_intervals
         for kind in SESSION_BITS:
             if event.get("is_testing") and kind != "race":
                 continue
@@ -221,19 +246,24 @@ async def poll_web_notifications(*, not_before: float):
                     start = start.replace(tzinfo=timezone.utc)
             except (ValueError, TypeError):
                 continue
-            for user in members:
+            due_leads = {lead for lead in leads if 0 <= now - (start.timestamp() - lead * 60) <= 90}
+            if not due_leads:
+                continue
+            display_event = None
+            for user, values in intervals:
                 if not session_enabled(user["reminder_sessions"], kind):
                     continue
-                for minutes in reminder_intervals(user["notify_before_mask"], user["notify_before"]):
-                    due = start.timestamp() - minutes * 60
-                    if due < max(not_before,user["joined_at"]) or not 0 <= now-due <= 90:
+                for minutes in values:
+                    if minutes not in due_leads:
                         continue
-                    display_event = event
-                    if kind in {'race', 'sprint'}:
+                    due = start.timestamp() - minutes * 60
+                    if due < max(not_before,user["joined_at"]):
+                        continue
+                    if display_event is None and kind in {'race', 'sprint'}:
                         from app.services.championship import enrich_event
                         display_event = await enrich_event(event, season, phase='race' if kind == 'race' else 'weekend', schedule=schedule)
                     language = user["language"] or "ru"
-                    text = get_notification_text(display_event,user["timezone"] or "Europe/Moscow",(start.timestamp()-now)/60,event_kind=kind,language=language)
+                    text = get_notification_text(display_event or event,user["timezone"] or "Europe/Moscow",(start.timestamp()-now)/60,event_kind=kind,language=language)
                     key = reminder_key(season, event["round"], kind, minutes, snapshots.get((event["round"], kind)))
                     await publish_safely(key, "Session starting soon" if language == "en" else "Скоро сессия", text,
                         f"/race-details?season={season}&round={event['round']}", user_id=user["id"], expires=start.timestamp(), forecast=forecast_kind(event, start, kind, minutes))
