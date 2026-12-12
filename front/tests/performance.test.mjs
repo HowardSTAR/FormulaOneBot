@@ -92,10 +92,11 @@ test('initially hidden tabs do not start a timer; unmounted clocks stay stopped'
   assert.equal(env.timers.size, 0);
 });
 
-test('home is eager, every other page is lazy and shell retains a suspense boundary', () => {
+test('home preloads only on direct visits, every page is lazy and shell retains a suspense boundary', () => {
   const routes = readFileSync(new URL('../src/router.tsx', import.meta.url), 'utf8');
-  assert.match(routes, /import IndexPage from/);
-  assert.equal((routes.match(/^import .* from ["']\.\/pages\//gm) || []).length, 1);
+  assert.match(routes, /window.location.pathname === "\/" \? loadHome\(\) : null/);
+  assert.match(routes, /const IndexPage = lazy/);
+  assert.equal((routes.match(/^import .* from ["']\.\/pages\//gm) || []).length, 0);
   assert.match(routes, /const ComparePage = lazy/);
   assert.match(routes, /const RaceGamePage = lazy/);
   const shell = readFileSync(new URL('../src/components/SwipeBackLayout.tsx', import.meta.url), 'utf8');

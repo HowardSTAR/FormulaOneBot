@@ -2,12 +2,16 @@ import { lazy, Suspense } from "react";
 import { createBrowserRouter } from "react-router-dom";
 import { SwipeBackLayout } from "./components/SwipeBackLayout";
 import { RequirePersonalAccount } from "./components/RequirePersonalAccount";
-import IndexPage from "./pages/index/Index";
+
 import { RequireAdmin } from "./components/RequireAdmin";
 import { NotFoundPage, RouteErrorPage, RouteLoading } from "./components/RouteErrorPage";
 
 // Keep only the home screen eager: charts, games and other page-specific code
 // and styles must not be downloaded/evaluated just to open the website.
+// Begin fetching the home chunk immediately on direct visits only.
+const loadHome = () => import("./pages/index/Index");
+const home = typeof window !== "undefined" && window.location.pathname === "/" ? loadHome() : null;
+const IndexPage = lazy(() => home ?? loadHome());
 const ComparePage = lazy(() => import("./pages/compare/ComparePage"));
 const ConstructorsPage = lazy(() => import("./pages/constructors/ConstructorsPage"));
 const ConstructorDetailsPage = lazy(() => import("./pages/constructor-details/ConstructorDetailsPage"));
