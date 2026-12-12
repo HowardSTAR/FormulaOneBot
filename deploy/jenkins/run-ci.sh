@@ -34,10 +34,10 @@ case "${1:?stage required}" in
       done < "$CI_SCRIPTS/build.env"
     fi
     docker buildx build --builder f1hub-ci --load --progress plain \
-      "${network_args[@]}" \
+      ${network_args[@]+"${network_args[@]}"} \
       --build-arg "APP_VERSION=$(git rev-parse --short=12 HEAD)" \
       --label ru.f1hub.ci.app=true \
-      "${args[@]}" --tag "$APP_IMAGE" .
+      ${args[@]+"${args[@]}"} --tag "$APP_IMAGE" .
     ;;
   frontend)
     docker run --rm --name "f1hub-ci-front-$BUILD_NUMBER" --memory=768m --cpus=1 \
@@ -78,7 +78,7 @@ case "${1:?stage required}" in
       -v "$WORKSPACE/.ci-logs:/app/logs" \
       -v "$WORKSPACE/.ci-fastf1-cache:/app/fastf1_cache" \
       -v "$WORKSPACE/.ci-f1bot-cache:/app/f1bot_cache" \
-      -w /app "$APP_IMAGE" pytest "${live_args[@]}" --test-order-seed=20261005 --cov=app --cov-branch \
+      -w /app "$APP_IMAGE" pytest ${live_args[@]+"${live_args[@]}"} --test-order-seed=20261005 --cov=app --cov-branch \
         --cov-report=xml:/app/reports/coverage.xml --junitxml=/app/reports/pytest.xml
     # Jenkins has Docker CLI only; use the application's Python for CI tests.
     # No Docker socket is mounted: deployment and cleanup use fake CLI fixtures.
@@ -134,7 +134,7 @@ case "${1:?stage required}" in
     ;;
   notify)
     docker run --rm --memory=128m --cpus=0.25 \
-      "${network_args[@]}" \
+      ${network_args[@]+"${network_args[@]}"} \
       -e TELEGRAM_BOT_TOKEN -e TELEGRAM_CHAT_ID -e CI_RESULT -e CI_DURATION \
       -e BUILD_NUMBER -e BUILD_URL \
       -v "$CI_SCRIPTS/notify.py:/notify.py:ro" \
