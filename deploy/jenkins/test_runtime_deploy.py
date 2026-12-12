@@ -59,7 +59,7 @@ class RuntimeDeploymentTests(unittest.TestCase):
                 self.assertIn(['exec','formulaonebot-nginx-1','nginx','-s','reload'],calls)
 
     def test_app_image_assets_and_compose_changes_use_full_deployment(self):
-        for changed in ['app/api.py','front/src/App.tsx','race-game/src/main.ts','legacy/public-frontend.tar.gz','app-assets.zip','Dockerfile','requirements.txt','docker-compose-build.yml','.dockerignore','scripts/pack_assets.py','THIRD_PARTY_NOTICES.md','ASSET_LICENSES.md']:
+        for changed in ['app/api.py','front/src/App.tsx','race-game/src/main.ts','legacy/public-frontend.tar.gz','app-assets.zip','Dockerfile','requirements.txt','docker-compose-build.yml','.dockerignore','scripts/pack_assets.py','scripts/check-front-budget.mjs','THIRD_PARTY_NOTICES.md','ASSET_LICENSES.md']:
             with self.subTest(changed=changed):
                 code,calls,report=self.scenario(changed)
                 self.assertEqual(code,0)

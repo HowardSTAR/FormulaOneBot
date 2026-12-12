@@ -40,6 +40,10 @@ case "${1:?stage required}" in
       ${args[@]+"${args[@]}"} --tag "$APP_IMAGE" .
     ;;
   frontend)
+    # The source checkout contains the asset archive only.
+    docker run --rm --network none --user "$(id -u):$(id -g)" \
+      -v "$WORKSPACE:/workspace" -w /workspace "$APP_IMAGE" \
+      python scripts/pack_assets.py --extract
     docker run --rm --name "f1hub-ci-front-$BUILD_NUMBER" --memory=768m --cpus=1 \
       --user "$(id -u):$(id -g)" -e HOME=/tmp -e npm_config_cache=/tmp/npm-cache \
       -e NODE_OPTIONS=--max-old-space-size=512 \
@@ -85,6 +89,7 @@ case "${1:?stage required}" in
     docker run --rm --name "f1hub-ci-contracts-$BUILD_NUMBER" --memory=128m --cpus=0.5 \
       --user "$(id -u):$(id -g)" -e HOME=/tmp \
       -v "$WORKSPACE/deploy/jenkins:/ci:ro" -w /ci "$APP_IMAGE" sh -ec '
+        python test_network.py
         python test_deploy.py
         python test_runtime_deploy.py
         python test_cleanup.py
@@ -116,7 +121,7 @@ case "${1:?stage required}" in
        git cat-file -e "$current_version^{commit}" 2>/dev/null &&
        git diff --quiet "$current_version" HEAD -- \
          Dockerfile .dockerignore requirements.txt app app-assets.zip front race-game legacy \
-         run_web.py entrypoint_web.sh scripts/pack_assets.py \
+         run_web.py entrypoint_web.sh scripts/pack_assets.py scripts/check-front-budget.mjs \
          THIRD_PARTY_NOTICES.md ASSET_LICENSES.md docker-compose-build.yml docker-compose.yml; then
       docker exec formulaonebot-nginx-1 nginx -t
       docker exec formulaonebot-nginx-1 nginx -s reload

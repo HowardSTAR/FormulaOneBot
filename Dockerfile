@@ -50,7 +50,8 @@ ENV VITE_LEGAL_OPERATOR_NAME=${VITE_LEGAL_OPERATOR_NAME} \
     VITE_LEGAL_CONTACT_EMAIL=${VITE_LEGAL_CONTACT_EMAIL} \
     VITE_DATA_STORAGE_LOCATION=${VITE_DATA_STORAGE_LOCATION}
 
-RUN npm run build:front
+COPY scripts/check-front-budget.mjs /scripts/check-front-budget.mjs
+RUN npm run typecheck && npm run build:front && npm run check:budget
 
 FROM python:3.11-slim
 
