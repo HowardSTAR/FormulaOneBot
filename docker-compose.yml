@@ -20,7 +20,7 @@ services:
     env_file:
       - .env
     environment:
-      - REDIS_URL=redis://redis:6379/0
+      REDIS_URL: redis://redis:6379/0
     volumes:
       - ./data:/app/data
       - ./logs:/app/logs
@@ -29,51 +29,26 @@ services:
       - redis
 
   web:
-    build:
-      context: .
-      args:
-        - APP_VERSION=0.3.0
-        - VITE_LEGAL_OPERATOR_NAME=${LEGAL_OPERATOR_NAME:-}
-        - VITE_LEGAL_OPERATOR_ADDRESS=${LEGAL_OPERATOR_ADDRESS:-}
-        - VITE_LEGAL_CONTACT_EMAIL=${LEGAL_CONTACT_EMAIL:-}
-        - VITE_DATA_STORAGE_LOCATION=${DATA_STORAGE_LOCATION:-}
-    restart: unless-stopped
+    <<: *app
     command: python run_web.py
-    env_file:
-      - .env
     environment:
-      - REDIS_URL=redis://redis:6379/0
-    volumes:
-      - ./data:/app/data
-      - ./logs:/app/logs
-      - ./fastf1_cache:/app/fastf1_cache
-      - static_content:/app/front/dist
-    depends_on:
-      - redis
+      REDIS_URL: redis://redis:6379/0
+      FRONTEND_VARIANT: new
+      WEB_PORT: "8000"
+    ports:
+      - "127.0.0.1:80:8000"
 
   worker:
     <<: *app
     command: python -m app.worker
 
-  nginx:
-    image: nginx:alpine
+  tunnel:
+    profiles: ["tunnel"]
+    image: cloudflare/cloudflared:latest
     restart: unless-stopped
-    ports:
-      - "80:80"
-    volumes:
-      - ./nginx.conf:/etc/nginx/conf.d/default.conf
-      - static_content:/usr/share/nginx/html:ro
+    command: tunnel --url http://web:8000
     depends_on:
       - web
 
-  tunnel:
-    image: cloudflare/cloudflared:latest
-    restart: unless-stopped
-    command: tunnel --url http://nginx:80
-    depends_on:
-      - nginx
-
 volumes:
   redis_data:
-  # Объявляем volume для синхронизации фронтенда
-  static_content:

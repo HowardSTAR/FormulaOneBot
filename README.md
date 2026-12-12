@@ -6,6 +6,10 @@ Open-source motorsport statistics and race companion.
 
 Проект не является официальным продуктом и не связан с Formula One Group, FIA, командами, гонщиками или организаторами этапов.
 
+## Локальный запуск в Docker
+
+После настройки `.env` команда `docker compose up --build` открывает приложение на `http://127.0.0.1`. Статику отдаёт сам web из текущего образа. Публичный туннель включается отдельно через `docker compose --profile tunnel up --build`. Для сервера с TLS используется `docker-compose-build.yml`.
+
 ## Возможности
 
 - календарь этапов и расписание сессий;
