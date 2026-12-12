@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { BackButton } from "../../components/BackButton";
+import { fetchBody } from "../../helpers/api";
 import { notifyAuthChanged } from "../../helpers/auth";
 import { visibleInterval } from "../../helpers/visibleInterval";
 import "./AccountPage.css";
@@ -70,18 +71,19 @@ async function authFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
   const csrf = sessionStorage.getItem("turbotears_csrf") || readCookie("turbotears_csrf");
   if (csrf) headers.set("X-CSRF-Token", csrf);
   let response: Response;
-  try { response = await fetch(path, { ...init, headers, credentials: "include" }); }
+  let body: string;
+  try { ({response, body} = await fetchBody(path, { ...init, headers, credentials: "include" })); }
   catch { throw new AuthRequestError('Нет соединения с сервером. Проверьте сеть и повторите запрос.'); }
   if (!response.ok) {
     let payload: ApiErrorPayload = {};
-    try { payload = await response.json() as ApiErrorPayload; } catch { /* no-op */ }
+    try { payload = JSON.parse(body) as ApiErrorPayload; } catch { /* no-op */ }
     const detail = payload?.detail;
     throw new AuthRequestError(apiErrorMessage(payload, response.status),
       typeof detail === 'object' ? detail?.retry_after : undefined,
       typeof detail === 'object' ? detail?.scope : undefined, response.status);
   }
   if (response.status === 204) return undefined as T;
-  try { return await response.json() as T; }
+  try { return JSON.parse(body) as T; }
   catch { throw new AuthRequestError('Не удалось прочитать ответ сервера. Попробуйте повторить запрос.'); }
 }
 
@@ -99,8 +101,9 @@ export default function AccountPage({ embedded = false }: { embedded?: boolean }
   useEffect(() => {
     if (!user) return;
     let active = true;
+    const controller = new AbortController();
     const refresh = () => {
-      void authFetch<BoostyStatus>("/api/account/boosty").then(value => {
+      void authFetch<BoostyStatus>("/api/account/boosty", { signal: controller.signal }).then(value => {
         if (active) { setBoosty(value); setBoostyError(""); }
       }).catch(() => {
         if (active) setBoostyError("Не удалось загрузить статус Boosty");
@@ -108,7 +111,7 @@ export default function AccountPage({ embedded = false }: { embedded?: boolean }
     };
     refresh();
     const stop = visibleInterval(refresh, 60000);
-    return () => { active = false; stop(); };
+    return () => { active = false; controller.abort(); stop(); };
   }, [user, boostyAttempt]);
 
   const checkBoosty = async () => {
@@ -177,14 +180,15 @@ export default function AccountPage({ embedded = false }: { embedded?: boolean }
     let active = true;
     let checking = false;
 
+    const controller = new AbortController();
     const checkStatus = async () => {
       if (checking) return;
       checking = true;
       try {
-        const result = await authFetch<LinkStatus>(`/api/auth/telegram/link-sessions/${linkSession.token}/status`);
+        const result = await authFetch<LinkStatus>(`/api/auth/telegram/link-sessions/${linkSession.token}/status`, { signal: controller.signal });
         if (!active) return;
         if (result.status === "approved") {
-          const refreshedUser = await authFetch<User>("/api/auth/me");
+          const refreshedUser = await authFetch<User>("/api/auth/me", { signal: controller.signal });
           if (!active) return;
           setUser(refreshedUser);
           setLinkSession(null);
@@ -204,6 +208,7 @@ export default function AccountPage({ embedded = false }: { embedded?: boolean }
     const stop = visibleInterval(() => void checkStatus(), 2000);
     return () => {
       active = false;
+      controller.abort();
       stop();
     };
   }, [linkSession]);

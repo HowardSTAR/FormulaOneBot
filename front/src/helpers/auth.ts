@@ -25,9 +25,7 @@ let identityVersion = 0;
 export function getWebsiteUser(): Promise<WebsiteUser | null> {
   return pendingUser.run(String(identityVersion), async () => {
     try {
-      const response = await fetch("/api/auth/me", { credentials: "include" });
-      if (!response.ok) return null;
-      return await response.json() as WebsiteUser;
+      return await getWebsiteUserStrict();
     } catch {
       return null;
     }

@@ -71,6 +71,21 @@ export function apiRequest<T = unknown>(
   return pendingReads.run(key, request);
 }
 
+export async function fetchBody(url: string | URL, init: RequestInit, timeout = REQUEST_TIMEOUT_MS) {
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  const timer = window.setTimeout(abort, timeout);
+  if (init.signal?.aborted) abort();
+  else init.signal?.addEventListener('abort', abort, { once: true });
+  try {
+    const response = await fetch(url, { ...init, signal: controller.signal });
+    return { response, body: await response.text() };
+  } finally {
+    window.clearTimeout(timer);
+    init.signal?.removeEventListener('abort', abort);
+  }
+}
+
 async function executeApiRequest<T = unknown>(
   endpoint: string,
   params: Record<string, unknown> = {},
@@ -92,9 +107,7 @@ async function executeApiRequest<T = unknown>(
     headers['X-CSRF-Token'] = csrf;
   }
 
-  const controller = new AbortController();
-  const timeoutId = window.setTimeout(() => controller.abort(), timeoutMs);
-  const options: RequestInit = { method, headers, signal: controller.signal, credentials: 'include' };
+  const options: RequestInit = { method, headers, credentials: 'include' };
 
   if (method === 'GET') {
     Object.keys(params).forEach((key) => {
@@ -112,6 +125,7 @@ async function executeApiRequest<T = unknown>(
   }
 
   let response: Response;
+  let body: string;
   const reportError = (error_code: number) => {
     if (endpoint.startsWith('/api/analytics/')) return;
     const path = window.location.pathname.startsWith('/share/') ? '/share' : window.location.pathname;
@@ -124,15 +138,14 @@ async function executeApiRequest<T = unknown>(
       body:JSON.stringify({event:'error',path,platform,error_code}),keepalive:true }).catch(() => {});
   };
   try {
-    response = await fetch(url, options);
+    ({ response, body } = await fetchBody(url, options, timeoutMs));
   } catch (e) {
     reportError(0);
     if ((e as Error)?.name === 'AbortError') {
       throw new ApiError('Превышено время ожидания ответа сервера.', 0);
     }
     throw new ApiError('Нет соединения с сервером. Проверьте сеть и повторите запрос.', 0);
-  } finally {
-    window.clearTimeout(timeoutId);
+
   }
 
   const contentType = response.headers.get('content-type') || '';
@@ -144,13 +157,14 @@ async function executeApiRequest<T = unknown>(
   if (!response.ok) {
     let payload: unknown;
     try {
-      payload = await response.json();
+      payload = JSON.parse(body);
     } catch { /* response without JSON */ }
     throw new ApiError(apiErrorMessage(payload, response.status), response.status);
   }
 
   try {
-    const payload = (await response.json()) as T;
+    if (response.status === 204) return undefined as T;
+    const payload = JSON.parse(body) as T;
     if (method === 'POST' && /^\/api\/(reaction-leaderboard|reflex-grid-leaderboard|race-game-leaderboard)\/score$/.test(endpoint)
       && (payload as { saved?: boolean })?.saved === true) {
       window.dispatchEvent(new Event('turbotears:trophy-check'));
