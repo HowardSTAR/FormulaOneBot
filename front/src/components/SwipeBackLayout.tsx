@@ -9,6 +9,7 @@ import { EngagementEntry } from './EngagementEntry';
 import { NotificationEntry } from './NotificationEntry';
 import { RouteContext } from './RouteContext';
 import { DataReceipt } from './DataReceipt';
+import { AnalyticsChoice } from './AnalyticsChoice';
 import { FirstVisitGuide } from './FirstVisitGuide';
 import { PageMotion } from './PageMotion';
 import { HomeDock } from './HomeDock';
@@ -118,6 +119,7 @@ export function SwipeBackLayout() {
             <Outlet />
           </Suspense>
           <DataReceipt />
+          {['season', 'predictions', 'next-race', 'menu'].includes(routeKey) && <AnalyticsChoice />}
         </section>
         {(!homeFrame || resetPassword || routeKey === 'favorites' || notifications || voting || community) && <LegalFooter />}
         <HomeDock />

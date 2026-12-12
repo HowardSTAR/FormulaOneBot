@@ -1,4 +1,12 @@
 {
+  "Статистика посещений": "Usage statistics",
+  "Разрешить TurboTears передавать в PostHog (ЕС) случайный код браузера, разделы, действия, площадку и тип устройства для улучшения сайта?": "Allow TurboTears to share a pseudonymous browser ID, pages, actions, platform and device type with PostHog (EU) to improve the site?",
+  "Статистика отключена до вашего согласия. Выбор сохраняется на год в этом браузере. Здесь его можно изменить в любой момент. Отказ не ограничивает доступ к сайту.": "Statistics are off until you agree. This browser remembers your choice for one year. You can change it here at any time. Declining does not limit access to the site.",
+  "Разрешить": "Allow",
+  "Отказаться": "Decline",
+  "Подробнее": "Details",
+  "Статистика включена": "Statistics are on",
+  "Статистика выключена": "Statistics are off",
   "\n\nГлавное после гонки:\n": "\n\nThe main thing after the race:\n",
   "\n\n🏁 <b>Интересные моменты гонки</b>\n": "\n\n🏁 <b>Interesting moments of the race</b>\n",
   "\nДо старта: ": "\nStarts in: ",

@@ -15,6 +15,12 @@ from app.services import engagement, prediction_service, prediction_social
 from tests.support import replay
 
 
+@pytest.fixture
+def api_client(api_client):
+    api_client.cookies.set("f1hub_stats", "v1-yes")
+    return api_client
+
+
 @pytest.fixture(autouse=True)
 def sharing_dependencies(monkeypatch, request):
     if request.node.name != 'test_bot_name_discovery_is_cached_and_local_previews_stay_offline':

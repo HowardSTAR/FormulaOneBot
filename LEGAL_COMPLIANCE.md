@@ -13,7 +13,7 @@ This checklist separates completed code changes from external actions that canno
 - Older clients must refresh before creating personal shares. Legacy personal shares without the new permission receipt are inaccessible; no database records are deleted by this migration.
 - Public profiles require an active, unrevoked profile publication. They exclude favourites and all prediction answers; revoking the last link closes public profile access.
 - Account deletion also removes linked visits, Telegram delivery recipients/progress, reply-button mappings and contact messages matched to the account's supplied contact identifiers. Copies at external providers and backups still need an operator procedure.
-- Optional browser analytics is off by default. Both `ANALYTICS_ENABLED=true` and `POSTHOG_ENABLED=true` are needed for PostHog forwarding; existing project keys do not opt a deployment in. These switches are deployment controls, not a user-consent mechanism. Do not enable collection before establishing its legal basis and any required consent.
+- Optional browser analytics is off by default. Both `ANALYTICS_ENABLED=true` and `POSTHOG_ENABLED=true` are needed for PostHog forwarding; existing project keys do not opt a deployment in. These deployment switches are separate from the per-browser choice. Collection additionally requires a positive choice in the f1hub_stats cookie. Visitors can change it on /privacy. Do not enable collection before establishing its legal basis and any required consent.
 - Fonts are served locally; removed the obsolete claim about runtime Google Fonts requests.
 
 ### Release and external work still required

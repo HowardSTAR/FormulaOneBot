@@ -1,0 +1,23 @@
+.analytics-choice {
+  display: grid;
+  gap: 12px;
+  margin-block: 16px;
+  padding: 16px;
+  background: var(--design-surface);
+  color: var(--design-ink);
+  border: 1px solid var(--design-line);
+  border-radius: 18px;
+}
+.app-shell .analytics-choice > p { color: var(--design-ink) !important; margin: 0; font-size: .9375rem; line-height: 1.45; }
+.app-shell .analytics-choice a { color: var(--design-accent) !important; text-decoration: underline; }
+.analytics-choice > div { display: flex; flex-wrap: wrap; gap: 8px; }
+.analytics-choice button {
+  min-height: 44px;
+  padding: 8px 16px;
+  border: 1px solid var(--design-control);
+  border-radius: 24px;
+  font: inherit;
+  background: transparent;
+  color: inherit;
+}
+.analytics-choice button:disabled { background: var(--design-tint); color: var(--design-accent); }

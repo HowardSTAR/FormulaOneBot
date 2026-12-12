@@ -1,10 +1,11 @@
-import { analyticsEnabled, apiRequest } from './api';
+import { analyticsEnabled, apiRequest, readCookie } from './api';
 import { hasTelegramAuth } from './auth';
 import { deviceType, platform, screenContext } from './analyticsContext';
 import { pageTitles } from './pageTitles';
 
 let queue = Promise.resolve();
 function send(body: Record<string, unknown>) {
+  if (readCookie('f1hub_stats') !== 'v1-yes') return;
   // Serialize the first POST and subsequent actions so they share one visitor cookie.
   queue = queue.then(async () => {
     if (!await analyticsEnabled()) return;
@@ -58,7 +59,7 @@ export function trackHomeEvent(event: 'guide_opened' | 'guide_closed' | 'schedul
 export function observeActions() {
   const click = (event: MouseEvent) => {
     const target = event.target instanceof Element ? event.target.closest('button,a,summary,[data-analytics-action]') : null;
-    if (!target || target.matches(':disabled,[aria-disabled="true"]')) return;
+    if (!target || target.closest('.analytics-choice') || target.matches(':disabled,[aria-disabled="true"]')) return;
     let destination = '';
     let navigation = 'navigate';
     if (target instanceof HTMLAnchorElement) {

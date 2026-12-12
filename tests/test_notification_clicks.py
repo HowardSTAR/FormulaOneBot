@@ -45,6 +45,7 @@ async def tracking(temp_db_path, monkeypatch):
     monkeypatch.setattr(api, 'require_hybrid_user_id', auth)
     app = FastAPI(); app.include_router(api.router); app.include_router(admin.router)
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://test') as client:
+        client.cookies.set('f1hub_stats', 'v1-yes')
         yield database, client, auth
     await database.close()
 

@@ -9,13 +9,13 @@ from pydantic import BaseModel, Field
 
 from app.api.auth_api import COOKIE_NAME, require_hybrid_user_id
 from app.db import db
-from app.privacy import analytics_enabled
+from app.privacy import analytics_allowed, analytics_enabled
 
 router = APIRouter(prefix="/api/analytics", tags=["analytics"])
 
 
-def analytics_disabled(response: Response) -> bool:
-    if analytics_enabled():
+def analytics_disabled(request: Request, response: Response) -> bool:
+    if analytics_allowed(request):
         return False
     response.delete_cookie('turbotears_visitor', path='/')
     response.headers['Cache-Control'] = 'no-store'
@@ -23,10 +23,12 @@ def analytics_disabled(response: Response) -> bool:
 
 
 @router.get("/config")
-async def analytics_config(response: Response):
+async def analytics_config(request: Request, response: Response):
     """Expose the deployment's collection policy, never a project key or visitor ID."""
     response.headers["Cache-Control"] = "no-store"
-    return {"enabled": not analytics_disabled(response)}
+    if not analytics_allowed(request) and 'turbotears_visitor' in request.cookies:
+        response.delete_cookie('turbotears_visitor', path='/')
+    return {"enabled": analytics_enabled()}
 
 
 PUBLIC_ROUTES = frozenset(('/', '/menu', '/account', '/compare', '/constructor-details', '/team-principal',
@@ -52,7 +54,7 @@ async def _visit(conn, visitor, user_id, body, bucket):
 
 @router.post("/visit")
 async def record_visit(body: Visit, request: Request, response: Response):
-    if analytics_disabled(response):
+    if analytics_disabled(request, response):
         return {'ok': True}
     # Browsers send this on cross-origin requests; don't accept third-party traffic.
     if request.headers.get("sec-fetch-site") == "cross-site":
@@ -114,7 +116,7 @@ class NotificationEntry(Visit):
 
 @router.post('/notification-entry')
 async def notification_entry(body: NotificationEntry, request: Request, response: Response):
-    if analytics_disabled(response):
+    if analytics_disabled(request, response):
         return {'ok': True}
     if request.headers.get('sec-fetch-site') == 'cross-site':
         raise HTTPException(403, 'Cross-site tracking is not supported')
@@ -155,7 +157,7 @@ async def notification_entry(body: NotificationEntry, request: Request, response
 
 @router.post('/event')
 async def record_event(body: ProductEvent, request: Request, response: Response):
-    if analytics_disabled(response):
+    if analytics_disabled(request, response):
         return {'ok': True}
     if request.headers.get('sec-fetch-site') == 'cross-site':
         raise HTTPException(403, 'Cross-site tracking is not supported')

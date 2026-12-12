@@ -5,6 +5,12 @@ import uuid
 import pytest
 
 
+@pytest.fixture
+def api_client(api_client):
+    api_client.cookies.set("f1hub_stats", "v1-yes")
+    return api_client
+
+
 @pytest.fixture(autouse=True)
 def enable_optional_analytics(monkeypatch):
     monkeypatch.setenv('ANALYTICS_ENABLED', 'true')

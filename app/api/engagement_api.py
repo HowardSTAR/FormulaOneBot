@@ -101,8 +101,8 @@ class EventRequest(BaseModel):
 @router.post('/event')
 async def event(body: EventRequest, request: Request, response: Response, user_id=Depends(optional_account)):
     if request.headers.get('sec-fetch-site') == 'cross-site': raise HTTPException(403, 'Cross-site tracking is not supported')
-    from app.privacy import analytics_enabled
-    if not analytics_enabled():
+    from app.privacy import analytics_allowed
+    if not analytics_allowed(request):
         response.delete_cookie('turbotears_visitor', path='/')
         response.headers['Cache-Control'] = 'no-store'
         return {'ok': True}

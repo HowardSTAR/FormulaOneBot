@@ -30,7 +30,7 @@ const pendingReads = new SingleFlight();
 
 // Shared by events and API diagnostics. Re-check long-lived tabs and installed PWAs.
 let policy: { until: number; enabled: Promise<boolean> } | undefined;
-export function analyticsEnabled(): Promise<boolean> {
+export function analyticsAvailable(): Promise<boolean> {
   const now = Date.now();
   if (!policy || policy.until <= now) {
     const enabled = apiRequest<{ enabled: boolean }>('/api/analytics/config', {}, 'GET', 4000)
@@ -38,6 +38,10 @@ export function analyticsEnabled(): Promise<boolean> {
     policy = { until: now + 60000, enabled };
   }
   return policy.enabled;
+}
+
+export async function analyticsEnabled() {
+  return readCookie('f1hub_stats') === 'v1-yes' && await analyticsAvailable();
 }
 
 export function invalidateApiReads(): void {

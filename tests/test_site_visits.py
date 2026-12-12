@@ -4,6 +4,12 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 
 
+@pytest.fixture
+def api_client(api_client):
+    api_client.cookies.set("f1hub_stats", "v1-yes")
+    return api_client
+
+
 @pytest.fixture(autouse=True)
 def enable_optional_analytics(monkeypatch):
     monkeypatch.setenv('ANALYTICS_ENABLED', 'true')
@@ -41,7 +47,7 @@ async def test_guest_visits_deduplicate_and_metrics_include_new_guests(api_clien
         result = await api_client.post('/api/analytics/visit', json={'path': '/race-game'})
         assert result.status_code == 200, result.text
     await api_client.post('/api/analytics/visit', json={'path': '/wiki'})
-    async with AsyncClient(transport=ASGITransport(app=app_with_overrides), base_url='http://guest') as guest:
+    async with AsyncClient(transport=ASGITransport(app=app_with_overrides), base_url='http://guest', cookies={'f1hub_stats':'v1-yes'}) as guest:
         assert (await guest.post('/api/analytics/visit', json={'path': '/race-game'})).status_code == 200
     metrics = (await api_client.get('/api/admin/metrics')).json()['visits']
     assert metrics['visitors'] == 2

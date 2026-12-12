@@ -70,10 +70,28 @@ async def test_runtime_analytics_config_is_private_and_does_not_create_visitors(
     monkeypatch.setenv("POSTHOG_ENABLED", "true")
     for value, expected in (("", False), ("true", True), ("false", False)):
         monkeypatch.setenv("ANALYTICS_ENABLED", value)
+        if not expected:
+            api_client.cookies.set("turbotears_visitor", str(uuid.uuid4()))
         response = await api_client.get("/api/analytics/config")
         assert response.json() == {"enabled": expected}
         assert "no-store" in response.headers["cache-control"]
         if expected:
-            assert "set-cookie" not in response.headers
+            assert "Max-Age=31536000" not in response.headers.get("set-cookie", "")
         else:
             assert "Max-Age=0" in response.headers["set-cookie"]
+
+
+@pytest.mark.asyncio
+async def test_tracking_requires_positive_browser_choice_even_with_project_configured(api_client, monkeypatch):
+    for name in ('ANALYTICS_ENABLED', 'POSTHOG_ENABLED'):
+        monkeypatch.setenv(name, 'true')
+    monkeypatch.setenv('POSTHOG_HOST', 'https://example.test')
+    monkeypatch.setenv('POSTHOG_PROJECT_KEY', 'fixture')
+    for choice, count in (('', 0), ('v1-no', 0), ('v1-yes', 1), ('v1-no', 1)):
+        api_client.cookies.set('f1hub_stats', choice)
+        event = {'event': 'screen_view', 'path': '/season', 'event_id': str(uuid.uuid4())}
+        response = await api_client.post('/api/analytics/event', json=event)
+        assert response.status_code == 200
+        assert ('turbotears_visitor' in api_client.cookies) == (choice == 'v1-yes')
+        for table in ('ui_events', 'posthog_outbox', 'site_visits'):
+            assert (await (await db.conn.execute(f'SELECT COUNT(*) FROM {table}')).fetchone())[0] == count

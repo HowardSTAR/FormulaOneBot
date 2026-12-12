@@ -7,6 +7,7 @@ import { useHomeSection } from './home-section-model';
 import { HomeShowcase } from './HomeShowcase';
 import { HomeSectionContent } from './HomeSections';
 import { WeekendBoard } from './WeekendBoard';
+import { AnalyticsChoice } from '../../components/AnalyticsChoice';
 import { HomeStandings } from './HomeStandings';
 import { HomeShortcuts } from './HomeShortcuts';
 import { PersonalHome } from './PersonalHome';
@@ -35,6 +36,7 @@ export default function IndexPage() {
       <div className="home-weekend">
         <WeekendBoard race={nextRace} sessions={schedule} timezone={userTz} loaded={loaded} onRetry={() => void load()} />
       </div>
+      <AnalyticsChoice />
       <HomeStandings season={season} final={finalStandings} />
     </div>
     <div className="home-personal-column">

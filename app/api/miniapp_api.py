@@ -492,8 +492,10 @@ async def api_prediction_save(
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     # Forward only a confirmed save, never a forecast's selections or an account ID.
     from app.services.posthog_bridge import confirmed_prediction
-    await confirmed_prediction(db, request.cookies.get('turbotears_visitor', ''), user_id,
-                               context['season'], context['round'])
+    from app.privacy import analytics_allowed
+    if analytics_allowed(request):
+        await confirmed_prediction(db, request.cookies.get('turbotears_visitor', ''), user_id,
+                                   context['season'], context['round'])
     return {"status": "ok", "prediction": _serialize_prediction(prediction)}
 
 
