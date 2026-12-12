@@ -18,24 +18,9 @@ router = Router()
 # --- ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ ---
 
 async def _build_drivers_keyboard(telegram_id: int) -> tuple[InlineKeyboardMarkup, str]:
-    current_year = datetime.now().year
-    target_season = current_year
-    is_outdated = False
-
-    # 1. Логика сезона
+    target_season = datetime.now().year
     df = await get_driver_standings_async(target_season)
-    if df.empty:
-        target_season = current_year - 1
-        df = await get_driver_standings_async(target_season)
-        is_outdated = True
-
-    # 2. Текст сообщения
-    if is_outdated:
-        info_text = (
-            bot_text('⚠️ Межсезонье\nСоставы на {{0}} год еще не готовы.\nПоказываем пилотов сезона {{1}}:', str(current_year), str(target_season))
-        )
-    else:
-        info_text = bot_text('🏎 Пилоты сезона {{0}}:\nОтметь тех, за кем следишь:', str(target_season))
+    info_text = bot_text('🏎 Пилоты сезона {{0}}:\nОтметь тех, за кем следишь:', str(target_season))
 
     if df.empty:
         return InlineKeyboardMarkup(inline_keyboard=[
@@ -81,22 +66,9 @@ async def _build_drivers_keyboard(telegram_id: int) -> tuple[InlineKeyboardMarku
 
 
 async def _build_teams_keyboard(telegram_id: int) -> tuple[InlineKeyboardMarkup, str]:
-    current_year = datetime.now().year
-    target_season = current_year
-    is_outdated = False
-
+    target_season = datetime.now().year
     df = await get_constructor_standings_async(target_season)
-    if df.empty:
-        target_season = current_year - 1
-        df = await get_constructor_standings_async(target_season)
-        is_outdated = True
-
-    if is_outdated:
-        info_text = (
-            bot_text('⚠️ Межсезонье\nДанные на {{0}} год обновляются.\nКоманды сезона {{1}}:', str(current_year), str(target_season))
-        )
-    else:
-        info_text = bot_text('🛠 Кубок конструкторов {{0}}:\nВыбери любимые команды:', str(target_season))
+    info_text = bot_text('🛠 Кубок конструкторов {{0}}:\nВыбери любимые команды:', str(target_season))
 
     if df.empty:
         return InlineKeyboardMarkup(inline_keyboard=[

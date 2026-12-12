@@ -730,6 +730,8 @@ async def api_season(
                 return None
 
         def _is_passed(r: dict) -> bool:
+            if r.get("is_cancelled"):
+                return False
             st = (session_type or "race").lower()
             sprint_session = st in {
                 "sprint",
@@ -746,6 +748,8 @@ async def api_season(
             elif st == "sprint":
                 dt = _parse_session_dt(r.get("sprint_start_utc"))
             elif st in ("sprint_quali", "sprint-quali", "sprintquali"):
+                if r.get("sprint_qualifying_status") == "cancelled":
+                    return False
                 dt = _parse_session_dt(r.get("sprint_quali_start_utc")) or _parse_session_dt(r.get("quali_start_utc"))
             elif st in ("practice", "practices", "fp"):
                 dt = (
@@ -755,8 +759,8 @@ async def api_season(
             else:
                 dt = _parse_session_dt(r.get("race_start_utc"))
 
-            if dt is not None:
-                return dt <= now_utc
+            if dt is not None or snapshot:
+                return dt is not None and dt <= now_utc
 
             # Fallback для старых/неполных расписаний
             date_str = r.get("date")
@@ -1392,6 +1396,14 @@ async def api_race_impact(season: int = Query(ge=1950, le=2100), round_num: int 
             "note": "Изменение зачёта за весь уик-энд, включая спринт и корректировки."}
 
 
+def _unstarted_session(season, event, kind, now):
+    # Historical providers may only know the race date. Published seasons have exact starts.
+    if season not in calendars.PUBLISHED:
+        return False
+    start = parse_utc_iso(event.get(f"{kind}_start_utc")) if event else None
+    return not start or start > now or event.get("is_cancelled", False)
+
+
 @web_app.get("/api/race-results")
 async def api_race_results(
         user_id: Optional[int] = Depends(get_optional_user_id),
@@ -1414,6 +1426,8 @@ async def api_race_results(
     if round_number is not None:
         round_num = round_number
         race_info = next((r for r in schedule if r.get("round") == round_num), None)
+        if _unstarted_session(season, race_info, "race", now):
+            return {"results": [], "race_info": race_info, "season": season, "round": round_num}
         df = await get_race_results_async(season, round_num)
     else:
         for r in schedule:
@@ -1515,7 +1529,7 @@ async def api_sprint_results(
     if round_number is not None:
         round_num = round_number
         race_info = next((r for r in schedule if r.get("round") == round_num), None)
-        if not _is_sprint_weekend_event(race_info):
+        if not _is_sprint_weekend_event(race_info) or _unstarted_session(season, race_info, "sprint", now_utc):
             return {"results": [], "race_info": race_info, "season": season, "round": round_num}
         df = await get_sprint_results_async(season, round_num)
         if df is None or df.empty:
@@ -1532,6 +1546,8 @@ async def api_sprint_results(
                         sprint_dt = sprint_dt.replace(tzinfo=timezone.utc)
                     if sprint_dt <= now_utc:
                         passed_rounds.append(r["round"])
+                    continue
+                if season in calendars.PUBLISHED:
                     continue
                 # Фоллбэк для старых расписаний без sprint_start_utc
                 if r.get("date") and datetime.fromisoformat(r["date"]).date() <= now_utc.date():
@@ -1847,6 +1863,9 @@ async def api_quali_results(
     schedule = await get_season_schedule_short_async(season)
     if round_number is not None:
         round_num = round_number
+        event = next((r for r in schedule or [] if r.get("round") == round_num), None)
+        if _unstarted_session(season, event, "quali", now_utc):
+            return {"results": [], "race_info": event, "season": season, "round": round_num}
         try:
             round_num, q_results = await get_quali_for_round_async(season, round_number, limit=100)
         except Exception:
@@ -1956,7 +1975,7 @@ async def api_sprint_quali_results(
     if round_number is not None:
         round_num = round_number
         race_info = next((r for r in schedule if r.get("round") == round_num), None)
-        if not _is_sprint_weekend_event(race_info):
+        if not _is_sprint_weekend_event(race_info) or _unstarted_session(season, race_info, "sprint_quali", now_utc):
             return {"results": [], "race_info": race_info, "season": season, "round": round_num}
         sq_results = await get_sprint_quali_results_async(season, round_num, limit=100)
         if not sq_results:
@@ -1977,6 +1996,8 @@ async def api_sprint_quali_results(
                         sq_dt = sq_dt.replace(tzinfo=timezone.utc)
                     if sq_dt <= now_utc:
                         passed_rounds.append(r["round"])
+                    continue
+                if season in calendars.PUBLISHED:
                     continue
                 # Фоллбэк для старых расписаний без sprint_quali_start_utc
                 if r.get("date") and datetime.fromisoformat(r["date"]).date() <= now_utc.date():
@@ -2279,7 +2300,7 @@ async def _build_driver_comparison(driver_codes: list[str], season: int):
 @web_app.get("/api/compare/multi")
 async def api_compare_multi(
     drivers: str = Query(..., min_length=1),
-    season: int = Query(2026),
+    season: int | None = Query(None, ge=1950, le=2100),
 ):
     """Compare one or more season drivers in a single data load."""
     driver_codes = list(
@@ -2293,12 +2314,13 @@ async def api_compare_multi(
         raise HTTPException(status_code=400, detail="Выберите хотя бы одного пилота")
     if len(driver_codes) > 30:
         raise HTTPException(status_code=400, detail="Слишком много пилотов для сравнения")
-    return await _build_driver_comparison(driver_codes, season)
+    return await _build_driver_comparison(driver_codes, season or datetime.now(timezone.utc).year)
 
 
 @web_app.get("/api/compare")
-async def api_compare(d1: str, d2: str, season: int = 2026):
+async def api_compare(d1: str, d2: str, season: int | None = None):
     """Backward-compatible pair comparison for existing clients."""
+    season = season or datetime.now(timezone.utc).year
     codes = [d1.strip().upper(), d2.strip().upper()]
     payload = await _build_driver_comparison(codes, season)
     if payload.get("error"):

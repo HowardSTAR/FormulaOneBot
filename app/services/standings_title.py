@@ -2,6 +2,7 @@
 import re
 from lxml import html
 from app.f1_data import cache_result, _formula1_get_text, get_season_schedule_short_async, get_driver_standings_async, get_constructor_standings_async
+from app.services.published_calendar import PUBLISHED
 from app.services.championship import active_events, _entries, _load_finishes, secured, sprint_event
 
 
@@ -48,7 +49,7 @@ def official_matches(page, entries, kind):
 @cache_result(ttl=60, key_prefix='standings_title_v1')
 async def standings_title(season, round_num, kind):
     empty = {'status': 'unavailable', 'season': season, 'round': round_num}
-    if season not in (2025, 2026) or kind not in ('drivers', 'constructors'):
+    if season not in (2025, 2026, *PUBLISHED) or kind not in ('drivers', 'constructors'):
         return empty
     try:
         raw_schedule = await get_season_schedule_short_async(season) or []

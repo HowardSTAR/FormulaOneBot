@@ -1804,7 +1804,7 @@ async def get_driver_standings_async(season: int, round_number: int | None = Non
             logger.warning(f"Ergast fallback failed for {season}: {e}")
 
     # Составы только запрошенного сезона до первой гонки
-    if season == datetime.now().year and round_number is None and await _is_preseason(season):
+    if (season == datetime.now().year or season in calendars.PUBLISHED) and round_number is None and await _is_preseason(season):
         df = await _get_drivers_list_ergast(season)
         if not df.empty:
             return sort_standings_zero_last(df)
@@ -1854,7 +1854,7 @@ async def get_constructor_standings_async(season: int, round_number: int | None 
             logger.warning(f"Ergast fallback failed for constructors {season}: {e}")
 
     # Команды только запрошенного сезона
-    if season == datetime.now().year and round_number is None and await _is_preseason(season):
+    if (season == datetime.now().year or season in calendars.PUBLISHED) and round_number is None and await _is_preseason(season):
         df = await _get_constructors_list_ergast(season)
         if not df.empty:
             return sort_standings_zero_last(df)
@@ -1884,8 +1884,9 @@ async def _get_drivers_list_ergast(season: int) -> pd.DataFrame:
                 data = await _fetch_json(session, f"{base}/{season}/drivers.json?limit=50")
                 if not data:
                     continue
-                drivers = data.get("MRData", {}).get("DriverTable", {}).get("Drivers", [])
-                if not drivers:
+                table = data.get("MRData", {}).get("DriverTable", {})
+                drivers = table.get("Drivers", [])
+                if not drivers or str(table.get("season", season)) != str(season):
                     continue
                 parsed = []
                 for i, d in enumerate(drivers, 1):
@@ -1915,8 +1916,9 @@ async def _get_constructors_list_ergast(season: int) -> pd.DataFrame:
                 data = await _fetch_json(session, f"{base}/{season}/constructors.json?limit=30")
                 if not data:
                     continue
-                constructors = data.get("MRData", {}).get("ConstructorTable", {}).get("Constructors", [])
-                if not constructors:
+                table = data.get("MRData", {}).get("ConstructorTable", {})
+                constructors = table.get("Constructors", [])
+                if not constructors or str(table.get("season", season)) != str(season):
                     continue
                 parsed = []
                 for i, c in enumerate(constructors, 1):

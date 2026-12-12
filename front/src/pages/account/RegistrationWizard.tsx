@@ -44,7 +44,7 @@ export default function RegistrationWizard({ value, onChange, busy, error, onCom
   const [nameError, setNameError] = useState('');
   const [drivers, setDrivers] = useState<Driver[]>([]);
   const [teams, setTeams] = useState<Team[]>([]);
-  const [seasons, setSeasons] = useState({ drivers: new Date().getFullYear(), teams: new Date().getFullYear() });
+  const year = new Date().getUTCFullYear();
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [attempt, setAttempt] = useState(0);
@@ -72,23 +72,12 @@ export default function RegistrationWizard({ value, onChange, busy, error, onCom
     const load = async () => {
       setLoading(true); setLoadError('');
       try {
-        const year = new Date().getFullYear();
-        let driverSeason = year, teamSeason = year;
-        let [driverData, teamData] = await Promise.all([
+        const [driverData, teamData] = await Promise.all([
           apiRequest<{ drivers?: Driver[] }>('/api/drivers', { season: year }),
           apiRequest<{ constructors?: Team[] }>('/api/constructors', { season: year }),
         ]);
-        if (!driverData.drivers?.length) {
-          driverSeason = year - 1;
-          driverData = await apiRequest('/api/drivers', { season: driverSeason });
-        }
-        if (!teamData.constructors?.length) {
-          teamSeason = year - 1;
-          teamData = await apiRequest('/api/constructors', { season: teamSeason });
-        }
         if (!active) return;
         setDrivers(driverData.drivers || []); setTeams(teamData.constructors || []);
-        setSeasons({ drivers: driverSeason, teams: teamSeason });
         if (!driverData.drivers?.length || !teamData.constructors?.length) setLoadError('Списки пока недоступны. Избранное можно выбрать позже в профиле.');
       } catch {
         if (active) setLoadError('Не удалось загрузить пилотов и команды. Избранное можно выбрать позже в профиле.');
@@ -96,7 +85,7 @@ export default function RegistrationWizard({ value, onChange, busy, error, onCom
     };
     void load();
     return () => { active = false; };
-  }, [attempt]);
+  }, [attempt, year]);
 
   function next(event: FormEvent) {
     event.preventDefault();
@@ -159,13 +148,13 @@ export default function RegistrationWizard({ value, onChange, busy, error, onCom
             {loading && <p role="status">{translatePage("Загружаем пилотов и команды…")}</p>}
             {loadError && <div role="status"><p>{loadError}</p><button type="button" className="account-secondary" onClick={() => setAttempt(n => n + 1)}>{translatePage("Повторить загрузку")}</button></div>}
             <fieldset className="registration-step-choices"><legend aria-live="polite">{translatePage("Выбрано: ")}{step === 2 ? value.favorite_drivers.length : value.favorite_teams.length}</legend>
-              <div className="registration-favorites-grid">{step === 2 ? drivers.map(driver => <label key={`${seasons.drivers}:${driver.code}`}>
+              <div className="registration-favorites-grid">{step === 2 ? drivers.map(driver => <label key={`${year}:${driver.code}`}>
                 <input type="checkbox" checked={value.favorite_drivers.includes(driver.code)} onChange={() => onChange({ ...value, favorite_drivers: toggle(value.favorite_drivers, driver.code) })} />
-                <FavoriteImage src={apiAssetUrl('/api/pilot-portrait', { code: driver.code, name: driver.name, season: seasons.drivers, strict: true, v: 3 })} fallback={driver.code} />
+                <FavoriteImage src={apiAssetUrl('/api/pilot-portrait', { code: driver.code, name: driver.name, season: year, strict: true, v: 3 })} fallback={driver.code} />
                 <span className="registration-favorite-name">{driver.name} <small>{driver.code}</small></span>
-              </label>) : teams.map(team => <label key={`${seasons.teams}:${team.name}`}>
+              </label>) : teams.map(team => <label key={`${year}:${team.name}`}>
                 <input type="checkbox" checked={value.favorite_teams.includes(team.name)} onChange={() => onChange({ ...value, favorite_teams: toggle(value.favorite_teams, team.name) })} />
-                <FavoriteImage src={apiAssetUrl('/api/team-logo', { team: team.constructorId || team.name, name: team.name, season: seasons.teams })}
+                <FavoriteImage src={apiAssetUrl('/api/team-logo', { team: team.constructorId || team.name, name: team.name, season: year })}
                   fallback={team.name.slice(0, 3).toUpperCase()} team />
                 <span className="registration-favorite-name">{team.name}</span>
               </label>)}</div>

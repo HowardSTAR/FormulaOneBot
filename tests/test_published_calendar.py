@@ -98,3 +98,49 @@ async def test_sync_preserves_last_good_and_revises_reminders(api_client, monkey
     revisions = await observe(2027, events, NOW)
     assert revisions[1, "practice1"]["revision"] == revisions[1, "sprint_quali"]["revision"] == 1
     assert revisions[1, "sprint_quali"]["cancelled"] == 1
+
+
+@pytest.mark.asyncio
+async def test_unstarted_weekend_does_not_fetch_results(api_client, monkeypatch):
+    from app.api import miniapp_api as api
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return NOW
+
+    monkeypatch.setattr(api, "datetime", Clock)
+    for endpoint, loader in [
+        ("race", "get_race_results_async"), ("quali", "get_quali_for_round_async"),
+        ("sprint", "get_sprint_results_async"), ("sprint-quali", "get_sprint_quali_results_async"),
+        ("practice", "get_practice_results_async"),
+    ]:
+        fetch = AsyncMock(side_effect=AssertionError("Unstarted session"))
+        monkeypatch.setattr(api, loader, fetch)
+        result = (await api_client.get(f"/api/{endpoint}-results?season=2027&round=1")).json()
+        assert (result["season"], result["round"], result["results"]) == (2027, 1, [])
+        fetch.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_empty_favorites_never_query_another_season(monkeypatch):
+    import pandas as pd
+    from app.handlers import favorites
+
+    for kind, build in [("driver", favorites._build_drivers_keyboard), ("constructor", favorites._build_teams_keyboard)]:
+        load = AsyncMock(return_value=pd.DataFrame())
+        monkeypatch.setattr(favorites, f"get_{kind}_standings_async", load)
+        await build(99)
+        load.assert_awaited_once_with(datetime.now().year)
+
+
+@pytest.mark.asyncio
+async def test_roster_rejects_mismatched_year(monkeypatch):
+    from app import f1_data
+
+    monkeypatch.setattr(f1_data, "_profile_http_session", MagicMock())
+    stale = {"MRData": {"DriverTable": {"season": "2026", "Drivers": [{"code": "AAA"}]},
+                        "ConstructorTable": {"season": "2026", "Constructors": [{"name": "Old"}]}}}
+    monkeypatch.setattr(f1_data, "_fetch_json", AsyncMock(return_value=stale))
+    assert (await f1_data._get_drivers_list_ergast(2027)).empty
+    assert (await f1_data._get_constructors_list_ergast(2027)).empty

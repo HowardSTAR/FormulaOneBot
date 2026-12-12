@@ -34,10 +34,7 @@ function FavoritesPage({ embedded = false }: { embedded?: boolean }) {
   const [homeDirty, setHomeDirty] = useState(false);
   const [home, setHome] = useState<FavoritesData>();
   const [firstChoice, setFirstChoice] = useState(false);
-  const [driversOutdated, setDriversOutdated] = useState(false);
-  const [teamsOutdated, setTeamsOutdated] = useState(false);
-  const [displayYearDrivers, setDisplayYearDrivers] = useState(0);
-  const [displayYearTeams, setDisplayYearTeams] = useState(0);
+  const season = new Date().getUTCFullYear();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const pendingRef = useRef(new Set<string>());
@@ -51,32 +48,18 @@ function FavoritesPage({ embedded = false }: { embedded?: boolean }) {
   const loadAllData = useCallback(async () => {
     setLoading(true);
     setError(null);
-    const currentYear = new Date().getFullYear();
+    setDriversList([]);
+    setTeamsList([]);
     try {
       const favoritesData = await apiRequest<FavoritesData>("/api/favorites");
       setUserFavorites({ drivers: favoritesData.drivers || [], teams: favoritesData.teams || [] });
       setHome(favoritesData.home);
 
-      let driversData = await apiRequest<{ drivers?: Driver[] }>("/api/drivers", { season: currentYear });
-      if (!driversData.drivers || driversData.drivers.length === 0) {
-        setDisplayYearDrivers(currentYear - 1);
-        driversData = await apiRequest("/api/drivers", { season: currentYear - 1 });
-        setDriversOutdated(true);
-      } else {
-        setDisplayYearDrivers(currentYear);
-        setDriversOutdated(false);
-      }
+      const [driversData, teamsData] = await Promise.all([
+        apiRequest<{ drivers?: Driver[] }>("/api/drivers", { season }),
+        apiRequest<{ constructors?: Team[] }>("/api/constructors", { season }),
+      ]);
       setDriversList(driversData.drivers || []);
-
-      let teamsData = await apiRequest<{ constructors?: Team[] }>("/api/constructors", { season: currentYear });
-      if (!teamsData.constructors || teamsData.constructors.length === 0) {
-        setDisplayYearTeams(currentYear - 1);
-        teamsData = await apiRequest("/api/constructors", { season: currentYear - 1 });
-        setTeamsOutdated(true);
-      } else {
-        setDisplayYearTeams(currentYear);
-        setTeamsOutdated(false);
-      }
       setTeamsList(teamsData.constructors || []);
     } catch (e) {
       console.error(e);
@@ -84,7 +67,7 @@ function FavoritesPage({ embedded = false }: { embedded?: boolean }) {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [season]);
 
   useEffect(() => {
     loadAllData();
@@ -98,16 +81,16 @@ function FavoritesPage({ embedded = false }: { embedded?: boolean }) {
   }, [linkedTab, loading, locationKey]);
 
   useEffect(() => {
-    if (tab !== "teams" || !displayYearTeams || !teamsList.length) return;
+    if (tab !== "teams" || !season || !teamsList.length) return;
     let active = true;
     void Promise.allSettled(teamsList.filter(team => team.constructorId).map(async team => {
-      const details = await apiRequest<{ nationality?: string }>('/api/constructor-details', { constructorId: team.constructorId!, season: displayYearTeams });
+      const details = await apiRequest<{ nationality?: string }>('/api/constructor-details', { constructorId: team.constructorId!, season });
       return [team.name, details.nationality || ''] as const;
     })).then(results => {
       if (active) setTeamNationalities(Object.fromEntries(results.flatMap(result => result.status === 'fulfilled' ? [result.value] : [])));
     });
     return () => { active = false; };
-  }, [tab, teamsList, displayYearTeams]);
+  }, [tab, teamsList, season]);
 
   const toggleFavorite = async (kind: "drivers" | "teams", value: string) => {
     if (homeDirty && !window.confirm(translatePage("Выбор для главной не сохранён. Изменить избранное и сбросить этот выбор?"))) return;
@@ -135,8 +118,6 @@ function FavoritesPage({ embedded = false }: { embedded?: boolean }) {
     }
   };
 
-  const season = tab === "drivers" ? displayYearDrivers : displayYearTeams;
-  const outdated = tab === "drivers" ? driversOutdated : teamsOutdated;
   const entries = tab === "drivers"
     ? driversList.map(driver => ({ value: driver.code, name: driver.name, code: driver.code, id: driver.constructorId, team: driver.constructorName, number: driver.number }))
     : teamsList.map(team => ({ value: savedTeamNames.get(favoriteTeamName(team.name)) ?? team.name, name: team.name, code: undefined, id: team.constructorId, team: team.name, number: undefined }));
@@ -148,7 +129,7 @@ function FavoritesPage({ embedded = false }: { embedded?: boolean }) {
         <h1>{translatePage("Избранное")}</h1>
         <p>{translatePage("Добавьте любимых пилотов и команды. Для главной можно выбрать двух пилотов и одну команду в блоке ниже.")}</p>
       </header>
-      {!loading && <HomeFavorites key={JSON.stringify([userFavorites, home])} favorites={userFavorites} initial={home} drivers={driversList} teams={teamsList} season={displayYearDrivers} teamSeason={displayYearTeams} names={Object.fromEntries(driversList.map(driver => [driver.code, driver.name]))} busy={pending.length > 0} onSaved={setHome} onDirty={setHomeDirty} />}
+      {!loading && <HomeFavorites key={JSON.stringify([userFavorites, home])} favorites={userFavorites} initial={home} drivers={driversList} teams={teamsList} season={season} teamSeason={season} names={Object.fromEntries(driversList.map(driver => [driver.code, driver.name]))} busy={pending.length > 0} onSaved={setHome} onDirty={setHomeDirty} />}
       {firstChoice && <p className="favorites-message" role="status">{translatePage("Избранное добавлено. На главной показываем двух пилотов и одну команду. Выбрать их можно в блоке «Кто на главной» выше; вернуться сюда — через «Настройки → Кто на главной».")}</p>}
       <section className="favorites-panel" ref={panel} tabIndex={-1} aria-label={translatePage("Выбор избранного")} aria-busy={loading}>
         <div className="favorites-controls">
@@ -163,7 +144,6 @@ function FavoritesPage({ embedded = false }: { embedded?: boolean }) {
         {error && <div className="favorites-error" role="alert"><p>{translatePage(error)}</p>{!driversList.length && !teamsList.length && <button type="button" onClick={() => void loadAllData()}>{translatePage("Повторить загрузку")}</button>}</div>}
         {!loading && <>
           <div className="favorites-list-heading"><h2>{tab === 'drivers' ? translatePage("Пилоты") : translatePage("Команды")}{season > 0 && <span> · {season}</span>}</h2><p>{translatePage("Выбрано: ")}{selectedCount}</p></div>
-          {outdated && <p className="favorites-message">{translatePage("Список на новый сезон ещё не утверждён. Показываем составы ")}{season}{translatePage(" года.")}</p>}
           {unavailable.length > 0 && <div className="favorites-archive"><h3>{translatePage("Из прошлых сезонов")}</h3><p>{translatePage("Эти участники тоже включены в счётчик.")}</p><div>{unavailable.map(value => <button key={value} type="button" disabled={pending.includes(`${tab}:${value}`)} data-analytics-action="favorites_toggle" onClick={() => void toggleFavorite(tab, value)}>{value}<span>{translatePage("Убрать из избранного")}</span></button>)}</div></div>}
           {!entries.length ? <p className="favorites-message">{tab === 'drivers' ? translatePage("Список пилотов пуст") : translatePage("Список команд пуст")}</p> : <div className="favorites-grid">
             {entries.map(entry => {
