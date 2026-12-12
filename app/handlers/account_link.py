@@ -12,6 +12,8 @@ from app.db import db, get_or_create_user
 from app.services.account_link_service import AccountLinkService, LinkConflict, LinkError
 
 router = Router()
+router.message.filter(F.chat.type == "private")
+router.callback_query.filter(F.message.chat.type == "private")
 
 
 def _service() -> AccountLinkService:

@@ -285,3 +285,13 @@ async def test_bot_generated_code_links_on_website(temp_db_path):
     async with database.conn.execute("SELECT status FROM telegram_login_codes") as cursor:
         assert (await cursor.fetchone())["status"] == "approved"
     await database.close()
+
+
+@pytest.mark.parametrize("kind", ["private", "group", "supergroup", "channel"])
+async def test_link_router_is_private(kind):
+    from types import SimpleNamespace
+    from app.handlers.account_link import router
+    message = SimpleNamespace(chat=SimpleNamespace(type=kind))
+    for observer, event in [(router.message, message), (router.callback_query, SimpleNamespace(message=message))]:
+        allowed, _ = await observer.check_root_filters(event)
+        assert bool(allowed) == (kind == "private")
