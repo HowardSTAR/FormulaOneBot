@@ -643,15 +643,17 @@ async def score_prediction_round(
             (int(season), int(round_num)),
         ) as cursor:
             predictions = await cursor.fetchall()
-        for prediction in predictions:
-            points = calculate_prediction_points(prediction, answers)
-            await conn.execute(
-                """
-                UPDATE race_predictions SET points = ?, max_points = ?, breakdown_json = ?, scored_at = CURRENT_TIMESTAMP
-                WHERE user_id = ? AND season = ? AND round = ?
-                """,
-                (points, max_points, json.dumps(prediction_breakdown(prediction, answers), ensure_ascii=False), prediction["user_id"], int(season), int(round_num)),
-            )
+        def updates():
+            for prediction in predictions:
+                items = prediction_breakdown(prediction, answers)
+                yield (sum(item["points"] for item in items), max_points,
+                       json.dumps(items, ensure_ascii=False), prediction["user_id"], int(season), int(round_num))
+
+        await conn.executemany(
+            """UPDATE race_predictions SET points = ?, max_points = ?, breakdown_json = ?, scored_at = CURRENT_TIMESTAMP
+               WHERE user_id = ? AND season = ? AND round = ?""",
+            updates(),
+        )
 
     return {"max_points": max_points, "available_fields": available_fields, "scored": len(predictions)}
 

@@ -38,38 +38,43 @@ async def record_overtakes(conn, score_id):
     if not challenger:
         return
     params = (track['id'], start.isoformat(), end.isoformat(), score_id)
-    previous = await (await conn.execute('''SELECT s.telegram_id,MIN(s.time_ms) time_ms
-        FROM race_game_scores s JOIN reaction_leaderboard_profiles p USING(telegram_id)
-        WHERE p.leaderboard_opt_in=1 AND s.track_id=? AND datetime(s.created_at)>=datetime(?)
-        AND datetime(s.created_at)<datetime(?) AND s.id<>? GROUP BY s.telegram_id''', params)).fetchall()
-    own = next((row['time_ms'] for row in previous if row['telegram_id'] == score['telegram_id']), None)
-    if own is not None and score['time_ms'] >= own:
+    # Compare against each driver's best time before this lap, including ties.
+    week = start.date().isoformat()
+    cursor = await conn.execute("""
+        WITH best AS (
+            SELECT s.telegram_id, MIN(s.time_ms) AS lap
+            FROM race_game_scores s JOIN reaction_leaderboard_profiles p USING(telegram_id)
+            WHERE p.leaderboard_opt_in=1 AND s.track_id=? AND datetime(s.created_at)>=datetime(?)
+              AND datetime(s.created_at)<datetime(?) AND s.id<>? GROUP BY s.telegram_id
+        )
+        INSERT OR IGNORE INTO weekly_race_overtakes
+            (user_id,score_id,week,track_id,previous_time,created,expires)
+        SELECT u.id, ?, ?, ?, b.lap, ?, ?
+        FROM best b JOIN users u USING(telegram_id)
+        LEFT JOIN best own ON own.telegram_id=?
+        WHERE u.archived_at IS NULL AND b.telegram_id<>? AND b.lap>?
+          AND (own.lap IS NULL OR b.lap<=own.lap)
+        RETURNING user_id, previous_time
+    """, (*params, score_id, week, track['id'], now.timestamp(), end.timestamp(),
+          score['telegram_id'], score['telegram_id'], score['time_ms']))
+    rivals = await cursor.fetchall()
+    if not rivals:
         return
-    # Equal times share a place. Only a genuine crossing creates an event.
-    for rival in previous:
-        if rival['telegram_id'] == score['telegram_id'] or not score['time_ms'] < rival['time_ms']:
-            continue
-        if own is not None and own < rival['time_ms']:
-            continue
-        user = await (await conn.execute('SELECT id FROM users WHERE telegram_id=? AND archived_at IS NULL', (rival['telegram_id'],))).fetchone()
-        if not user:
-            continue
-        cursor = await conn.execute('''INSERT OR IGNORE INTO weekly_race_overtakes
-            (user_id,score_id,week,track_id,previous_time,created,expires) VALUES(?,?,?,?,?,?,?)''',
-            (user['id'],score_id,start.date().isoformat(),track['id'],rival['time_ms'],now.timestamp(),end.timestamp()))
-        if not cursor.rowcount:
-            continue
-        # Personal participation alerts also appear before the first inbox visit.
-        key = f"weekly-overtaken:{start.date().isoformat()}:{user['id']}"
-        text = f"{challenger['display_name']} — {time_label(score['time_ms'])}. Твоё время: {time_label(rival['time_ms'])}. Попробуй перебить его!"
-        url = f"/race-game?track={track['id']}&weekly=1"
-        await conn.execute('''INSERT INTO web_notifications(user_id,event_key,title,body,url,created_at)
-            VALUES(?,?,?,?,?,?) ON CONFLICT(user_id,event_key) DO UPDATE SET
-            body=excluded.body,url=excluded.url,created_at=excluded.created_at,read_at=NULL''',
-            (user['id'],key,TITLE,text,url,now.timestamp()))
-        notification = await (await conn.execute('SELECT id FROM web_notifications WHERE user_id=? AND event_key=?', (user['id'],key))).fetchone()
-        await conn.execute('''INSERT INTO web_notification_expirations VALUES(?,?)
-            ON CONFLICT(notification_id) DO UPDATE SET expires=excluded.expires''', (notification['id'],end.timestamp()))
+    prefix = f"weekly-overtaken:{week}:"
+    url = f"/race-game?track={track['id']}&weekly=1"
+    lead = f"{challenger['display_name']} — {time_label(score['time_ms'])}."
+    await conn.executemany("""
+        INSERT INTO web_notifications(user_id,event_key,title,body,url,created_at)
+        VALUES(?,?,?,?,?,?) ON CONFLICT(user_id,event_key) DO UPDATE SET
+        body=excluded.body,url=excluded.url,created_at=excluded.created_at,read_at=NULL
+    """, ((uid, prefix + str(uid), TITLE,
+           f"{lead} Твоё время: {time_label(lap)}. Попробуй перебить его!", url, now.timestamp())
+          for uid, lap in rivals))
+    await conn.executemany("""
+        INSERT INTO web_notification_expirations(notification_id,expires)
+        SELECT id, ? FROM web_notifications WHERE user_id=? AND event_key=?
+        ON CONFLICT(notification_id) DO UPDATE SET expires=excluded.expires
+    """, ((end.timestamp(), uid, prefix + str(uid)) for uid, _ in rivals))
 
 
 async def active_event(conn, event_id, *, now=None):
