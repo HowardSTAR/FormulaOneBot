@@ -16,9 +16,8 @@ export default defineConfig({
     }),
   ],
   server: {
-    host: true,
+    host: "127.0.0.1",
     port: 5173,
-    allowedHosts: true,
     watch: {
       ignored: ['**/public/race-game/**'],
     },
