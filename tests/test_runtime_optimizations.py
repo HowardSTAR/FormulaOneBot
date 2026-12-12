@@ -169,12 +169,31 @@ def test_memory_cache_evicts_lru_not_live_data_and_expired_entries(isolated_cach
     assert f1_data._memory_cache_get("expired") is None
 
 
+def test_cache_authentication_precedes_deserialization(isolated_cache, monkeypatch):
+    raw = f1_data._pack_cache("key", 123, time.time() + 60)
+    monkeypatch.setattr(pickle, "loads", lambda *_: pytest.fail("unverified pickle"))
+    for data in (raw[:-1] + bytes([raw[-1] ^ 1]), pickle.dumps(123)):
+        with pytest.raises(ValueError):
+            f1_data._unpack_cache("key", data)
+    with pytest.raises(ValueError):
+        f1_data._unpack_cache("other", raw)
+
+
+def test_prune_removes_expired_and_limits_disk(isolated_cache, monkeypatch):
+    monkeypatch.setattr(f1_data, "_CACHE_PRUNE_AT", 0)
+    monkeypatch.setattr(f1_data, "_CACHE_LIMIT", 100)
+    for name, ttl in (("old", -1), ("large", 60)):
+        (isolated_cache / (name + ".pkl")).write_bytes(f1_data._pack_cache(name, "x" * 100, time.time() + ttl))
+    f1_data._prune_cache()
+    assert not list(isolated_cache.iterdir())
+
+
 def test_parallel_disk_writers_leave_one_valid_file_not_partial_pickle(isolated_cache):
     with ThreadPoolExecutor(max_workers=4) as pool:
         list(pool.map(lambda n: f1_data._fallback_cache_set("same", [n] * 1000, 60), range(20)))
     files = list(isolated_cache.iterdir())
     assert len(files) == 1 and files[0].suffix == ".pkl"
-    expires, data = pickle.loads(files[0].read_bytes())
+    expires, data = f1_data._unpack_cache("same", files[0].read_bytes())
     assert expires > time.time() and len(data) == 1000 and len(set(data)) == 1
 
 
@@ -185,7 +204,7 @@ def test_failed_disk_replace_keeps_previous_file_and_cleans_temporary(isolated_c
     monkeypatch.setattr(f1_data.os, "replace", failed)
     f1_data._fallback_cache_set("same", "new", 60)
     assert len(list(isolated_cache.iterdir())) == 1
-    assert pickle.loads(next(isolated_cache.iterdir()).read_bytes())[1] == "old"
+    assert f1_data._unpack_cache("same", next(isolated_cache.iterdir()).read_bytes())[1] == "old"
 
 
 @pytest.mark.asyncio

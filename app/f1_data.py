@@ -6,6 +6,8 @@ import os
 import pathlib
 import time
 import pickle
+import hmac
+import struct
 import hashlib
 import re
 import ssl
@@ -83,6 +85,69 @@ def _remember_cache(cache_key: str, expires_at: float, data: Any) -> None:
             _MEMORY_CACHE.popitem(last=False)
 
 
+_CACHE_HEADER = struct.Struct("!4sd")
+_CACHE_MAGIC = b"F1C1"
+_CACHE_LIMIT = 256 * 1024 * 1024
+_CACHE_PRUNE_AT = 0.0
+_LOCAL_SECRET = os.urandom(32)
+
+
+def _cache_mac(key: str, payload: bytes) -> bytes:
+    # Separate cache signatures from login tokens and bind each value to its key.
+    from app.security import auth_secret
+    secret = auth_secret() if os.getenv("AUTH_PEPPER") or os.getenv("BOT_TOKEN") else _LOCAL_SECRET
+    derived = hmac.digest(secret, b"f1hub/cache/v1", "sha256")
+    mac = hmac.new(derived, key.encode() + b"\0", "sha256")
+    mac.update(payload)
+    return mac.digest()
+
+
+def _pack_cache(key, value, expires):
+    body = _CACHE_HEADER.pack(_CACHE_MAGIC, expires) + pickle.dumps(value)
+    return body + _cache_mac(key, body)
+
+
+def _unpack_cache(key, raw):
+    body, signature = raw[:-32], raw[-32:]
+    if not hmac.compare_digest(_cache_mac(key, body), signature):
+        raise ValueError("Unsigned cache entry")
+    magic, expires = _CACHE_HEADER.unpack_from(body)
+    if magic != _CACHE_MAGIC or expires <= time.time():
+        raise ValueError("Expired cache entry")
+    return expires, pickle.loads(body[_CACHE_HEADER.size:])
+
+
+def _prune_cache():
+    global _CACHE_PRUNE_AT
+    with _MEMORY_CACHE_LOCK:
+        if time.monotonic() < _CACHE_PRUNE_AT:
+            return
+        _CACHE_PRUNE_AT = time.monotonic() + 300
+    # Inspect only fixed-size headers. Never deserialize data during eviction.
+    files = []
+    for path in _fallback_cache_dir.glob("*.pkl"):
+        try:
+            if path.is_symlink():
+                continue
+            stat = path.stat()
+            with path.open("rb") as stream:
+                header = stream.read(_CACHE_HEADER.size)
+            if len(header) == _CACHE_HEADER.size:
+                magic, expires = _CACHE_HEADER.unpack(header)
+                if magic == _CACHE_MAGIC and expires > time.time():
+                    files.append((stat.st_mtime_ns, path, stat.st_size))
+                    continue
+            path.unlink(missing_ok=True)
+        except OSError:
+            continue
+    size = 0
+    for _, path, length in sorted(files, reverse=True):
+        if size + length <= _CACHE_LIMIT:
+            size += length
+        else:
+            path.unlink(missing_ok=True)
+
+
 def _fallback_cache_get(cache_key: str) -> Any | None:
     """Blocking disk fallback; async callers run this outside their event loop."""
     cached = _memory_cache_get(cache_key)
@@ -94,7 +159,7 @@ def _fallback_cache_get(cache_key: str) -> Any | None:
     if file_path.exists():
         try:
             with open(file_path, "rb") as f:
-                stored = pickle.load(f)
+                stored = _unpack_cache(cache_key, f.read())
             expires_at, data = stored
             if expires_at > time.time():
                 _remember_cache(cache_key, expires_at, data)
@@ -116,8 +181,9 @@ def _fallback_cache_set(cache_key: str, data: Any, ttl: int) -> None:
         # must see either the previous complete file or the new complete file.
         with tempfile.NamedTemporaryFile(dir=_fallback_cache_dir, prefix=safe_key, suffix=".tmp", delete=False) as f:
             temporary = pathlib.Path(f.name)
-            pickle.dump((expires_at, data), f)
+            f.write(_pack_cache(cache_key, data, expires_at))
         os.replace(temporary, file_path)
+        _prune_cache()
     except Exception as e:
         logger.debug(f"Fallback cache write error: {e}")
     finally:
@@ -222,7 +288,7 @@ def cache_result(ttl: int = 300, key_prefix: str = "", *, is_complete: Callable[
                     full_key = f"f1bot:cache:{cache_key}"
                     cached_data = await _REDIS_CLIENT.get(full_key)
                     if cached_data:
-                        return await asyncio.to_thread(pickle.loads, cached_data)
+                        return (await asyncio.to_thread(_unpack_cache, cache_key, cached_data))[1]
                 except Exception as e:
                     logger.debug(f"Redis READ error: {e}")
 
@@ -248,7 +314,7 @@ def cache_result(ttl: int = 300, key_prefix: str = "", *, is_complete: Callable[
             if should_cache:
                 if _REDIS_CLIENT is not None:
                     try:
-                        packed = await asyncio.to_thread(pickle.dumps, result)
+                        packed = await asyncio.to_thread(_pack_cache, cache_key, result, time.time() + cache_ttl)
                         await _REDIS_CLIENT.setex(f"f1bot:cache:{cache_key}", cache_ttl, packed)
                     except Exception as e:
                         logger.debug(f"Redis WRITE error: {e}")
