@@ -6,7 +6,7 @@ import pytest
 
 from app.api import auth_api
 from app.api.miniapp_api import web_app
-from app.db import ensure_race_game_profile, get_reaction_profile
+from app.db import get_reaction_profile
 from app.emailer import EmailDeliveryError, MockMailer
 from app.services.auth_service import AuthService, EmailAlreadyRegistered, InvalidCredentials, RateLimitExceeded, VerificationResendCooldown
 from tests.support import Clock
@@ -206,5 +206,4 @@ async def test_registration_nickname_used_for_games_after_linking(registration_a
                                   ('Telegram Name', created['user']['id']))
     await db_session.conn.commit()
     assert (await get_reaction_profile(7654321))['display_name'] == PROFILE['display_name']
-    game, enrolled = await ensure_race_game_profile(7654321)
-    assert enrolled and game['display_name'] == PROFILE['display_name']
+    assert not (await get_reaction_profile(7654321))["participate"]

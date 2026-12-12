@@ -14,6 +14,7 @@ def test_three_laps_validate_for_every_track(track_id):
 
 @pytest.mark.asyncio
 async def test_records_ghosts_and_personal_progress_are_scoped_to_track(api_client):
+    await api_client.post("/api/reaction-leaderboard/profile", json={"display_name":"Pilot","participate":True,"prompt_seen":True})
     for index, track_id in enumerate(TRACKS):
         payload = replay(track_id, speed=200 + index * 10)
         response = await api_client.post("/api/race-game-leaderboard/score", json=payload)
@@ -39,6 +40,7 @@ async def test_records_ghosts_and_personal_progress_are_scoped_to_track(api_clie
 
 @pytest.mark.asyncio
 async def test_legacy_records_are_preserved_and_not_used_on_updated_emerald(api_client):
+    await api_client.post("/api/reaction-leaderboard/profile", json={"display_name":"Pilot","participate":True,"prompt_seen":True})
     legacy = await api_client.post("/api/race-game-leaderboard/score", json={"time_ms": 80000})
     assert legacy.json()["saved"]
     board = (await api_client.get("/api/race-game-leaderboard", params={"track_id": "emerald-loop-v2"})).json()
@@ -75,6 +77,7 @@ async def test_invalid_new_track_records_are_rejected(api_client, variant):
 
 @pytest.mark.asyncio
 async def test_new_track_improvement_does_not_change_other_tracks(api_client):
+    await api_client.post("/api/reaction-leaderboard/profile", json={"display_name":"Pilot","participate":True,"prompt_seen":True})
     for track_id in ["sunset-speedway-v1", "harbor-sprint-v1"]:
         await api_client.post("/api/race-game-leaderboard/score", json=replay(track_id, speed=200))
     response = await api_client.post("/api/race-game-leaderboard/score", json=replay("sunset-speedway-v1", speed=220))

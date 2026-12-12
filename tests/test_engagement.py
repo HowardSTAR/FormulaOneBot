@@ -112,6 +112,7 @@ async def test_guest_cannot_share_private_data_and_cross_site_is_rejected(api_cl
 
 @pytest.mark.asyncio
 async def test_racing_challenge_requires_saved_record_and_matching_track(api_client):
+    await api_client.post("/api/reaction-leaderboard/profile", json={"display_name":"Pilot","participate":True,"prompt_seen":True})
     await sign_in()
     assert (await api_client.post('/api/engagement/shares', json={'kind':'race','track_id':'sunset-speedway-v1','consent':True,'consent_version':'2026-12-02'})).status_code == 422
     record = replay('sunset-speedway-v1')
@@ -197,6 +198,7 @@ async def test_referral_only_activates_on_real_save_and_no_self_referrals(api_cl
 
 @pytest.mark.asyncio
 async def test_weekly_ranking_does_not_reset_all_time_records(api_client):
+    await api_client.post("/api/reaction-leaderboard/profile", json={"display_name":"Pilot","participate":True,"prompt_seen":True})
     weekly = (await api_client.get('/api/engagement/weekly')).json()
     record = replay(weekly['track_id'])
     await api_client.post('/api/race-game-leaderboard/score',json=record)
@@ -262,6 +264,7 @@ def test_deep_link_tokens_fit_telegram_and_preserve_destination(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_social_failure_does_not_invalidate_saved_scores_or_forecasts(api_client, monkeypatch):
+    await api_client.post("/api/reaction-leaderboard/profile", json={"display_name":"Pilot","participate":True,"prompt_seen":True})
     user_id = await sign_in()
     await prediction_service.save_prediction_profile(user_id,'Owner')
     monkeypatch.setattr(engagement,'activate',AsyncMock(side_effect=RuntimeError('bookkeeping unavailable')))
@@ -277,6 +280,7 @@ async def test_social_failure_does_not_invalidate_saved_scores_or_forecasts(api_
 
 @pytest.mark.asyncio
 async def test_failed_challenge_commit_rolls_back_only_its_entry(api_client, monkeypatch):
+    await api_client.post("/api/reaction-leaderboard/profile", json={"display_name":"Pilot","participate":True,"prompt_seen":True})
     await sign_in()
     record = replay('sunset-speedway-v1')
     assert (await api_client.post('/api/race-game-leaderboard/score', json=record)).json()['saved']

@@ -9,6 +9,7 @@ from app.api.miniapp_api import get_current_user_id
 
 @pytest.mark.asyncio
 async def test_superadmin_can_clear_own_scores_and_improve_own_record(api_client, app_with_overrides):
+    await api_client.post("/api/reaction-leaderboard/profile", json={"display_name":"Pilot","participate":True,"prompt_seen":True})
     from app.api.admin_api import AdminContext, require_admin_session
     from app.db import db, get_or_create_user
     user_id = await get_or_create_user(999888)
@@ -40,6 +41,7 @@ async def test_superadmin_can_clear_own_scores_and_improve_own_record(api_client
 
 @pytest.mark.asyncio
 async def test_slower_replay_is_not_presented_as_global_record(api_client):
+    await api_client.post("/api/reaction-leaderboard/profile", json={"display_name":"Pilot","participate":True,"prompt_seen":True})
     await api_client.post('/api/race-game-leaderboard/score', json={'time_ms': 70000})
     await api_client.post('/api/race-game-leaderboard/score', json={
         'time_ms': 75000, 'telemetry': [

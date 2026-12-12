@@ -53,7 +53,7 @@ type TouchControl = 'left' | 'right' | 'throttle' | 'brake'
 
 type LeaderboardEntry = {
   place: number
-  telegram_id: number
+  player_id: string
   name: string
   time_ms: number
   is_me: boolean

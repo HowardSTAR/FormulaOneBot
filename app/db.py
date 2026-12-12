@@ -682,46 +682,10 @@ async def upsert_reaction_profile(
     return {"display_name": next_name, "participate": next_participate, "prompt_seen": next_prompt_seen}
 
 
-async def ensure_race_game_profile(telegram_id: int) -> tuple[dict, bool]:
-    """Create an opted-in profile on the first completed Emerald Loop race.
-
-    An existing profile is never changed, so a user's explicit opt-out remains
-    authoritative. The boolean return value tells the API whether this call
-    created the profile automatically.
-    """
-    if not db.conn:
-        await db.connect()
-    tg_id = int(telegram_id)
-    await get_or_create_user(tg_id)
-
-    async with db.conn.execute(
-        "SELECT 1 FROM reaction_leaderboard_profiles WHERE telegram_id = ?",
-        (tg_id,),
-    ) as cursor:
-        if await cursor.fetchone():
-            return await get_reaction_profile(tg_id), False
-
-    async with db.conn.execute(
-        """SELECT COALESCE(pp.display_name, u.display_name) AS display_name, u.telegram_username
-           FROM users u LEFT JOIN prediction_profiles pp ON pp.user_id = u.id WHERE u.telegram_id = ?""",
-        (tg_id,),
-    ) as cursor:
-        user = await cursor.fetchone()
-    suggested_name = _normalize_reaction_name(
-        (user["display_name"] if user else None)
-        or (user["telegram_username"] if user else None)
-        or f"Pilot #{str(tg_id)[-4:]}"
-    )
-    async with db.transaction() as conn:
-        insert = await conn.execute(
-            """
-            INSERT OR IGNORE INTO reaction_leaderboard_profiles(
-                telegram_id, display_name, leaderboard_opt_in, prompt_seen
-            ) VALUES (?, ?, 1, 1)
-            """,
-            (tg_id, suggested_name),
-        )
-    return await get_reaction_profile(tg_id), bool(insert.rowcount)
+def _public_player_id(telegram_id: int) -> str:
+    import hmac
+    from app.security import auth_secret
+    return hmac.digest(auth_secret(), f"leaderboard:{telegram_id}".encode(), "sha256").hex()[:24]
 
 
 async def save_reaction_score(telegram_id: int, time_ms: int) -> bool:
@@ -781,10 +745,10 @@ async def get_reaction_leaderboard(telegram_id: int | None = None) -> dict:
         if last_time is None or best_time != last_time:
             current_place = index
             last_time = best_time
-        name = (row["display_name"] or "").strip() or f"Pilot #{str(row['telegram_id'])[-4:]}"
+        name = (row["display_name"] or "").strip() or "Pilot"
         item = {
             "place": current_place,
-            "telegram_id": int(row["telegram_id"]),
+            "player_id": _public_player_id(row["telegram_id"]),
             "name": name,
             "time_ms": best_time,
             "is_me": bool(telegram_id is not None and int(row["telegram_id"]) == int(telegram_id)),
@@ -809,7 +773,7 @@ async def save_race_game_score(
     if not db.conn:
         await db.connect()
     tg_id = int(telegram_id)
-    profile, _ = await ensure_race_game_profile(tg_id)
+    profile = await get_reaction_profile(tg_id)
     if not profile["participate"]:
         return False
 
@@ -880,10 +844,10 @@ async def get_race_game_leaderboard(
         if last_time is None or best_time != last_time:
             current_place = index
             last_time = best_time
-        name = (row["display_name"] or "").strip() or f"Pilot #{str(row['telegram_id'])[-4:]}"
+        name = (row["display_name"] or "").strip() or "Pilot"
         item = {
             "place": current_place,
-            "telegram_id": int(row["telegram_id"]),
+            "player_id": _public_player_id(row["telegram_id"]),
             "name": name,
             "time_ms": best_time,
             "is_me": bool(telegram_id is not None and int(row["telegram_id"]) == int(telegram_id)),
@@ -919,7 +883,7 @@ async def get_race_game_leaderboard(
                     (
                         entry["place"]
                         for entry in entries
-                        if entry["telegram_id"] == int(fastest["telegram_id"])
+                        if entry["player_id"] == _public_player_id(fastest["telegram_id"])
                     ),
                     None,
                 )
@@ -1067,10 +1031,10 @@ async def get_reflex_grid_leaderboard(
         if last_rank_key is None or rank_key != last_rank_key:
             current_place = index
             last_rank_key = rank_key
-        name = (row["display_name"] or "").strip() or f"Pilot #{str(row['telegram_id'])[-4:]}"
+        name = (row["display_name"] or "").strip() or "Pilot"
         item = {
             "place": current_place,
-            "telegram_id": int(row["telegram_id"]),
+            "player_id": _public_player_id(row["telegram_id"]),
             "name": name,
             "score": score_value,
             "time_ms": time_value,

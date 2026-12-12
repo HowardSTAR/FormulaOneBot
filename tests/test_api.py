@@ -443,6 +443,8 @@ async def test_game_profile_is_shared_by_all_leaderboards(api_client: AsyncClien
 
     race = await api_client.get("/api/race-game-leaderboard")
     assert race.status_code == 200
+    assert "telegram_id" not in race.json()["entries"][0]
+    assert race.json()["me"]["player_id"] == race.json()["entries"][0]["player_id"]
     assert race.json()["me"]["name"] == "Admin"
     assert race.json()["me"]["time_ms"] == 82_450
     assert race.json()["ghost"]["name"] == "Admin"
@@ -476,24 +478,19 @@ async def test_game_profile_save_no_longer_returns_method_not_allowed(api_client
 
 
 @pytest.mark.asyncio
-async def test_first_race_finish_auto_enrolls_missing_game_profile(api_client: AsyncClient):
-    """A first-time Emerald Loop player must not lose a completed race to a missing profile."""
+async def test_first_race_finish_needs_opt_in(api_client: AsyncClient):
+    """A first-time race cannot publish a player without explicit consent."""
     score = await api_client.post(
         "/api/race-game-leaderboard/score",
         json={"time_ms": 81_250, "track_id": "emerald-loop-v1", "telemetry": []},
     )
     assert score.status_code == 200
     payload = score.json()
-    assert payload["saved"] is True
-    assert payload["auto_enrolled"] is True
-    assert payload["reason"] is None
-    assert payload["leaderboard"]["me"]["time_ms"] == 81_250
-
-    profile = await api_client.get("/api/reaction-leaderboard/profile")
-    assert profile.status_code == 200
-    assert profile.json()["participate"] is True
-    assert profile.json()["prompt_seen"] is True
-    assert profile.json()["display_name"] == "Pilot #9888"
+    assert not payload["saved"] and not payload["auto_enrolled"]
+    assert payload["reason"] == "leaderboard_opted_out"
+    assert payload["leaderboard"] is None
+    profile = (await api_client.get("/api/reaction-leaderboard/profile")).json()
+    assert not profile["participate"] and not profile["prompt_seen"]
 
 
 @pytest.mark.asyncio

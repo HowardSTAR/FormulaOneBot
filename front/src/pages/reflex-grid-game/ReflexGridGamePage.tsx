@@ -27,7 +27,7 @@ type LeaderboardProfile = {
 
 type ReflexLeaderboardEntry = {
   place: number;
-  telegram_id: number;
+  player_id: string;
   name: string;
   score: number;
   time_ms: number;
@@ -580,7 +580,7 @@ function ReflexGridGamePage() {
               <div className="reaction-leaderboard-list">
                 {leaderboard.entries.map((entry) => (
                   <div
-                    key={`${entry.telegram_id}-${entry.mode}-${entry.difficulty}-${entry.score}-${entry.time_ms}`}
+                    key={`${entry.player_id}-${entry.mode}-${entry.difficulty}-${entry.score}-${entry.time_ms}`}
                     ref={entry.is_me ? meRowRef : null}
                     className={`reaction-row ${entry.is_me ? "is-me" : ""} ${entry.place <= 3 ? `top-${entry.place}` : ""}`}
                   >

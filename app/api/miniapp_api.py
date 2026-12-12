@@ -37,7 +37,7 @@ from app.db import (
     get_driver_vote_round_winners,
     get_reaction_profile, upsert_reaction_profile,
     save_reaction_score, get_reaction_leaderboard,
-    ensure_race_game_profile, save_race_game_score, get_race_game_leaderboard,
+    save_race_game_score, get_race_game_leaderboard,
     save_reflex_grid_score, get_reflex_grid_leaderboard,
 )
 from app.services.language import Language, get_language, set_language
@@ -922,7 +922,7 @@ async def api_race_game_leaderboard_score(
     body: RaceGameScoreRequest,
     user_id: int = Depends(get_current_user_id),
 ):
-    profile, auto_enrolled = await ensure_race_game_profile(user_id)
+    profile = await get_reaction_profile(user_id)
     score_id = await save_race_game_score(
         user_id,
         body.time_ms,
@@ -962,7 +962,7 @@ async def api_race_game_leaderboard_score(
         "status": "ok",
         "saved": saved,
         "leaderboard": leaderboard,
-        "auto_enrolled": auto_enrolled,
+        "auto_enrolled": False,
         "reason": reason,
         "message": message,
         "challenge": challenge_result,
