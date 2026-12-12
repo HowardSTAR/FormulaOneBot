@@ -22,7 +22,7 @@ x-app-common: &app-common
     DATABASE_PATH: /app/data/bot.db
     DATABASE_AUTO_MIGRATE: "false"
     BACKUP_DIR: /app/data/backups
-    BACKUP_KEEP: ${BACKUP_KEEP:-7}
+    BACKUP_KEEP: ${BACKUP_KEEP:-3}
     ANALYTICS_ENABLED: ${ANALYTICS_ENABLED:-false}
     POSTHOG_ENABLED: ${POSTHOG_ENABLED:-false}
     PUBLIC_WEB_URL: ${PUBLIC_WEB_URL:-https://f1hub.ru}

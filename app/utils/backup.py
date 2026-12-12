@@ -1,4 +1,4 @@
-"""Verified SQLite snapshots; unreplicated copies survive retention cleanup."""
+"""Verified SQLite snapshots with a bounded on-server recovery window."""
 import gzip
 import shutil
 import json
@@ -9,7 +9,7 @@ from pathlib import Path
 
 from app.db import db
 from app.utils.process_lock import ProcessLock
-from app.utils.sqlite_backup import checksum, verify_backup
+from app.utils.sqlite_backup import checksum, verify_backup, prune_snapshots
 
 
 def backup_directory():
@@ -17,6 +17,9 @@ def backup_directory():
 
 
 def create_backup():
+    keep = int(os.getenv('BACKUP_KEEP', '3'))
+    if keep < 1:
+        raise ValueError('BACKUP_KEEP must be positive')
     directory = backup_directory()
     directory.mkdir(parents=True, exist_ok=True)
     with ProcessLock(directory / '.backup.lock'):
@@ -47,22 +50,12 @@ def create_backup():
         finally:
             raw.unlink(missing_ok=True)
             partial.unlink(missing_ok=True)
-        clean_old_backups(int(os.getenv('BACKUP_KEEP', '7')))
+        clean_old_backups(keep)
         return manifest
 
 
-def clean_old_backups(keep=7):
-    if keep < 1:
-        raise ValueError('BACKUP_KEEP must be positive')
-    directory = backup_directory()
-    files = sorted(directory.glob('backup_*.db.gz'), reverse=True)
-    for path in files[keep:]:
-        # An offline PC is expected: preserve its entire unreplicated backlog.
-        if not path.with_suffix('.replicated').exists():
-            continue
-        path.unlink()
-        for suffix in ('.json', '.replicated'):
-            path.with_suffix(suffix).unlink(missing_ok=True)
+def clean_old_backups(keep=3):
+    return prune_snapshots(backup_directory(), keep)
 
 
 def backup_status():

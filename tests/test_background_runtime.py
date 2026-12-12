@@ -170,19 +170,22 @@ async def test_frozen_forecast_closes_after_session_start_without_new_network(db
     prepare.assert_not_awaited()
 
 
-async def test_verified_backup_retains_all_unreplicated_copies(db_session, monkeypatch, tmp_path):
+async def test_server_retention_is_bounded_even_when_mac_is_offline(db_session, monkeypatch, tmp_path):
     monkeypatch.setenv('BACKUP_DIR',str(tmp_path/'backups'))
-    monkeypatch.setenv('BACKUP_KEEP','1')
+    monkeypatch.delenv('BACKUP_KEEP', raising=False)
     await forecast_row(db_session)
     first, second, third = [await asyncio.to_thread(backup.create_backup) for _ in range(3)]
     directory = backup.backup_directory()
     assert len(list(directory.glob('backup_*.db.gz'))) == 3
     backup.verify_backup(directory/first['name'])
-    (directory/first['name']).with_suffix('.replicated').write_text(first['sha256'])
-    backup.clean_old_backups(1)
+    fourth = await asyncio.to_thread(backup.create_backup)
     assert not (directory/first['name']).exists()
-    assert (directory/second['name']).exists() and (directory/third['name']).exists()
-    assert backup.backup_status()['pending_replication'] == 2
+    assert not (directory/first['name']).with_suffix('.json').exists()
+    assert sorted(p.name for p in directory.glob('*.gz')) == [second['name'], third['name'], fourth['name']]
+    assert backup.backup_status()['pending_replication'] == 3
+    (directory/second['name']).with_suffix('.replicated').write_text(second['sha256'])
+    assert backup.clean_old_backups(2) == 1
+    assert not list(directory.glob('*.replicated'))
 
 
 async def test_backup_verification_failure_does_not_publish_snapshot(db_session,monkeypatch,tmp_path):

@@ -8,6 +8,8 @@ services:
     profiles: []
   worker:
     profiles: []
+    environment:
+      BACKUP_KEEP: "3"
     command: ["python", "-m", "app.worker"]
   nginx:
     healthcheck:
