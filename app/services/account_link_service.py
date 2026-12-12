@@ -397,6 +397,12 @@ class AccountLinkService:
             "SELECT * FROM users WHERE telegram_id = ? AND archived_at IS NULL", (int(telegram_id),)
         ) as cursor:
             telegram_user = await cursor.fetchone()
+        from app.services.activity_service import is_primary_admin
+        if (web_user["role"] != "user" or is_primary_admin(web_user["email"], telegram_id)
+                or (telegram_user and telegram_user["role"] != "user")):
+            raise LinkConflict("Привязка административных аккаунтов через этот интерфейс запрещена")
+        if telegram_user and (telegram_user["email"] or telegram_user["password_hash"]):
+            raise LinkConflict("Этот Telegram уже связан с другим аккаунтом сайта")
         if not telegram_user:
             await conn.execute(
                 "UPDATE users SET telegram_id = ?, updated_at = ? WHERE id = ?",
@@ -413,11 +419,6 @@ class AccountLinkService:
 
         target_id = int(web_user_id if strategy == "keep_web" else telegram_user["id"])
         source_id = int(telegram_user["id"] if strategy == "keep_web" else web_user_id)
-        role_priority = {"user": 0, "admin": 1, "superadmin": 2}
-        merged_role = max(
-            (web_user["role"], telegram_user["role"]),
-            key=lambda value: role_priority.get(value, 0),
-        )
         await self._transfer_related_data(conn, source_id, target_id)
         await conn.execute(
             "UPDATE user_activity_events SET user_id = ? WHERE user_id = ?",
@@ -439,19 +440,19 @@ class AccountLinkService:
         await conn.execute("DELETE FROM users WHERE id = ?", (source_id,))
         if strategy == "keep_web":
             await conn.execute(
-                "UPDATE users SET telegram_id = ?, role = ?, updated_at = ? WHERE id = ?",
-                (int(telegram_id), merged_role, iso(utc_now()), target_id),
+                "UPDATE users SET telegram_id = ?, updated_at = ? WHERE id = ?",
+                (int(telegram_id), iso(utc_now()), target_id),
             )
         else:
             await conn.execute(
                 """
                 UPDATE users SET email = ?, password_hash = ?, email_verified = ?,
-                    role = ?, updated_at = ?
+                    updated_at = ?
                 WHERE id = ?
                 """,
                 (
                     web_user["email"], web_user["password_hash"], web_user["email_verified"],
-                    merged_role, iso(utc_now()), target_id,
+                    iso(utc_now()), target_id,
                 ),
             )
         await conn.execute(

@@ -295,3 +295,18 @@ async def test_link_router_is_private(kind):
     for observer, event in [(router.message, message), (router.callback_query, SimpleNamespace(message=message))]:
         allowed, _ = await observer.check_root_filters(event)
         assert bool(allowed) == (kind == "private")
+
+
+@pytest.mark.parametrize("strategy", ["keep_web", "keep_telegram"])
+@pytest.mark.parametrize("protected", ["email", "admin", "primary"])
+async def test_reject_protected_merge(db_session, strategy, protected):
+    web = await _verified_web_user(db_session)
+    tg = 100000001 if protected == "primary" else 880011
+    await db_session.conn.execute(
+        "INSERT INTO users(telegram_id,email,role) VALUES(?,?,?)",
+        (tg, "other@example.test" if protected == "email" else None,
+         "admin" if protected == "admin" else "user"))
+    await db_session.conn.commit()
+    with pytest.raises(LinkConflict):
+        await AccountLinkService(db_session).merge_accounts(web, tg, strategy)
+    assert (await (await db_session.conn.execute("SELECT COUNT(*) FROM users")).fetchone())[0] == 2
