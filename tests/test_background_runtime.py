@@ -215,6 +215,33 @@ class Remote:
         self.acknowledged.append((name,digest))
 
 
+async def test_mac_rotates_only_published_snapshots(db_session, monkeypatch, tmp_path):
+    server, mac = tmp_path/'server', tmp_path/'mac'
+    mac.mkdir()
+    monkeypatch.setattr(backup_pull, 'MAC_BACKUPS', mac)
+    monkeypatch.setenv('BACKUP_DIR', str(server))
+    other = mac/'backup_personal.db.gz'
+    other.write_bytes(b'other')
+    snapshots = []
+    for _ in range(6):
+        manifest = await asyncio.to_thread(backup.create_backup)
+        snapshots.append(manifest['name'])
+        assert backup_pull.sync(Remote(server, manifest), mac) == 1
+    assert sorted(p.name for p in mac.iterdir() if backup_pull.NAME.fullmatch(p.name)) == snapshots[-5:]
+    assert len(list(mac.glob('*.json'))) == 5
+    assert other.read_bytes() == b'other'
+
+
+async def test_corrupt_retained_backup_blocks_rotation(db_session, monkeypatch, tmp_path):
+    monkeypatch.setenv('BACKUP_DIR', str(tmp_path))
+    first, last = [await asyncio.to_thread(backup.create_backup) for _ in range(2)]
+    path = tmp_path/last['name']
+    path.write_bytes(b'x' * path.stat().st_size)
+    with pytest.raises(ValueError, match='checksum'):
+        backup_pull.prune_snapshots(tmp_path, 1)
+    assert (tmp_path/first['name']).exists()
+
+
 async def test_offline_pc_waits_then_transfers_and_lost_ack_does_not_redownload(db_session,monkeypatch,tmp_path):
     monkeypatch.setenv('BACKUP_DIR',str(tmp_path/'server'))
     manifest = await asyncio.to_thread(backup.create_backup)

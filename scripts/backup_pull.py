@@ -12,7 +12,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from app.utils.sqlite_backup import checksum as digest, verify_backup as verify
+from app.utils.sqlite_backup import checksum as digest, verify_backup as verify, prune_snapshots
 
 NAME = re.compile(r'backup_\d{8}T\d{12}Z\.db(?:\.gz)?\Z')
 LOG = logging.getLogger('backup-pull')
@@ -61,11 +61,20 @@ class SSH:
         self.command(ACK, name, checksum)
 
 
-def sync(remote, destination):
+MAC_BACKUPS = Path.home() / 'F1Hub-Backups'
+
+
+def sync(remote, destination, *, keep=None):
     # A missing drive/path is not created: wait until the designated location returns.
     if not destination.is_dir():
         LOG.info('Backup destination is offline; waiting for the next run')
         return 0
+    if keep is None and destination == MAC_BACKUPS:
+        keep = 5
+    if keep is not None:
+        if destination.is_symlink():
+            raise ValueError('Refusing to rotate a linked directory')
+        prune_snapshots(destination, keep)
     count = 0
     for manifest in remote.list():
         name = manifest.get('name', '')
@@ -73,6 +82,8 @@ def sync(remote, destination):
         if not NAME.fullmatch(name) or not re.fullmatch(r'[a-f0-9]{64}', expected) or manifest.get('verified') is not True:
             raise ValueError('Invalid backup manifest')
         target = destination/name
+        if any(p.is_symlink() for p in (target, target.with_suffix('.partial'), target.with_suffix('.json'))):
+            raise ValueError('Refusing to overwrite a linked file')
         if not target.exists() or digest(target) != expected:
             partial = target.with_suffix('.partial')
             try:
@@ -87,6 +98,10 @@ def sync(remote, destination):
             verify(target)
         target.with_suffix('.json').write_text(json.dumps(manifest), encoding='utf-8')
         # A lost acknowledgement is safe: the next run verifies the local copy again.
+        if keep is not None:
+            prune_snapshots(destination, keep)
+        if not target.exists():
+            continue
         remote.acknowledge(name, expected)
         LOG.info('Backup verified and replicated: %s', name)
         count += 1
@@ -95,16 +110,18 @@ def sync(remote, destination):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--source', default='root@85.198.68.135')
-    parser.add_argument('--remote-dir', default='/root/FormulaOneBot/data/backups')
-    parser.add_argument('--destination', type=Path, default=Path(r'D:\backup - f1'))
+    mac = sys.platform == 'darwin'
+    parser.add_argument('--source', default='root@45.88.177.198' if mac else 'root@85.198.68.135')
+    parser.add_argument('--remote-dir', default='/opt/f1hub/data/backups' if mac else '/root/FormulaOneBot/data/backups')
+    parser.add_argument('--destination', type=Path, default=MAC_BACKUPS if mac else Path(r'D:\backup - f1'))
+    parser.add_argument('--keep', type=int, help='Maximum verified SQLite snapshots (default 5 in ~/F1Hub-Backups)')
     parser.add_argument('--identity', type=Path)
     args = parser.parse_args()
     handlers = [RotatingFileHandler(args.destination/'backup-pull.log', maxBytes=1_000_000,
                                    backupCount=2, encoding='utf-8')] if args.destination.is_dir() else []
     logging.basicConfig(level=logging.INFO, format='%(asctime)s | %(message)s', handlers=handlers)
     try:
-        sync(SSH(args.source, args.remote_dir, args.identity), args.destination)
+        sync(SSH(args.source, args.remote_dir, args.identity), args.destination, keep=args.keep)
     except (OSError, subprocess.SubprocessError, ValueError, RuntimeError, sqlite3.Error) as exc:
         # Log categories only: SSH output may contain host/account configuration.
         LOG.warning('Replication deferred (%s); originals remain on the server', type(exc).__name__)
