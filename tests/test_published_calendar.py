@@ -87,12 +87,13 @@ async def test_sync_preserves_last_good_and_revises_reminders(api_client, monkey
     rows = source()
     rows[0]["date_start"] = "2027-03-12T12:00:00Z"
     rows[1]["is_cancelled"] = True
+    rows[1]["date_start"] = None
     rows[10]["date_start"] = "2027-04-02T02:30:00Z"
     rows.append(dict(session_name="Day 1"))
     for _ in range(2):
         assert await calendar.sync_year(client(rows[::-1]), 2027, NOW)
     snapshot = path.read_bytes()
-    for bad in (client([]), client(rows[:-2]), client(rows + rows[:1]),
+    for bad in (client([{**rows[0], "date_start": None}, *rows[1:]]), client([]), client(rows[:-2]), client(rows + rows[:1]),
                 client(None, aiohttp.ClientResponseError(None, (), status=429)), client(None, TimeoutError())):
         assert not await calendar.sync_year(bad, 2027, NOW)
         assert path.read_bytes() == snapshot
@@ -168,3 +169,15 @@ def test_openf1_result_belongs_to_the_requested_gp(name, field):
         for mismatch in (dict(year=2026), dict(meeting_key=-1), dict(is_cancelled=True),
                          dict(session_name="Sprint" if name == "Race" else "Sprint Qualifying")):
             assert match(races, {**session, **mismatch}, 2027, name) is None
+
+
+@pytest.mark.asyncio
+async def test_worker_reports_failed_refresh_and_retries(monkeypatch):
+    current = datetime.now(timezone.utc).year
+    monkeypatch.setattr(calendar, "PUBLISHED", (current - 1, current, current + 1, current + 2))
+    sync = AsyncMock(side_effect=[False, True, True, True])
+    monkeypatch.setattr(calendar, "sync_year", sync)
+    with pytest.raises(RuntimeError, match=str(current)):
+        await calendar.sync_calendars()
+    await calendar.sync_calendars()
+    assert [call.args[1] for call in sync.await_args_list] == [current, current + 1] * 2

@@ -100,7 +100,10 @@ def reconcile(previous, rows, now):
         cancelled = []
         for name, planned in base["sessions"].items():
             row = source.pop((base["meeting_key"], name))
-            dt = datetime.fromisoformat(row["date_start"])
+            raw_start = row.get("date_start")
+            if row["is_cancelled"] and raw_start is None:
+                raw_start = old["sessions"][name]
+            dt = datetime.fromisoformat(raw_start)
             if dt.tzinfo is None or dt.year != year:
                 raise ValueError("Missing timezone or wrong season")
             start = dt.astimezone(timezone.utc).isoformat()
@@ -136,7 +139,7 @@ def publish(data):
 
 
 async def sync_year(http, year, now):
-    previous = calendar(year)
+    previous = await asyncio.to_thread(calendar, year)
     last = datetime.fromisoformat(previous.get("synced_at", previous["verified"])).replace(tzinfo=timezone.utc)
     age = (now - last).total_seconds() / 3600
     try:
@@ -162,7 +165,11 @@ async def sync_year(http, year, now):
 
 async def sync_calendars():
     now = datetime.now(timezone.utc)
+    failed = []
     async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=15)) as http:
         for year in PUBLISHED:
-            if now.year <= year <= now.year + 1:
-                await sync_year(http, year, now)
+            if now.year <= year <= now.year + 1 and not await sync_year(http, year, now):
+                failed.append(year)
+    if failed:
+        # run_tracked records exceptions in runtime_jobs. The next interval retries.
+        raise RuntimeError(f"Calendar refresh failed for {failed}")
