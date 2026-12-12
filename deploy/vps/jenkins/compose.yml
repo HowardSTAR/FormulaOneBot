@@ -15,17 +15,13 @@ services:
         -Djava.awt.headless=true
         -Xms128m -Xmx512m
       JENKINS_OPTS: "--httpPort=8080"
-    group_add:
-      - "${DOCKER_GID:?Set Docker group ID in server .env}"
     volumes:
       - jenkins_home:/var/jenkins_home
-      - /srv/jenkins-workspace:/srv/jenkins-workspace
-      - /var/run/docker.sock:/var/run/docker.sock
-      - /opt/f1hub-ci:/opt/f1hub-ci:ro
+      - /opt/f1hub-ci/Jenkinsfile:/opt/f1hub-ci/Jenkinsfile:ro
       - /root/f1hub-ci-bootstrap:/run/f1hub-ci-bootstrap:ro
       - ./init.groovy:/usr/share/jenkins/ref/init.groovy.d/f1hub-vps.groovy:ro
     networks:
-      - production
+      - proxy
     cpus: 1.0
     mem_limit: 1g
     mem_reservation: 512m
@@ -46,6 +42,6 @@ volumes:
   jenkins_home:
     name: f1hub_jenkins_home
 networks:
-  production:
+  proxy:
     external: true
-    name: formulaonebot_default
+    name: f1hub_jenkins_proxy

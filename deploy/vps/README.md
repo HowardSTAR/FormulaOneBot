@@ -66,9 +66,11 @@ minutes and deploys after successful build/tests; manual runs test only unless
 DEPLOY is selected. Telegram results go only to administrator 2099386. Registration and anonymous
 access are disabled. Admin credentials are in `/root/f1hub-ci/login.txt` (0600),
 with a local ignored copy at `secrets/jenkins-login.txt`. The controller has 1 CPU,
-a 1 GiB memory limit and a 512 MiB Java heap. At the owner's explicit request, it now has the host Docker socket and matching
-Docker group access. Pipeline code is installed root-owned in `/opt/f1hub-ci`
-and mounted read-only. Only trusted main is eligible for automatic deployment.
+a 1 GiB memory limit and a 512 MiB Java heap. The controller has no Docker socket or local executors. Attach Nginx to
+`f1hub_jenkins_proxy` before restarting Jenkins. Provision separate build and
+release agents, the registry and the forced SSH command as described in
+[the release guide](../jenkins/README.md). Install the VPS Jenkinsfile as
+`/opt/f1hub-ci/Jenkinsfile` and update the trusted job before enabling deployments.
 The controller uses the persistent `f1hub_jenkins_home` volume; do not remove it.
 If restoring an older home volume, remove the first-start init mount first.
 

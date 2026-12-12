@@ -18,6 +18,9 @@ import groovy.json.JsonOutput
 import jenkins.security.ApiTokenProperty
 
 def j = Jenkins.get()
+j.setNumExecutors(0)
+j.setLabelString('')
+j.save()
 def source = new File('/run/f1hub-ci-bootstrap/secrets.json')
 if (!source.exists()) { return }
 def values = new JsonSlurper().parse(source)
@@ -27,8 +30,6 @@ j.setSecurityRealm(realm)
 def auth = new GlobalMatrixAuthorizationStrategy()
 auth.add(Jenkins.ADMINISTER, values.username)
 j.setAuthorizationStrategy(auth)
-j.setNumExecutors(1)
-j.setLabelString('trusted-main')
 def location = JenkinsLocationConfiguration.get()
 location.setUrl('https://jenkins.f1hub.ru/')
 location.save()

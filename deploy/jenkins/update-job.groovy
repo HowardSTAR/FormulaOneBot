@@ -7,6 +7,9 @@ import hudson.triggers.TimerTrigger
 def job = Jenkins.get().getItem('F1Hub-main')
 assert job != null : 'F1Hub-main job is missing'
 assert !job.isBuilding() : 'Wait until the current build finishes before updating CI'
+Jenkins.get().setNumExecutors(0)
+Jenkins.get().setLabelString('')
+Jenkins.get().save()
 job.setDefinition(new CpsFlowDefinition(new File('/opt/f1hub-ci/Jenkinsfile').text, true))
 job.addTrigger(new TimerTrigger('TZ=Europe/Moscow\n0 9,21 * * *'))
 job.setDescription('Trusted main only. 09:00 and 21:00 Europe/Moscow: build and tests only. GitHub push + SCM polling: tests and verified deployment. Telegram results.')

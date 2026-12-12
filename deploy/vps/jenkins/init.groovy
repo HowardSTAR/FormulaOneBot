@@ -6,6 +6,9 @@ import jenkins.model.JenkinsLocationConfiguration
 import jenkins.install.InstallState
 
 def j = Jenkins.get()
+j.setNumExecutors(0)
+j.setLabelString('')
+j.save()
 def marker = new File(j.rootDir, '.f1hub-vps-initialized')
 if (marker.exists()) { return }
 def source = new File('/run/f1hub-ci-bootstrap/secrets.json')
@@ -17,9 +20,7 @@ j.setSecurityRealm(realm)
 def auth = new FullControlOnceLoggedInAuthorizationStrategy()
 auth.setAllowAnonymousRead(false)
 j.setAuthorizationStrategy(auth)
-j.setNumExecutors(1)
 j.setSlaveAgentPort(-1)
-j.setLabelString('f1hub-vps')
 def location = JenkinsLocationConfiguration.get()
 location.setUrl('https://jenkins.f1hub.ru/')
 location.save()

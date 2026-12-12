@@ -111,6 +111,58 @@ case "${1:?stage required}" in
     docker logs --tail=100 "$name"
     exit 1
     ;;
+  publish)
+    # Stdout carries only immutable metadata to the separate release node.
+    revision=$(git rev-parse HEAD)
+    current=$(git ls-remote origin refs/heads/main | cut -f1)
+    [[ -n "$current" ]] || exit 1
+    if [[ "$current" != "$revision" ]]; then echo superseded; exit 0; fi
+    repository=$(cat "$CI_SCRIPTS/repository")
+    image_id=$(docker image inspect "$APP_IMAGE" --format '{{.Id}}')
+    ref="$repository:$revision"
+    docker tag "$image_id" "$ref"
+    trap 'docker image rm "$ref" >/dev/null 2>&1 || true' EXIT
+    docker push "$ref" >&2
+    digest=$(docker image inspect "$ref" --format '{{range .RepoDigests}}{{println .}}{{end}}' |
+      awk -F@ -v repo="$repository" '$1 == repo {print $2; exit}')
+    [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]] || exit 1
+    printf '%s %s %s\n' "$revision" "$digest" "$image_id"
+    ;;
+  receive)
+    # Forced SSH command. Only these three identifiers cross the trust boundary.
+    read -r revision digest image_id
+    [[ "$revision" =~ ^[0-9a-f]{40}$ && "$digest" =~ ^sha256:[0-9a-f]{64}$ && "$image_id" =~ ^sha256:[0-9a-f]{64}$ ]] || exit 1
+    exec 9>"$WORKSPACE/release.lock"
+    flock -n 9
+    mkdir -p reports
+    export DEPLOY_REPORT="$WORKSPACE/reports/deployment.json"
+    umask 077
+    printf '{"status":"failed"}\n' > "$DEPLOY_REPORT"
+    exec 3>&1
+    exec >"$WORKSPACE/release.log" 2>&1
+    trap 'cat "$DEPLOY_REPORT" >&3' EXIT
+    # Keep a bare history for runtime comparisons, never check out repository code.
+    git init --bare -q "$WORKSPACE/history.git"
+    export GIT_DIR="$WORKSPACE/history.git"
+    git fetch --quiet --filter=blob:none --no-tags https://github.com/HowardSTAR/FormulaOneBot.git refs/heads/main
+    if [[ "$(git rev-parse FETCH_HEAD)" != "$revision" ]]; then
+      printf '{"status":"superseded"}\n' > "$DEPLOY_REPORT"
+      exit 0
+    fi
+    export RELEASE_COMMIT="$revision"
+    repository=$(cat "$CI_SCRIPTS/repository")
+    export APP_IMAGE="$repository@$digest"
+    docker pull "$APP_IMAGE"
+    [[ "$(docker image inspect "$APP_IMAGE" --format '{{.Id}}')" == "$image_id" ]] || exit 1
+    [[ "$(docker image inspect "$APP_IMAGE" --format '{{index .Config.Labels "version"}}')" == "${revision:0:12}" ]] || exit 1
+    latest=$(git ls-remote https://github.com/HowardSTAR/FormulaOneBot.git refs/heads/main | cut -f1)
+    [[ -n "$latest" ]] || exit 1
+    if [[ "$latest" != "$revision" ]]; then
+      printf '{"status":"superseded"}\n' > "$DEPLOY_REPORT"
+      exit 0
+    fi
+    bash "$CI_SCRIPTS/run-ci.sh" deploy
+    ;;
   deploy)
     # Proxy/docs/CI-only commits do not require replacing healthy app processes.
     # Unknown versions always fall through to the full verified deployment.
@@ -119,7 +171,7 @@ case "${1:?stage required}" in
     if [[ "$runtime_health" == $'healthy\nhealthy\nhealthy\nhealthy' ]] &&
        [[ "$current_version" =~ ^[0-9a-f]{12}$ ]] &&
        git cat-file -e "$current_version^{commit}" 2>/dev/null &&
-       git diff --quiet "$current_version" HEAD -- \
+       git diff --quiet "$current_version" "${RELEASE_COMMIT:-HEAD}" -- \
          Dockerfile .dockerignore requirements.txt app app-assets.zip front race-game legacy \
          run_web.py entrypoint_web.sh scripts/pack_assets.py scripts/check-front-budget.mjs \
          THIRD_PARTY_NOTICES.md ASSET_LICENSES.md docker-compose-build.yml docker-compose.yml; then
@@ -129,13 +181,7 @@ case "${1:?stage required}" in
       printf '{"status":"unchanged"}\n' > reports/deployment.json
       exit 0
     fi
-    docker run --rm --name "f1hub-ci-deploy-$BUILD_NUMBER" --network host \
-      --memory=128m --cpus=0.5 -e APP_IMAGE -e BUILD_NUMBER \
-      -e F1HUB_APP_DIR -e F1HUB_COMPOSE_OVERLAY \
-      -v /var/run/docker.sock:/var/run/docker.sock \
-      -v "$F1HUB_APP_DIR:$F1HUB_APP_DIR" \
-      -v "$CI_SCRIPTS:/ci:ro" -v "$WORKSPACE/reports:/reports" \
-      docker:27-cli sh /ci/deploy-verified.sh
+    DEPLOY_REPORT="$WORKSPACE/reports/deployment.json" sh "$CI_SCRIPTS/deploy-verified.sh"
     ;;
   notify)
     docker run --rm --memory=128m --cpus=0.25 \
@@ -146,7 +192,7 @@ case "${1:?stage required}" in
       -v "$WORKSPACE/reports:/reports:ro" python:3.11-alpine python /notify.py
     ;;
   cleanup)
-    for part in front python contracts smoke deploy; do
+    for part in front python contracts smoke; do
       docker rm -f "f1hub-ci-$part-$BUILD_NUMBER" >/dev/null 2>&1 || true
     done
     docker image rm "$APP_IMAGE" >/dev/null 2>&1 || true

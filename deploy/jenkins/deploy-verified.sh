@@ -1,5 +1,6 @@
 #!/bin/sh
 set -eu
+report=${DEPLOY_REPORT:-/reports/deployment.json}
 cd "${F1HUB_APP_DIR:-/root/FormulaOneBot}"
 compose() {
   if [ -n "${F1HUB_COMPOSE_OVERLAY:-}" ]; then
@@ -20,7 +21,7 @@ if [ -n "$previous_worker" ]; then test "$previous" = "$previous_worker"; fi
 candidate=$(docker image inspect "$APP_IMAGE" --format '{{.Id}}')
 retired=$(docker image inspect formulaonebot-rollback:previous --format '{{.Id}}' 2>/dev/null || true)
 if [ "$candidate" = "$previous" ]; then
-  printf '{"status":"unchanged"}\n' > /reports/deployment.json
+  printf '{"status":"unchanged"}\n' > "$report"
   exit 0
 fi
 # Check the candidate with the effective production Compose environment before
@@ -84,7 +85,7 @@ asyncio.run(check_rollback_schema())'
 cleanup_probe
 trap - EXIT
 docker tag "$previous" formulaonebot-rollback:previous
-printf '{"status":"deploying"}\n' > /reports/deployment.json
+printf '{"status":"deploying"}\n' > "$report"
 changed=0
 rollback() {
   status=$?
@@ -108,9 +109,9 @@ rollback() {
     }
     if restore_runtime && \
       docker exec formulaonebot-nginx-1 nginx -s reload; then
-      printf '{"status":"rolled_back"}\n' > /reports/deployment.json
+      printf '{"status":"rolled_back"}\n' > "$report"
     else
-      printf '{"status":"rollback_failed"}\n' > /reports/deployment.json
+      printf '{"status":"rollback_failed"}\n' > "$report"
       echo 'ROLLBACK FAILED: administrator intervention required.' >&2
     fi
   fi
@@ -137,7 +138,7 @@ for host in ["f1hub.ru","www.f1hub.ru","new.f1hub.ru"]:
  d=json.load(urllib.request.urlopen("https://"+host+"/health",timeout=15))
  assert d["status"]=="ok" and d["database"]=="ready"
 '
-printf '{"status":"deployed"}\n' > /reports/deployment.json
+printf '{"status":"deployed"}\n' > "$report"
 trap - EXIT INT TERM
 if [ -n "$retired" ] && [ "$retired" != "$previous" ] && [ "$retired" != "$candidate" ]; then
   # Remove only the former rollback image, after the new release is healthy.

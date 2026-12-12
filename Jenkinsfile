@@ -1,7 +1,7 @@
 // The installed job uses this trusted definition from /opt/f1hub-ci/Jenkinsfile.
 // Only main is checked out; pull requests and other branches never deploy.
 pipeline {
-    agent any
+    agent { label 'f1hub-build' }
     options {
         buildDiscarder(logRotator(numToKeepStr: '10', artifactNumToKeepStr: '10', removeLastBuild: true))
         disableConcurrentBuilds()
@@ -55,17 +55,26 @@ pipeline {
                 }
             }
             steps {
-                sh '''
-                    set -eu
-                    current=$(git ls-remote origin refs/heads/main | cut -f1)
-                    test -n "$current"
-                    if [ "$current" = "$(git rev-parse HEAD)" ]; then
-                        bash "$CI_SCRIPTS/run-ci.sh" deploy
-                    else
-                        printf '{"status":"superseded"}\\n' > reports/deployment.json
-                        echo 'Newer main commit exists; this candidate will not deploy.'
-                    fi
-                '''
+                script {
+                    def candidate = sh(returnStdout: true, script: 'bash "$CI_SCRIPTS/run-ci.sh" publish').trim()
+                    if (candidate == 'superseded') {
+                        writeFile file: 'reports/deployment.json', text: '{"status":"superseded"}'
+                    } else {
+                        if (!(candidate ==~ /[0-9a-f]{40} sha256:[0-9a-f]{64} sha256:[0-9a-f]{64}/)) {
+                            error('Invalid candidate metadata')
+                        }
+                        def outcome = node('f1hub-release') {
+                            withEnv(["CANDIDATE=${candidate}"]) {
+                                int status = sh(returnStatus: true, script: '''
+                                    printf '%s\\n' "$CANDIDATE" | ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes f1hub-release > deployment.json
+                                ''')
+                                return [status, readFile('deployment.json').trim()]
+                            }
+                        }
+                        writeFile file: 'reports/deployment.json', text: outcome[1]
+                        if (outcome[0] != 0 || !outcome[1]) { error('Release failed') }
+                    }
+                }
             }
         }
     }

@@ -7,7 +7,6 @@ import secrets
 import shutil
 import subprocess
 import sys
-import xml.etree.ElementTree as ET
 
 
 def run(*args):
@@ -28,11 +27,6 @@ def prepare():
     for name, content in bundle.items():
         assert '/' not in name and '\\' not in name
         (target / name).write_text(content, encoding='utf-8')
-    gid = Path('/var/run/docker.sock').stat().st_gid
-    (target / '.env').write_text(f'DOCKER_GID={gid}\nTZ=Europe/Moscow\n')
-    workspace = Path('/srv/jenkins-workspace')
-    workspace.mkdir(exist_ok=True)
-    os.chown(workspace, 1000, 1000)
     private = Path('/root/f1hub-ci-bootstrap')
     private.mkdir(exist_ok=True, mode=0o750)
     os.chown(private, 0, 1000)
@@ -67,8 +61,6 @@ def prepare():
     (target / 'build.env').write_text(''.join(f'{k}={v}\n' for k, v in public_args.items()))
     # Give this CI builder an explicit memory/CPU limit and run one build task at a time.
     (target / 'buildkitd.toml').write_text('[worker.oci]\n  max-parallelism = 1\n  gc = true\n  reservedSpace = "256MB"\n  maxUsedSpace = "1500MB"\n  minFreeSpace = "2500MB"\n')
-    run('docker', 'buildx', 'prune', '--builder', 'default', '--all', '--force',
-        '--max-used-space', '512MB', '--reserved-space', '0B')
     print('Prepared CI configuration; protected backup:', backup)
 
 
@@ -76,13 +68,6 @@ def activate():
     target = Path('/opt/f1hub-ci')
     run('docker', 'compose', '--project-directory', str(target), '-f', str(target / 'docker-compose.yml'), 'stop', 'jenkins')
     home = Path('/var/lib/docker/volumes/f1hub_jenkins_home/_data')
-    tree = ET.parse(home / 'config.xml')
-    node = tree.getroot().find('workspaceDir')
-    if node is None:
-        node = ET.SubElement(tree.getroot(), 'workspaceDir')
-    node.text = '/srv/jenkins-workspace/${ITEM_FULL_NAME}'
-    tree.write(home / 'config.xml', encoding='utf-8', xml_declaration=True)
-    os.chown(home / 'config.xml', 1000, 1000)
     init = home / 'init.groovy.d'
     init.mkdir(exist_ok=True)
     shutil.copy2(target / 'bootstrap.groovy', init / 'f1hub-ci.groovy')

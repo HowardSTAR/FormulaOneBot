@@ -18,6 +18,41 @@ if args[-2:]==['nginx','-t'] and os.environ.get('VALIDATION_FAIL_PROXY')=='1': s
 '''
 
 
+class ReleaseBoundaryTests(unittest.TestCase):
+    def test_only_verified_digest_and_version_reach_deploy(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            script = root / 'run-ci.sh'
+            shutil.copyfile(Path(__file__).with_name('run-ci.sh'), script)
+            (root / 'repository').write_text('registry.example/app')
+            (root / 'deploy-verified.sh').write_text('echo deployed > "$DEPLOY_REPORT"')
+            write_fake_cli(root / 'flock', '#!/usr/bin/python3\n')
+            write_fake_cli(root / 'git', '''#!/usr/bin/python3
+import sys
+if sys.argv[1] in ('rev-parse','ls-remote'): print('a'*40)
+''')
+            write_fake_cli(root / 'docker', '''#!/usr/bin/python3
+import sys
+if sys.argv[1]=='inspect': print('unhealthy')
+elif 'RepoDigests' in sys.argv[-1]: print('registry.example/app@sha256:'+'b'*64)
+elif 'version' in sys.argv[-1]: print('a'*12)
+elif sys.argv[1:3]==['image','inspect']: print('sha256:'+'c'*64)
+elif sys.argv[1]=='pull': assert sys.argv[2]=='registry.example/app@sha256:'+'b'*64
+''')
+            env = cli_environment(root, WORKSPACE=tmp, CI_SCRIPTS=tmp, APP_IMAGE='ci:test')
+            def run(stage, request=''):
+                return subprocess.run([shell_path(), str(script), stage], env=env, input=request,
+                                      capture_output=True, text=True, timeout=15)
+            candidate = run('publish')
+            self.assertEqual(candidate.returncode, 0, candidate.stderr)
+            self.assertEqual(candidate.stdout.strip(), 'a'*40+' sha256:'+'b'*64+' sha256:'+'c'*64)
+            self.assertNotEqual(run('receive', 'invalid request\n').returncode, 0)
+            wrong = run('receive', candidate.stdout.replace('c'*64, 'd'*64))
+            self.assertNotEqual(wrong.returncode, 0)
+            self.assertNotIn('deployed', wrong.stdout)
+            self.assertEqual(run('receive', candidate.stdout).stdout.strip(), 'deployed')
+
+
 @unittest.skipUnless(shutil.which('git'), 'Real Git is required for deployment history tests')
 class RuntimeDeploymentTests(unittest.TestCase):
     def scenario(self, changed=None, version=None, proxy_failure=False, unhealthy=False):
@@ -37,6 +72,8 @@ class RuntimeDeploymentTests(unittest.TestCase):
                 git('add','.')
                 git('-c','user.name=CI','-c','user.email=ci@example.test','commit','-qm','change')
             (root/'reports').mkdir()
+            (root/'trusted').mkdir()
+            (root/'trusted'/'deploy-verified.sh').write_text('docker verify-candidate\n')
             write_fake_cli(root/'docker',FAKE_DOCKER)
             env=cli_environment(root,WORKSPACE=str(root),CI_SCRIPTS=str(root/'trusted'),
                 BUILD_NUMBER='test',APP_IMAGE='ci:test',VALIDATION_DIR=str(root),
@@ -54,7 +91,7 @@ class RuntimeDeploymentTests(unittest.TestCase):
                 code,calls,report=self.scenario(changed)
                 self.assertEqual(code,0)
                 self.assertEqual(report,{'status':'unchanged'})
-                self.assertNotIn('run',[call[0] for call in calls])
+                self.assertNotIn('verify-candidate',[call[0] for call in calls])
                 self.assertIn(['exec','formulaonebot-nginx-1','nginx','-t'],calls)
                 self.assertIn(['exec','formulaonebot-nginx-1','nginx','-s','reload'],calls)
 
@@ -63,7 +100,7 @@ class RuntimeDeploymentTests(unittest.TestCase):
             with self.subTest(changed=changed):
                 code,calls,report=self.scenario(changed)
                 self.assertEqual(code,0)
-                self.assertTrue(any(call[0]=='run' for call in calls))
+                self.assertTrue(any(call[0]=='verify-candidate' for call in calls))
                 self.assertIsNone(report)
 
     def test_unknown_versions_never_skip_deployment(self):
@@ -71,18 +108,18 @@ class RuntimeDeploymentTests(unittest.TestCase):
             with self.subTest(version=version):
                 code,calls,_=self.scenario('nginx.conf',version=version)
                 self.assertEqual(code,0)
-                self.assertTrue(any(call[0]=='run' for call in calls))
+                self.assertTrue(any(call[0]=='verify-candidate' for call in calls))
 
     def test_unhealthy_services_never_skip_recovery(self):
         code,calls,_=self.scenario('nginx.conf',unhealthy=True)
         self.assertEqual(code,0)
-        self.assertTrue(any(call[0]=='run' for call in calls))
+        self.assertTrue(any(call[0]=='verify-candidate' for call in calls))
 
     def test_invalid_proxy_configuration_fails_without_restarting_apps(self):
         code,calls,report=self.scenario('nginx.conf',proxy_failure=True)
         self.assertNotEqual(code,0)
         self.assertIsNone(report)
-        self.assertFalse(any(call[0]=='run' or call[-1]=='reload' for call in calls))
+        self.assertFalse(any(call[0]=='verify-candidate' or call[-1]=='reload' for call in calls))
 
 
 if __name__=='__main__': unittest.main(verbosity=2)
