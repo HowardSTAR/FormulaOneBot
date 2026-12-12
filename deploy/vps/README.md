@@ -67,12 +67,44 @@ DEPLOY is selected. Telegram results go only to administrator 2099386. Registrat
 access are disabled. Admin credentials are in `/root/f1hub-ci/login.txt` (0600),
 with a local ignored copy at `secrets/jenkins-login.txt`. The controller has 1 CPU,
 a 1 GiB memory limit and a 512 MiB Java heap. The controller has no Docker socket or local executors. Attach Nginx to
-`f1hub_jenkins_proxy` before restarting Jenkins. Provision separate build and
-release agents, the registry and the forced SSH command as described in
-[the release guide](../jenkins/README.md). Install the VPS Jenkinsfile as
+`f1hub_jenkins_proxy` before restarting Jenkins. Use the single-host setup below
+or the remote agents described in [the release guide](../jenkins/README.md).
+Install the VPS Jenkinsfile as
 `/opt/f1hub-ci/Jenkinsfile` and update the trusted job before enabling deployments.
 The controller uses the persistent `f1hub_jenkins_home` volume; do not remove it.
 If restoring an older home volume, remove the first-start init mount first.
+
+### Single-host agents
+
+The controller runs zero executors. The build user owns a separate rootless Docker
+daemon. Only the release user can send a revision, digest and image ID to the local
+systemd socket. A short-lived registry binds to `127.0.0.1:5108` during publication.
+The host verifies the current main revision and image identity before deployment.
+The host and CI share CPU, storage and memory, so monitor free space and swap.
+
+1. Use separate locked accounts `f1hub-build` and `f1hub-release` with private
+   home directories, no supplementary groups and no interactive login.
+   Install Java 21, Git, curl, netcat-openbsd, uidmap, slirp4netns, Docker CLI,
+   rootless Docker and Buildx. Enable lingering for the build user. Configure its
+   user daemon and a docker-container builder called `f1hub-ci` limited to one
+   CPU and 1 GiB memory.
+2. Keep the four shared scripts (`run-ci.sh`, `deploy-verified.sh`,
+   `cleanup-images.sh`, `notify.py`), the VPS Jenkinsfile, `local-agents.sh`
+   and the matching Jenkins `jnlpJars/agent.jar` under root-owned `/opt/f1hub-ci`.
+   Run `bash /opt/f1hub-ci/local-agents.sh` to prepare the units. Keep only
+   public build arguments in `build.env`.
+3. Before changing an existing installation, wait for an idle controller, stop
+   Jenkins and back up its home, Compose definition and trusted scripts. With
+   Jenkins stopped, create `.f1hub-provision` inside Jenkins home (0700, Jenkins
+   owner). Install `local-agents.groovy` under `init.groovy.d` for one boot. It
+   requires the existing `F1Hub-main` job. Start Jenkins with the VPS Compose
+   definition and check for the private directory's `ready` marker.
+4. Move `build.key` and `release.key` into `/etc/f1hub-agents` as root-only files
+   (0600), remove the exchange directory and one-time hook, then run
+   `bash /opt/f1hub-ci/local-agents.sh start`. Verify agent connectivity, HTTPS
+   and controller isolation. A request with an outdated SHA must return
+   `superseded`. Manual jobs should run with DEPLOY disabled during validation.
+   If registration fails, restore the saved definitions before re-enabling CI.
 
 `https://analytics.f1hub.ru/` redirects (302, not cached) to the previously selected
 PostHog Cloud EU project `https://eu.posthog.com/project/293486/`.
