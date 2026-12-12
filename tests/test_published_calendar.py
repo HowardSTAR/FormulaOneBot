@@ -154,3 +154,17 @@ async def test_roster_rejects_mismatched_year(monkeypatch):
     monkeypatch.setattr(f1_data, "_fetch_json", AsyncMock(return_value=stale))
     assert (await f1_data._get_drivers_list_ergast(2027)).empty
     assert (await f1_data._get_constructors_list_ergast(2027)).empty
+
+
+@pytest.mark.parametrize("name, field", [("Race", "race_start_utc"), ("Qualifying", "quali_start_utc")])
+def test_openf1_result_belongs_to_the_requested_gp(name, field):
+    from app.f1_data import _openf1_match_round_from_schedule as match
+
+    races = calendar.races(calendar.official(2027))
+    for race in races:
+        session = dict(year=2027, meeting_key=race["meeting_key"], session_name=name,
+                       date_start=race[field], session_key=10, session_type=name)
+        assert match(races, session, 2027, name) == race["round"]
+        for mismatch in (dict(year=2026), dict(meeting_key=-1), dict(is_cancelled=True),
+                         dict(session_name="Sprint" if name == "Race" else "Sprint Qualifying")):
+            assert match(races, {**session, **mismatch}, 2027, name) is None

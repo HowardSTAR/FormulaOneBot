@@ -56,7 +56,7 @@ def sessions(event):
 def races(data):
     result = []
     for event in data["events"]:
-        race = {k: event[k] for k in ("round", "event_name", "country", "location")}
+        race = {k: event[k] for k in ("round", "event_name", "country", "location", "meeting_key")}
         cancelled = event.get("cancelled", ())
         for name, kind in KINDS.items():
             race[f"{kind}_start_utc"] = None if name in cancelled else event["sessions"].get(name)

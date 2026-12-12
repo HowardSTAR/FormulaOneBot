@@ -1066,22 +1066,26 @@ async def _openf1_get_drivers_for_session(
     return out
 
 
-def _openf1_match_round_from_schedule(schedule: list, session_date_start: str, location: str) -> int | None:
-    """По дате и локации сессии находим round в нашем расписании."""
-    if not schedule or not session_date_start:
+def _openf1_match_round_from_schedule(schedule, session, season, name):
+    """Sprint sessions share session_type with the GP. Match the exact session instead."""
+    from app.services.race_schedule import parse_utc_iso
+
+    if not session or session.get("is_cancelled") or session.get("session_key") is None:
         return None
-    try:
-        session_date = session_date_start[:10]
-    except Exception:
+    if session.get("year") != season or session.get("session_name") != name:
         return None
-    location_clean = (location or "").strip().lower()
-    for r in schedule:
-        if (r.get("date") or "") == session_date:
-            loc = (r.get("location") or "").strip().lower()
-            if loc and location_clean and (loc in location_clean or location_clean in loc):
-                return r.get("round")
-            if not location_clean or not loc:
-                return r.get("round")
+    start = parse_utc_iso(session.get("date_start"))
+    if start is None:
+        return None
+    field = "race_start_utc" if name == "Race" else "quali_start_utc"
+    for race in schedule or []:
+        if race.get("is_cancelled") or race.get("is_testing"):
+            continue
+        if race.get("meeting_key") is not None and race["meeting_key"] != session.get("meeting_key"):
+            continue
+        planned = parse_utc_iso(race.get(field))
+        if planned and abs(start - planned) <= timedelta(hours=12):
+            return race.get("round")
     return None
 
 
@@ -1486,20 +1490,14 @@ async def openf1_get_quali_results_live(season: int, limit: int = 100) -> tuple[
     best берётся из /laps (минимальный lap_duration_ms по пилоту).
     """
     session = await _openf1_get_latest_session()
-    if not session or (session.get("session_type") or "").strip() != "Qualifying":
+    schedule = await get_season_schedule_short_async(season)
+    round_num = _openf1_match_round_from_schedule(schedule, session, season, "Qualifying")
+    if round_num is None:
         return None, []
-    session_key = session.get("session_key")
-    if session_key is None:
-        return None, []
+    session_key = session["session_key"]
     positions = await _openf1_get_position_final(session_key)
     drivers_map = await _openf1_get_drivers_for_session(session_key, session.get("meeting_key"))
     best_laps = await _openf1_get_best_lap_per_driver(session_key)
-    schedule = await get_season_schedule_short_async(season)
-    round_num = _openf1_match_round_from_schedule(
-        schedule or [],
-        session.get("date_start") or "",
-        session.get("location") or "",
-    )
     valid_ms = [best_laps.get(p.get("driver_number")) for p in positions if best_laps.get(p.get("driver_number"))]
     min_ms = min(valid_ms) if valid_ms else None
     results = []
@@ -1658,45 +1656,22 @@ async def _get_driver_number_to_info_from_standings(season: int, round_num: int 
 
 
 async def openf1_get_race_results_live(season: int, round_num: int | None = None) -> pd.DataFrame | None:
-    """
-    Результаты гонки из OpenF1. Если round_num задан — ищем сессию Race по расписанию.
-    Иначе session_key=latest (если тип Race). Возвращает DataFrame в формате, похожем на FastF1 (Position, Abbreviation, FirstName, LastName, Points).
-    """
+    """Only serve the GP corresponding to the requested season and round."""
     schedule = await get_season_schedule_short_async(season)
-    schedule_list = schedule or []
-    session_key = None
-    used_latest_session = None
-    if round_num is not None:
-        event = next((r for r in schedule_list if r.get("round") == round_num), None)
-        if event:
-            race_date = event.get("date")
-            if race_date:
-                sessions = await _openf1_get("sessions", year=season)
-                if sessions:
-                    for s in sessions:
-                        if (s.get("session_type") or "").strip() != "Race":
-                            continue
-                        ds = (s.get("date_start") or "")[:10]
-                        if ds == race_date:
-                            session_key = s.get("session_key")
-                            break
-    if session_key is None and round_num is not None:
-        # Never label the latest race as an explicitly requested historic round.
+    if round_num is None:
+        sessions = [await _openf1_get_latest_session()]
+    else:
+        schedule = [race for race in schedule or [] if race.get("round") == round_num]
+        if not schedule:
+            return None
+        sessions = await _openf1_get("sessions", year=season, session_name="Race")
+    for session in sessions or []:
+        effective_round = _openf1_match_round_from_schedule(schedule, session, season, "Race")
+        if effective_round is not None:
+            session_key = session["session_key"]
+            break
+    else:
         return None
-    if session_key is None:
-        used_latest_session = await _openf1_get_latest_session()
-        if used_latest_session and (used_latest_session.get("session_type") or "").strip() == "Race":
-            session_key = used_latest_session.get("session_key")
-    if session_key is None:
-        return None
-
-    effective_round = round_num
-    if effective_round is None and used_latest_session:
-        effective_round = _openf1_match_round_from_schedule(
-            schedule_list,
-            used_latest_session.get("date_start") or "",
-            used_latest_session.get("location_country") or used_latest_session.get("location") or "",
-        )
 
     positions = await _openf1_get_position_final(session_key)
     drivers_map = await _openf1_get_drivers_for_session(session_key)
