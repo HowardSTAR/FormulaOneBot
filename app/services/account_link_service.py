@@ -54,7 +54,6 @@ class AccountLinkService:
 
     async def _reserve_code_attempt(self, action: str, actor_id: int) -> None:
         """Six-digit link codes need limits in the bot as well as in HTTP."""
-        conn = await self._conn()
         key = self._hash("rate-limit", str(actor_id))
         now = utc_now()
         async with self.database.transaction() as conn:
@@ -100,7 +99,6 @@ class AccountLinkService:
         }
 
     async def create_web_link_session(self, web_user_id: int) -> dict[str, Any]:
-        conn = await self._conn()
         # Telegram /start payload is limited to 64 characters, including "link_".
         raw_token = f"{uuid.uuid4().hex}{secrets.token_urlsafe(16)}"
         expires_at = utc_now() + self.link_ttl
@@ -260,7 +258,6 @@ class AccountLinkService:
             return result
 
     async def create_bot_code(self, telegram_id: int) -> dict[str, Any]:
-        conn = await self._conn()
         expires_at = utc_now() + self.link_ttl
         async with self.database.transaction() as conn:
             await conn.execute("INSERT OR IGNORE INTO users(telegram_id,reminder_sessions,notification_topics,notification_channel) VALUES (?,0,0,'inbox')", (int(telegram_id),))
@@ -527,7 +524,6 @@ class AccountLinkService:
         return datetime.fromisoformat(expires_at) <= utc_now()
 
     async def cleanup_expired(self) -> None:
-        conn = await self._conn()
         now = iso(utc_now())
         async with self.database.transaction() as conn:
             await conn.execute(
