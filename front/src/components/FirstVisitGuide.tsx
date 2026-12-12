@@ -23,7 +23,6 @@ export function FirstVisitGuide() {
   const body = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLElement | null>(null);
   const title = useRef<HTMLHeadingElement>(null);
-  const offered = useRef({ guest: false, account: false });
   const seeded = useRef(false);
   const isHome = pathname === '/';
   const [open, setOpen] = useState(false);
@@ -39,7 +38,6 @@ export function FirstVisitGuide() {
   const [sound, setSound] = useState(false);
   const accountMode = auth.signedIn && pref !== null;
   const [attempt, setAttempt] = useState(0);
-  const canLoad = isHome || open;
 
   const replay = useEffectEvent(() => {
     trigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -56,14 +54,7 @@ export function FirstVisitGuide() {
   }, []);
 
   useEffect(() => {
-    if (!auth.loaded || !canLoad) return;
-    if (!auth.signedIn) {
-      if (!offered.current.guest && !readOnboarding()) {
-        offered.current.guest = true;
-        setOpen(true);
-      }
-      return;
-    }
+    if (!auth.loaded || !auth.signedIn || !open) return;
     let active = true;
     setLoading(true);
     void apiRequest<CompanionPreferences>('/api/account/companion').then(current => {
@@ -77,16 +68,11 @@ export function FirstVisitGuide() {
       setSessionMask(current.reminder_sessions);
       setTopics(current.notification_topics);
       setSound(Boolean(current.notifications_enabled));
-      if (!offered.current.account && !current.companion_interest) {
-        offered.current.account = true;
-        setStep(1);
-        setOpen(true);
-      }
     }).catch(() => {
       if (active) setError('Не удалось загрузить настройки. Попробуйте ещё раз.');
     }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [auth.loaded, auth.signedIn, canLoad, attempt]);
+  }, [auth.loaded, auth.signedIn, open, attempt]);
 
   useLayoutEffect(() => {
     if (!open) return;

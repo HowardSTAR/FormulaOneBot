@@ -23,7 +23,7 @@ function TeamMark({ id, name, season }: { id: string; name: string; season: numb
   </>;
 }
 
-export function HomeStandings({ season }: { season: number }) {
+export function HomeStandings({ season, final }: { season: number; final: boolean }) {
   const { t: translatePage } = usePageLanguage();
   const { t, language } = useLanguage();
   const [params] = useSearchParams();
@@ -60,7 +60,7 @@ export function HomeStandings({ season }: { season: number }) {
 
   return <section className="home-championship" aria-labelledby="home-championship-title">
     <header className="home-championship-head">
-      <div><h2 id="home-championship-title">{t('Чемпионат')} {season}</h2><p>{t('Пять лидеров')}{state?.round ? (language === 'en' ? ` after round ${state.round}` : translatePage(" после этапа {{0}}", [(state.round)])) : ''}</p></div>
+      <div><h2 id="home-championship-title">{t(final ? 'Итоговый зачёт' : 'Чемпионат')} {season}</h2><p>{t('Пять лидеров')}{state?.round ? (language === 'en' ? ` after round ${state.round}` : translatePage(" после этапа {{0}}", [(state.round)])) : ''}</p></div>
       <Link className="home-full-standing" to={fullPath}>{t('Полный зачёт')} <span aria-hidden="true">↗</span></Link>
     </header>
     <GlassSwitch className="home-standing-switch" label={t('Выбрать зачёт')} selected={category} items={[
@@ -69,7 +69,7 @@ export function HomeStandings({ season }: { season: number }) {
     ]} />
     {!state ? <p className="home-empty" role="status">{t(drivers ? 'Загружаем личный зачёт…' : 'Загружаем кубок конструкторов…')}</p>
       : state.failed ? <div className="home-empty" role="status"><p>{t(drivers ? 'Не удалось загрузить очки пилотов.' : 'Не удалось загрузить очки команд.')}</p><button type="button" className="home-text-action" onClick={retry}>{t('Повторить загрузку зачёта')}</button></div>
-      : !state.rows.length ? <div className="home-empty"><p>{t('Результаты сезона ещё не опубликованы.')}</p><Link to={fullPath} className="home-text-action">{t('Открыть полный зачёт')}</Link></div>
+      : !state.rows.length ? <div className="home-empty"><p>{t('Результаты сезона ещё не опубликованы.')}</p></div>
       : <table className="home-standing-table">
         <caption className="home-sr-only">{language === 'en' ? `${t(drivers ? 'Личный зачёт пилотов' : 'Кубок конструкторов')}, ${season} season, top five and the points gap to the leader.` : translatePage("{{0}}, сезон {{1}}, первые пять мест. Разница в очках относительно лидера.", [(drivers ? 'Личный зачёт' : 'Кубок конструкторов'), (season)])}</caption>
         <thead><tr><th scope="col"><span className="home-sr-only">{t('Место')}</span><span aria-hidden="true">№</span></th><th scope="col">{t(drivers ? 'Пилот' : 'Команда')}</th><th scope="col">{t('Очки')}</th><th scope="col">{t('От лидера')}</th></tr></thead>

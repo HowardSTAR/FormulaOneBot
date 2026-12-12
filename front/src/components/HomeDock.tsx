@@ -31,12 +31,13 @@ export function HomeDock() {
   const auth = useAuthState();
   const { nextRace } = useHeroData();
   const { reminder, close } = useVisitReminder({ enabled: showAccessories, includeHome: true });
-  const rating = useDockRating(showAccessories && pathname !== '/voting', auth, nextRace?.season || new Date().getFullYear());
+  const rateOnHome = showAccessories && pathname === '/' && auth.signedIn && Boolean(nextRace);
+  const rating = useDockRating(rateOnHome, auth, nextRace?.standings_season ?? nextRace?.season ?? new Date().getUTCFullYear());
   const [panel, setPanel] = useState<'update' | 'rating'>('rating');
   const [hidden, setHidden] = useState(false);
   const dock = useRef<HTMLDivElement>(null);
   useEffect(() => { const reset = () => { setPanel('rating'); setHidden(false); }; window.addEventListener(AUTH_CHANGED_EVENT, reset); return () => window.removeEventListener(AUTH_CHANGED_EVENT, reset); }, []);
-  const ratingPrompt = Boolean(rating.data && (!rating.data.value || rating.celebrate));
+  const ratingPrompt = Boolean(rateOnHome && rating.data && (!rating.data.value || rating.celebrate));
   const showRating = ratingPrompt && (panel === 'rating' || !reminder);
   const hasAccessory = showAccessories && !hidden && Boolean(reminder || ratingPrompt);
   const selected = pathname === '/' ? 'home' : /^\/(season|race-details|next-race|.*-results)$/.test(pathname) ? 'calendar' : pathname.startsWith('/predictions') ? 'predictions' : pathname === '/community' ? 'community' : 'menu';

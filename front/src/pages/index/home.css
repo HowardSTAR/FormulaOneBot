@@ -48,7 +48,7 @@
 .home-schedule > summary { display: flex; align-items: center; gap: 16px; min-height: 86px; padding: 18px 28px; cursor: pointer; list-style: none; }
 .home-schedule > summary::-webkit-details-marker { display: none; }
 .home-schedule > summary > span { display: grid; flex: 1; min-width: 0; gap: 3px; }
-.home-schedule > summary strong { font-size: .9375rem; font-weight: 600; }
+.home-schedule > summary strong { color: var(--design-accent); font-size: 1.0625rem; font-weight: 700; }
 .home-schedule > summary small { font-size: .8125rem; color: var(--design-muted); overflow-wrap: anywhere; }
 .home-schedule > summary > svg:first-child { color: var(--design-accent); }
 .home-schedule > summary > svg:last-child { width: 18px; color: var(--design-muted); }
@@ -59,10 +59,8 @@
 .home-schedule-content { padding: 18px 28px 24px; }
 .home-timezone { font-size: .75rem; color: var(--design-muted); }
 .home-sessions { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: 12px; padding: 16px 0 0; list-style: none; }
-.home-screen .home-sessions a { display: flex; flex-direction: column; justify-content: space-between; gap: 16px; height: 100%; min-height: 130px; padding: 14px; border: 1px solid var(--design-line); border-radius: 10px; color: var(--design-ink); }
-.home-screen .home-sessions a.is-next { background: var(--design-tint); border-color: var(--design-accent); }
-.home-screen .home-sessions a:hover { border-color: var(--design-accent); }
-.home-screen .home-sessions a:active { background: var(--design-tint); }
+.home-screen .home-sessions li > div { display: flex; flex-direction: column; justify-content: space-between; gap: 16px; height: 100%; min-height: 130px; padding: 14px; border: 1px solid var(--design-line); border-radius: 10px; color: var(--design-ink); }
+.home-screen .home-sessions li > div.is-next { background: var(--design-tint); border-color: var(--design-accent); }
 .home-session-name { font-size: .875rem; font-weight: 550; overflow-wrap: anywhere; }
 .home-session-name small { display: block; color: var(--design-accent); font-size: .75rem; font-weight: 500; margin-top: 4px; }
 .home-sessions time { display: grid; gap: 3px; font-variant-numeric: tabular-nums; }
@@ -116,8 +114,8 @@
 @media (max-width: 1199px) {
   .home-sessions { display: block; padding-top: 12px; }
   .home-sessions li + li { border-top: 1px solid var(--design-line); }
-  .home-screen .home-sessions a { flex-direction: row; align-items: center; min-height: 72px; gap: 12px; border: 0; padding: 12px 0; }
-  .home-screen .home-sessions a.is-next { padding-inline: 10px; margin-inline: -10px; }
+  .home-screen .home-sessions li > div { flex-direction: row; align-items: center; min-height: 72px; gap: 12px; border: 0; padding: 12px 0; }
+  .home-screen .home-sessions li > div.is-next { padding-inline: 10px; margin-inline: -10px; }
   .home-sessions time { flex-shrink: 0; text-align: right; }
   .home-session-name { min-width: 0; }
   .home-session-unconfirmed { max-width: 6rem; text-align: right; }
@@ -146,7 +144,7 @@
 @media (forced-colors: active) {
   .home-schedule { border: 1px solid CanvasText; }
   .home-screen .home-race-cta { color: LinkText; border-color: LinkText; }
-  .home-screen .home-sessions a.is-next { outline: 2px solid Highlight; }
+  .home-screen .home-sessions li > div.is-next { outline: 2px solid Highlight; }
 }
 
 .home-personal-column { display: grid; gap: var(--home-module-gap); min-width: 0; }

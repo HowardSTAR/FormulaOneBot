@@ -43,6 +43,7 @@ export default function Hero({ nextRace: race, schedule, userTz, loaded, onRetry
   return <section className={`home-race race-flag-scene${inactive ? ' home-race--inactive' : ''}`} aria-labelledby="home-race-title">
     {!finished && <RaceFlagBackdrop country={race.country} eventName={race.event_name} />}
     <div className="home-race-copy">
+      {!inactive && <p className="home-eyebrow">{t('Ближайший Гран-при')} · {race.season}</p>}
       <h2 id="home-race-title">{translatePage(title)}</h2>
       {!finished && <p className="home-race-location"><span>{[race.location, race.country].filter(Boolean).join(' · ') || t('Место уточняется')}</span>{race.round && <span>{t('Этап')} {race.round}</span>}</p>}
     </div>
@@ -52,8 +53,8 @@ export default function Hero({ nextRace: race, schedule, userTz, loaded, onRetry
         {date && start ? <time className="home-race-date" dateTime={start}>
           <span>{date.toLocaleDateString(language === 'en' ? 'en-GB' : 'ru-RU', { timeZone: userTz, day: 'numeric', month: 'long', weekday: 'short' })}</span>
           <strong>{date.toLocaleTimeString(language === 'en' ? 'en-GB' : 'ru-RU', { timeZone: userTz, hour: '2-digit', minute: '2-digit' })}</strong>
-          <small className="home-ticket-timezone">{formatTimezoneLabel(userTz)}</small>
-        </time> : <><p className="home-race-unconfirmed">{t('Расписание уточняется')}</p><span className="home-ticket-timezone">{formatTimezoneLabel(userTz)}</span></>}
+          <small className="home-ticket-timezone">{formatTimezoneLabel(userTz, language)}</small>
+        </time> : <><p className="home-race-unconfirmed">{t('Расписание уточняется')}</p><span className="home-ticket-timezone">{formatTimezoneLabel(userTz, language)}</span></>}
       </div>
       {race.event_name && <div className="home-circuit" aria-hidden="true">
         <AnimatedTrackMap fitRoute eventName={race.event_name} location={race.location} season={race.season} className="home-circuit-map" svgClassName="home-circuit-svg" loadingClassName="home-circuit-loading" />

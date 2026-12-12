@@ -6,7 +6,8 @@ import { latestDockRace, type DockRace } from '../helpers/dockRating';
 
 type RatingState = { race: DockRace; season: number; value: number; canRate: boolean };
 export function useDockRating(enabled: boolean, auth: AuthState, season: number) {
-  const [data, setData] = useState<RatingState | null>(null);
+  const [stored, setData] = useState<RatingState | null>(null);
+  const data = stored?.season === season ? stored : null;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [celebrate, setCelebrate] = useState(false);
@@ -20,10 +21,9 @@ export function useDockRating(enabled: boolean, auth: AuthState, season: number)
     const invalidate = () => { generation.current++; };
     const load = async () => {
       try {
-        let year = season;
-        let schedule = await apiRequest<{ races?: DockRace[] }>('/api/season', { season: year, completed_only: true });
-        let race = latestDockRace(schedule.races || [], Date.now());
-        if (!race) { year--; schedule = await apiRequest<{ races?: DockRace[] }>('/api/season', { season: year, completed_only: true }); race = latestDockRace(schedule.races || [], Date.now()); }
+        const year = season;
+        const schedule = await apiRequest<{ races?: DockRace[] }>('/api/season', { season: year, completed_only: true });
+        const race = latestDockRace(schedule.races || [], Date.now());
         if (!race || request !== generation.current) return;
         let value = 0, canRate = auth.signedIn;
         if (auth.signedIn) {

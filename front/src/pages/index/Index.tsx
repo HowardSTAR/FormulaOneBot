@@ -23,7 +23,8 @@ export default function IndexPage() {
   const auth = useAuthState();
   const overview = useMediaQuery('(min-width: 1200px)');
   const section = useHomeSection();
-  const season = nextRace?.season || new Date().getFullYear();
+  const season = nextRace?.standings_season ?? nextRace?.season ?? new Date().getUTCFullYear();
+  const finalStandings = nextRace?.status === 'season_finished' || Boolean(nextRace?.season && nextRace.season > season);
   useEffect(() => { if (!loaded) void load(); }, [loaded, load]);
 
   return <main className="home-screen" data-overview={overview || undefined} data-section={section} data-account={auth.signedIn ? 'member' : 'guest'} id="home-content" tabIndex={-1}>
@@ -34,11 +35,11 @@ export default function IndexPage() {
       <div className="home-weekend">
         <WeekendBoard race={nextRace} sessions={schedule} timezone={userTz} loaded={loaded} onRetry={() => void load()} />
       </div>
-      <HomeStandings season={season} />
+      <HomeStandings season={season} final={finalStandings} />
     </div>
     <div className="home-personal-column">
       {auth.signedIn && <PersonalHome auth={auth} timezone={userTz} />}
-      <HomeShortcuts />
+      <HomeShortcuts season={season} />
     </div>
     </> : <HomeSectionContent section={section} />}
   </main>;

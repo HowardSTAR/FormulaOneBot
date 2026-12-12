@@ -60,8 +60,8 @@
   .home-screen[data-overview][data-account="guest"] .home-personal-column { grid-row: 2; margin-top: 0; }
   .home-screen[data-overview] .home-sessions { display: block; }
   .home-screen[data-overview] .home-sessions li + li { border-top: 1px solid var(--design-line); }
-  .home-screen[data-overview] .home-sessions a { flex-direction: row; align-items: center; min-height: 64px; gap: 12px; border: 0; padding: 10px 0; }
-  .home-screen[data-overview] .home-sessions a.is-next { margin-inline: -10px; padding-inline: 10px; }
+  .home-screen[data-overview] .home-sessions li > div { flex-direction: row; align-items: center; min-height: 64px; gap: 12px; border: 0; padding: 10px 0; }
+  .home-screen[data-overview] .home-sessions li > div.is-next { margin-inline: -10px; padding-inline: 10px; }
   .home-screen[data-overview] .home-sessions time { text-align: right; flex-shrink: 0; }
   .home-screen[data-overview] .home-favorite-empty { min-height: 142px; display: flex; }
   .home-screen[data-overview] .home-favorite-empty h2 { margin: 0; }

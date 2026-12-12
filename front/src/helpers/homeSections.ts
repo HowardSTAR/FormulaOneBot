@@ -1,6 +1,6 @@
 // One set of home destinations for the mobile switcher and desktop sidebar.
 export const homeSections = [
-  { id: 'season', label: 'Сезон', icon: 'home' },
+  { id: 'season', label: 'Обзор', icon: 'home' },
   { id: 'games', label: 'Игры', icon: 'games' },
   { id: 'guide', label: 'Справка и отзывы', icon: 'wiki' },
   { id: 'subscription', label: 'Подписка', icon: 'subscription' },
