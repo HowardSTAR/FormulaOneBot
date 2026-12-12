@@ -170,7 +170,6 @@ async def api_race_game_leaderboard_score(
     body: RaceGameScoreRequest,
     user_id: int = Depends(get_current_user_id),
 ):
-    profile = await get_reaction_profile(user_id)
     score_id = await save_race_game_score(
         user_id,
         body.time_ms,
@@ -198,14 +197,14 @@ async def api_race_game_leaderboard_score(
         if saved
         else None
     )
-    reason = None if saved else (
-        "leaderboard_opted_out" if not profile["participate"] else "invalid_score"
-    )
-    message = None if saved else (
-        "Участие в общей таблице отключено. Включите его в настройках игрового профиля."
-        if not profile["participate"]
-        else "Результат не прошёл проверку и не был сохранён."
-    )
+    reason = message = None
+    if not saved:
+        if (await get_reaction_profile(user_id))["participate"]:
+            reason = "invalid_score"
+            message = "Результат не прошёл проверку и не был сохранён."
+        else:
+            reason = "leaderboard_opted_out"
+            message = "Участие в общей таблице отключено. Включите его в настройках игрового профиля."
     return {
         "status": "ok",
         "saved": saved,

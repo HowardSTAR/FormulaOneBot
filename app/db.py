@@ -725,10 +725,6 @@ async def save_reaction_score(telegram_id: int, time_ms: int, attempt: str) -> b
     if not db.conn:
         await db.connect()
     tg_id = int(telegram_id)
-    profile = await get_reaction_profile(tg_id)
-    if not profile["participate"]:
-        return False
-
     normalized_time = int(time_ms)
     if not 80 <= normalized_time <= 60_000:
         return False
@@ -804,10 +800,6 @@ async def save_race_game_score(
     if not db.conn:
         await db.connect()
     tg_id = int(telegram_id)
-    profile = await get_reaction_profile(tg_id)
-    if not profile["participate"]:
-        return False
-
     normalized_time = int(time_ms)
     if normalized_time < 15_000 or normalized_time > 3_600_000:
         return False
@@ -825,19 +817,16 @@ async def save_race_game_score(
         else None
     )
     async with db.transaction() as conn:
-        try:
-            cursor = await conn.execute(
-                """
-                INSERT INTO race_game_scores (telegram_id, time_ms, track_id, telemetry_json)
-                VALUES (?, ?, ?, ?)
-                """,
-                (tg_id, normalized_time, normalized_track, telemetry_json),
-            )
-            from app.services.weekly_race_overtakes import record_overtakes
-            await record_overtakes(conn,cursor.lastrowid)
-        except BaseException:
-            await conn.rollback()
-            raise
+        cursor = await conn.execute(
+            """INSERT INTO race_game_scores (telegram_id, time_ms, track_id, telemetry_json)
+               SELECT telegram_id, ?, ?, ? FROM reaction_leaderboard_profiles
+               WHERE telegram_id=? AND leaderboard_opt_in=1""",
+            (normalized_time, normalized_track, telemetry_json, tg_id),
+        )
+        if not cursor.rowcount:
+            return False
+        from app.services.weekly_race_overtakes import record_overtakes
+        await record_overtakes(conn, cursor.lastrowid)
     return cursor.lastrowid if return_score_id else True
 
 
@@ -940,10 +929,6 @@ async def save_reflex_grid_score(
     if not db.conn:
         await db.connect()
     tg_id = int(telegram_id)
-    profile = await get_reaction_profile(tg_id)
-    if not profile["participate"]:
-        return False
-
     normalized_mode = _normalize_reflex_mode(mode)
     normalized_difficulty = _normalize_reflex_difficulty(difficulty)
     normalized_score = int(score)

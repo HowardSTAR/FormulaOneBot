@@ -176,3 +176,22 @@ async def test_vote_cannot_commit_another_tasks_write(db_session):
         "SELECT display_name, rating FROM users JOIN race_votes ON users.id=user_id WHERE user_id=?", (uid,)
     )).fetchone()
     assert row[0] != "uncommitted" and row[1] == 4
+
+
+@pytest.mark.asyncio
+async def test_race_score_checks_consent_inside_write_transaction(db_session):
+    from app.db import save_race_game_score, upsert_reaction_profile
+
+    await upsert_reaction_profile(99121, "Pilot", participate=True)
+    reader = db_session.conn
+    await reader.execute("BEGIN")
+    try:
+        assert (await (await reader.execute(
+            "SELECT leaderboard_opt_in FROM reaction_leaderboard_profiles WHERE telegram_id=99121"
+        )).fetchone())[0] == 1
+        async with db_session.transaction() as writer:
+            await writer.execute("UPDATE reaction_leaderboard_profiles SET leaderboard_opt_in=0 WHERE telegram_id=99121")
+        assert await save_race_game_score(99121, 81000) is False
+    finally:
+        await reader.rollback()
+    assert not await (await reader.execute("SELECT id FROM race_game_scores WHERE telegram_id=99121")).fetchone()
