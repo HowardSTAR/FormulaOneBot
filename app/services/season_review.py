@@ -5,12 +5,14 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
 from aiogram.types import (
-    BufferedInputFile, InputMediaPhoto, InputRichBlockDetails, InputRichBlockParagraph, InputRichBlockPhoto,
+    BufferedInputFile, InlineKeyboardButton, InlineKeyboardMarkup, InputMediaPhoto,
+    InputRichBlockParagraph, InputRichBlockPhoto,
     InputRichBlockSectionHeading, InputRichMessage,
 )
 
 from app.config import season_review_chat_id
 from app.f1_data import get_driver_standings_async, get_race_results_async, get_season_schedule_short_async
+from app.services.boosty_service import boosty_blog
 from app.services.delivery_adapters import encode, queue_actions
 from app.services.engagement import time_label
 from app.services.game_seasons import standings as game_standings
@@ -115,7 +117,6 @@ async def _predictions(conn, season, events):
         rows.append({
             "place": place, "name": entry["display_name"], "value": str(entry["total_points"]),
             "detail": _round_ranges(history), "count": entry["rounds_scored"],
-            "events": ", ".join(f'{r["short_code"]} {r["points"]}' for r in history),
         })
     return Section("predictions", "Прогнозы", f"Участников — {len(scored)}   /   Этапов — {len(events)}", rows)
 
@@ -167,8 +168,7 @@ def _points(value):
 def _caption(section):
     if section.slug == "predictions":
         first = section.rows[0]
-        return (f'Победитель сезона — {first["name"]}. В сумме за все этапы — {_points(first["value"])}. '
-                'Под каждым именем указаны номера Гран-при, на которые участник дал прогноз.')
+        return f'Первое место в прогнозах — {first["name"]} · {_points(first["value"])}.'
     if section.slug in {"drivers", "stages"}:
         leaders = [row for row in section.rows if row["place"] == 1][:3]
     elif section.slug.startswith("reflex"):
@@ -221,11 +221,6 @@ async def _post_actions(season, sections, now, *, demo=False):
             InputRichBlockPhoto(photo=InputMediaPhoto(media=photo, parse_mode=None, show_caption_above_media=False)),
             InputRichBlockParagraph(text=caption),
         ])
-        if section.slug == "predictions":
-            blocks.append(InputRichBlockDetails(summary="Очки по Гран-при", blocks=[
-                InputRichBlockParagraph(text=f'{r["place"]}. {r["name"]} — {_points(r["value"])}\n{r["events"]}')
-                for r in section.rows
-            ]))
         album_text = f"<b>{html.escape(heading)}</b>\n" + html.escape(caption)
         if note:
             album_text += "\n\n" + note
@@ -234,11 +229,24 @@ async def _post_actions(season, sections, now, *, demo=False):
         album.append(InputMediaPhoto(media=photo, caption=album_text, parse_mode="HTML", show_caption_above_media=False))
     if not album:
         return []
-    fallback = ({"method": "send_media_group", "kwargs": {"media": album}} if len(album) > 1 else
-                {"method": "send_photo", "kwargs": {"photo": album[0].media, "caption": album[0].caption,
-                                                     "parse_mode": "HTML"}})
+    thanks = ("Спасибо, что поддерживали TurboTears весь сезон! "
+              "С вашей помощью я продолжу развивать приложение и добавлять новые игры.")
+    blocks.append(InputRichBlockParagraph(text=thanks))
+    support = InlineKeyboardButton(text="Поддержать", url=f"https://boosty.to/{boosty_blog()}")
+    keyboard = InlineKeyboardMarkup(inline_keyboard=[[support]])
+    last_caption = f"{album[-1].caption}\n\n{thanks}"
+    if len(album) > 1:
+        # Albums have no reply markup. Keep the link in the final caption.
+        last_caption += f'\n<a href="{support.url}">{support.text}</a>'
+        album[-1] = album[-1].model_copy(update={"caption": last_caption})
+        fallback = {"method": "send_media_group", "kwargs": {"media": album}}
+    else:
+        fallback = {"method": "send_photo", "kwargs": {
+            "photo": album[0].media, "caption": last_caption, "parse_mode": "HTML", "reply_markup": keyboard,
+        }}
     return [{"method": "send_rich_message", "kwargs": encode({
         "rich_message": InputRichMessage(blocks=blocks).model_dump(exclude_none=True),
+        "reply_markup": keyboard,
         "_fallback_text": intro, "_fallback_actions": [fallback],
     })}]
 

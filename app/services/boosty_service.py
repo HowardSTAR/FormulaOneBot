@@ -37,6 +37,13 @@ CREATE TABLE IF NOT EXISTS boosty_membership_terms (
 logger = logging.getLogger(__name__)
 
 
+def boosty_blog():
+    blog = os.getenv("BOOSTY_BLOG", "turbotears")
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", blog):
+        raise BoostyUnavailable("Некорректная настройка блога Boosty")
+    return blog
+
+
 class BoostyService:
     def __init__(self, database):
         self.database = database
@@ -50,10 +57,7 @@ class BoostyService:
 
     @property
     def blog(self):
-        blog = os.getenv("BOOSTY_BLOG", "turbotears")
-        if not re.fullmatch(r"[A-Za-z0-9_-]+", blog):
-            raise BoostyUnavailable("Некорректная настройка блога Boosty")
-        return blog
+        return boosty_blog()
 
     @property
     def configured(self):

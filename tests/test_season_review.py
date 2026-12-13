@@ -25,6 +25,7 @@ async def test_season_review_waits_for_final_vote_and_queues_one_article(db_sess
     closes = voting_closes_at(finale)
     monkeypatch.setenv("TELEGRAM_SEASON_REVIEW_CHAT_ID", "-100937111")
     monkeypatch.setenv("TELEGRAM_RICH_MESSAGES", "1" if rich else "0")
+    monkeypatch.setenv("BOOSTY_BLOG", "turbotears")
     monkeypatch.setattr(review, "get_season_schedule_short_async", AsyncMock(return_value=[first, finale]))
     result = AsyncMock(return_value=pd.DataFrame())
     monkeypatch.setattr(review, "get_race_results_async", result)
@@ -82,9 +83,9 @@ async def test_season_review_waits_for_final_vote_and_queues_one_article(db_sess
         f"2026-{name}.png" for name in ("predictions", "reaction", "reflex-timed", "emerald", "stages", "drivers")
     ]
     assert blocks[0]["text"] == "Итоги сезона 2026"
-    details = next(b for b in blocks if b["type"] == "details")["blocks"]
-    assert len(details) == 2 and "Alice <P1> — 30" in details[0]["text"]
-    assert "R1 20, R2 10" in details[0]["text"] and "Bob — 25" in details[1]["text"]
+    assert not any(b["type"] == "details" for b in blocks)
+    assert "Спасибо, что поддерживали" in blocks[-1]["text"]
+    assert any("Alice <P1> · 30 очков" in b.get("text", "") for b in blocks)
     assert Image.open(io.BytesIO(base64.b64decode(photos[0]["_file"]))).width == 1080
     paragraphs = [block["text"] for block in blocks if block["type"] == "paragraph"]
     assert "Спасибо" in paragraphs[0] and "межсезонье" in paragraphs[0]
@@ -106,7 +107,12 @@ async def test_season_review_waits_for_final_vote_and_queues_one_article(db_sess
     if not rich:
         assert len(send.await_args.kwargs["media"]) == 6
         assert "Alice &lt;P1&gt;" in send.await_args.kwargs["media"][0].caption
+        last = send.await_args.kwargs["media"][-1].caption
+        assert blocks[-1]["text"] in last and 'href="https://boosty.to/turbotears">Поддержать</a>' in last
+        assert "reply_markup" not in send.await_args.kwargs
     else:
+        [[support]] = send.await_args.kwargs["reply_markup"].inline_keyboard
+        assert support.text == "Поддержать" and support.url == "https://boosty.to/turbotears"
         card = send.await_args.kwargs["rich_message"]
         # Exercise aiogram's actual multipart encoding without opening a network connection.
         client = Bot("123456:offline-test")
@@ -120,7 +126,8 @@ async def test_season_review_waits_for_final_vote_and_queues_one_article(db_sess
 
 
 @pytest.mark.asyncio
-async def test_predictions_top_ten_keeps_zero_points_and_matches_public_tiebreak(db_session):
+async def test_predictions_top_ten_keeps_zero_points_and_matches_public_tiebreak(db_session, monkeypatch):
+    monkeypatch.setenv("BOOSTY_BLOG", "demo-blog")
     async with db_session.transaction() as conn:
         await conn.executemany("INSERT INTO users (id,telegram_id) VALUES (?,?)", [(i, 900+i) for i in range(1, 14)])
         await conn.executemany("INSERT INTO prediction_profiles(user_id,display_name) VALUES (?,?)",
@@ -137,4 +144,6 @@ async def test_predictions_top_ten_keeps_zero_points_and_matches_public_tiebreak
     assert section.rows[0]["detail"] == "1–2, 4" and section.rows[0]["count"] == 3
     assert section.rows[0]["value"] == section.rows[1]["value"] == "12"
     actions = await review._post_actions(2026, [section], datetime(2026, 12, 13, tzinfo=timezone.utc))
-    assert actions[0]["kwargs"]["_fallback_actions"][0]["method"] == "send_photo"
+    fallback = actions[0]["kwargs"]["_fallback_actions"][0]
+    assert fallback["method"] == "send_photo"
+    assert fallback["kwargs"]["reply_markup"]["inline_keyboard"][0][0]["url"] == "https://boosty.to/demo-blog"
