@@ -7,6 +7,17 @@ from app.utils.process_lock import ProcessLock
 LATEST_VERSION = 8
 
 
+async def compatible_hub_schema(conn):
+    """The next four migrations only add tables. Permit rollback to this release."""
+    installed = await conn.execute_fetchall('SELECT version FROM schema_migrations ORDER BY version')
+    if [r[0] for r in installed] != list(range(1, 13)):
+        return False
+    expected = {'fan_preferences', 'tickets', 'ticket_posts', 'tt_ledger', 'tt_wallet', 'tt_items', 'tt_inventory'}
+    tables = await conn.execute_fetchall("SELECT name FROM sqlite_master WHERE type='table'")
+    return expected.issubset({row[0] for row in tables})
+
+
+
 async def migrate(database):
     lock = ProcessLock(database.db_path.with_suffix('.migrate.lock'))
     deadline = time.monotonic() + 60
@@ -20,6 +31,8 @@ async def migrate(database):
         await conn.commit()
         applied = {r[0] for r in await (await conn.execute('SELECT version FROM schema_migrations')).fetchall()}
         if applied - set(range(1, LATEST_VERSION + 1)):
+            if await compatible_hub_schema(conn):
+                return
             raise RuntimeError('Database schema is newer than this application')
         if 1 not in applied:
             from app.migrations.legacy import initialize_legacy_schema
@@ -72,5 +85,5 @@ async def require_current(conn):
         version = (await (await conn.execute('SELECT MAX(version) FROM schema_migrations')).fetchone())[0]
     except Exception as exc:
         raise RuntimeError('Run python -m app.migrate before starting the application') from exc
-    if version != LATEST_VERSION:
+    if version != LATEST_VERSION and not await compatible_hub_schema(conn):
         raise RuntimeError('Database migration required: python -m app.migrate')
