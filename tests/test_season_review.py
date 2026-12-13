@@ -23,6 +23,7 @@ async def test_season_review_waits_for_final_vote_and_queues_one_article(db_sess
     finale = {"round": 2, "event_name": "Abu Dhabi Grand Prix", "location": "Yas Marina",
               "date": "2026-12-06", "race_start_utc": "2026-12-06T13:00:00Z"}
     closes = voting_closes_at(finale)
+    release = datetime(2026, 12, 13, 8, 0, tzinfo=timezone.utc)
     monkeypatch.setenv("TELEGRAM_SEASON_REVIEW_CHAT_ID", "-100937111")
     monkeypatch.setenv("TELEGRAM_RICH_MESSAGES", "1" if rich else "0")
     monkeypatch.setenv("BOOSTY_BLOG", "turbotears")
@@ -35,10 +36,18 @@ async def test_season_review_waits_for_final_vote_and_queues_one_article(db_sess
     assert not await review.check_and_queue_season_review(now=closes-timedelta(seconds=1))
     result.assert_not_awaited()
     assert not await review.check_and_queue_season_review(now=closes)
+    result.assert_not_awaited()
+    assert not await review.check_and_queue_season_review(now=release)
     result.return_value = pd.DataFrame([dict(Position=i, Abbreviation=code, Points=30-i, DataComplete=True)
                                        for i, code in enumerate(["ANT", "VER", "NOR", "HAM", "ALO"], 1)])
     async with db_session.transaction() as conn:
-        await conn.executemany("INSERT INTO users (id,telegram_id) VALUES (?,?)", [(1, 111), (2, 222), (3, 333)])
+        await conn.executemany("""INSERT INTO users (id,telegram_id,timezone,notification_channel,notification_topics)
+                                  VALUES (?,?,?,?,?)""", [
+            (1, 111, "Asia/Kathmandu", None, 31), (2, 222, "Europe/Moscow", "telegram", 2),
+            (3, 333, "America/New_York", None, 8), (4, 444, "UTC", "inbox", 31),
+            (5, 555, "UTC", "web", 31), (6, 666, "UTC", "telegram", 0), (7, 777, "UTC", None, 31),
+        ])
+        await conn.execute("UPDATE users SET archived_at=CURRENT_TIMESTAMP WHERE id=7")
         await conn.executemany("INSERT INTO race_votes (user_id,season,round,rating,created_at) VALUES (?,2026,?,?,?)",
                                [(1, 1, 4, "2026-03-08"), (1, 2, 5, "2026-12-07"),
                                 (2, 2, 5, "2026-12-06"), (3, 2, 1, "2026-12-10")])
@@ -64,16 +73,21 @@ async def test_season_review_waits_for_final_vote_and_queues_one_article(db_sess
             first_retirement_driver,safety_car,points) VALUES (?,?,?,'VER','VER','NOR','PIA','LEC','HAM','VER','SAI',1,?)""",
             [(1, 2026, 1, 20), (1, 2026, 2, None), (2, 2026, 1, 25), (2, 2025, 1, 30)])
 
-    assert not await review.check_and_queue_season_review(now=closes)
+    assert not await review.check_and_queue_season_review(now=release)
     async with db_session.transaction() as conn:
         await conn.execute("UPDATE race_predictions SET points=10 WHERE round=2")
         await conn.executemany("INSERT INTO reaction_leaderboard_scores(telegram_id,time_ms,created_at) VALUES (111,?,?)",
-                               [(170, (closes + timedelta(minutes=1)).isoformat()),
-                                (100, (closes + timedelta(minutes=10)).isoformat())])
-    assert await review.check_and_queue_season_review(now=closes+timedelta(minutes=5))
-    assert not await review.check_and_queue_season_review(now=closes+timedelta(minutes=15))
-    key = 'season-review:2026'
+                               [(170, (release + timedelta(minutes=1)).isoformat()),
+                                (100, (release + timedelta(minutes=10)).isoformat())])
+    assert await review.check_and_queue_season_review(now=release+timedelta(minutes=5))
+    assert not await review.check_and_queue_season_review(now=release+timedelta(minutes=15))
+    key = 'season-summary:2026'
     async with outbox.connection() as conn:
+        scheduled = await (await conn.execute(
+            "SELECT telegram_id,next_attempt FROM telegram_deliveries WHERE event_key=?", (key,))).fetchall()
+        assert {uid: datetime.fromtimestamp(due, timezone.utc).strftime("%H:%M") for uid, due in scheduled} == {
+            111: "06:15", 222: "09:00", 333: "17:00",
+        }
         stored = await (await conn.execute("SELECT payload FROM delivery_payloads WHERE event_key=?", (key,))).fetchone()
     action = json.loads(stored["payload"])["actions"][0]
     assert action["method"] == "send_rich_message"
@@ -96,14 +110,19 @@ async def test_season_review_waits_for_final_vote_and_queues_one_article(db_sess
     assert any("Other player · 24" in text for text in paragraphs)
     assert any("Racer <1> · 01:01.234" in text for text in paragraphs)
 
-    monkeypatch.setattr(outbox, "time", SimpleNamespace(time=lambda: (closes+timedelta(minutes=15)).timestamp()))
+    clock = release + timedelta(minutes=5)
+    monkeypatch.setattr(outbox, "time", SimpleNamespace(time=lambda: clock.timestamp()))
+    uploaded = SimpleNamespace(blocks=[
+        SimpleNamespace(type="photo", photo=[SimpleNamespace(file_id=f"image-{i}", width=1080, height=1350)])
+        for i in range(len(photos))
+    ])
     bot = SimpleNamespace(send_media_group=AsyncMock(return_value=[SimpleNamespace(message_id=123)]),
-                          send_rich_message=AsyncMock(return_value=SimpleNamespace(message_id=123)))
+                          send_rich_message=AsyncMock(return_value=SimpleNamespace(message_id=123, rich_message=uploaded)))
     await outbox.drain(bot)
     await outbox.drain(bot)
     send = bot.send_rich_message if rich else bot.send_media_group
     send.assert_awaited_once()
-    assert send.await_args.kwargs["chat_id"] == -100937111
+    assert send.await_args.kwargs["chat_id"] == 111
     if not rich:
         assert len(send.await_args.kwargs["media"]) == 6
         assert "Alice &lt;P1&gt;" in send.await_args.kwargs["media"][0].caption
@@ -122,7 +141,23 @@ async def test_season_review_waits_for_final_vote_and_queues_one_article(db_sess
         assert len(attachments) == len(files) == 6
         assert all(files[ref.removeprefix("attach://")].data.startswith(b"\x89PNG") for ref in attachments)
         assert any("31 декабря" in text and "00:00 UTC" in text for text in paragraphs)
-    assert await outbox.delivery_counts(key) == {"sent": 1}
+    assert await outbox.delivery_counts(key) == {"sent": 1, "pending": 2}
+    clock = release.replace(hour=8, minute=59, second=59)
+    await outbox.drain(bot)
+    send.assert_awaited_once()
+    clock += timedelta(seconds=1)
+    await outbox.drain(bot)
+    assert [call.kwargs["chat_id"] for call in send.await_args_list] == [111, 222]
+    if rich:
+        reused = send.await_args.kwargs["rich_message"].blocks
+        assert [b.photo.media for b in reused if b.type == "photo"] == [f"image-{i}" for i in range(6)]
+    async with db_session.transaction() as conn:
+        await conn.execute("UPDATE users SET notification_channel='web' WHERE id=3")
+    clock = release.replace(hour=17)
+    await outbox.drain(bot)
+    assert await outbox.delivery_counts(key) == {"sent": 2, "cancelled": 1}
+    assert not await review.check_and_queue_season_review(now=clock)
+    assert send.await_count == 2
 
 
 @pytest.mark.asyncio
@@ -147,3 +182,15 @@ async def test_predictions_top_ten_keeps_zero_points_and_matches_public_tiebreak
     fallback = actions[0]["kwargs"]["_fallback_actions"][0]
     assert fallback["method"] == "send_photo"
     assert fallback["kwargs"]["reply_markup"]["inline_keyboard"][0][0]["url"] == "https://boosty.to/demo-blog"
+
+def test_sunday_after_final_race_week_includes_extreme_zones_and_year_change():
+    finale = {"round": 22, "date": "2026-12-26", "race_start_utc": "2026-12-26T14:00:00Z"}
+    schedule = [finale, {"round": 23, "is_cancelled": True}, {"is_testing": True}]
+    prepare = datetime(2027, 1, 2, 21, tzinfo=timezone.utc)
+    assert review._closed_season(schedule, prepare - timedelta(seconds=1)) is None
+    _, number, _, day, expires = review._closed_season(schedule, prepare)
+    assert number == 22 and day.isoformat() == "2027-01-03"
+    assert review._local_noon(day, "Pacific/Kiritimati") == (prepare + timedelta(hours=1)).timestamp()
+    assert review._local_noon(day, "Etc/GMT+12") == (expires - timedelta(hours=1)).timestamp()
+    assert review._local_noon(day, "bad/zone") == review._local_noon(day, "Europe/Moscow")
+    assert review._closed_season(schedule, expires) is None

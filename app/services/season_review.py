@@ -1,8 +1,9 @@
-"""Publish one frozen community season summary to one configured Telegram channel."""
+"""One annual community post, delivered at Sunday noon in each recipient's time zone."""
 import asyncio
 import html
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from aiogram.types import (
     BufferedInputFile, InlineKeyboardButton, InlineKeyboardMarkup, InputMediaPhoto,
@@ -10,19 +11,32 @@ from aiogram.types import (
     InputRichBlockSectionHeading, InputRichMessage,
 )
 
-from app.config import season_review_chat_id
 from app.f1_data import get_driver_standings_async, get_race_results_async, get_season_schedule_short_async
 from app.services.boosty_service import boosty_blog
-from app.services.delivery_adapters import encode, queue_actions
+from app.services.companion import delivery_allowed
+from app.services.delivery_adapters import encode
 from app.services.engagement import time_label
 from app.services.game_seasons import standings as game_standings
 from app.services.prediction_service import prediction_standings
 from app.services.race_recap import classified_rows
-from app.services.telegram_outbox import connection
+from app.services.telegram_outbox import connection, enqueue
 from app.utils.season_review_card import render_season_review_card
 from app.utils.voting_window import voting_closes_at
 
-RECOVERY_WINDOW = timedelta(days=30)
+
+def _review_day(finale):
+    # Sunday of the week following the final race, including Saturday finales.
+    day = date.fromisoformat(finale["date"]) if finale.get("date") else datetime.fromisoformat(
+        finale["race_start_utc"].replace("Z", "+00:00")).date()
+    return day + timedelta(days=13 - day.weekday())
+
+
+def _local_noon(day, name):
+    try:
+        zone = ZoneInfo(name)
+    except (TypeError, ValueError, ZoneInfoNotFoundError):
+        zone = ZoneInfo("Europe/Moscow")
+    return datetime.combine(day, time(12), zone).timestamp()
 
 
 @dataclass
@@ -53,10 +67,17 @@ def _closed_season(schedule, now):
     if any(date is None for date in dates):
         return None
     closes = max(dates)
-    if not closes <= now < closes + RECOVERY_WINDOW:
+    if now < closes:
         return None
     rounds = {int(event["round"]): event for event in events}
-    return rounds, closes
+    final_round = max(rounds, key=lambda number: voting_closes_at(rounds[number]))
+    day = _review_day(rounds[final_round])
+    midnight = datetime.combine(day, time.min, timezone.utc)
+    # Prepare an hour before UTC+14 reaches noon. UTC-12 is last, at Monday 00:00 UTC.
+    expires = midnight + timedelta(hours=25)
+    if not midnight - timedelta(hours=3) <= now < expires:
+        return None
+    return rounds, final_round, closes, day, expires
 
 
 async def _vote_sections(conn, season, events, standings, closes):
@@ -252,22 +273,20 @@ async def _post_actions(season, sections, now, *, demo=False):
 
 
 async def check_and_queue_season_review(*, now=None):
-    chat_id = season_review_chat_id()
-    if chat_id is None:
-        return False
-
     now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
-    seasons = {now.year, (now - RECOVERY_WINDOW).year}
+    if now.weekday() not in (5, 6, 0):
+        return False
+    seasons = {now.year, (now - timedelta(days=15)).year}
     for season in sorted(seasons):
-        key = f"season-review:{season}"
+        # The legacy channel-only season-review:* keys remain isolated in the outbox.
+        key = f"season-summary:{season}"
         async with connection() as conn:
             if await (await conn.execute("SELECT 1 FROM telegram_delivery_batches WHERE event_key=?", (key,))).fetchone():
                 continue
         closed = _closed_season(await get_season_schedule_short_async(season) or [], now)
         if closed is None:
             continue
-        events, closes = closed
-        final_round = max(events)
+        events, final_round, closes, day, expires = closed
         classification = await get_race_results_async(season, final_round)
         if not classified_rows(classification):
             continue
@@ -284,12 +303,24 @@ async def check_and_queue_season_review(*, now=None):
             """, (season, *events))).fetchone()
             if pending:
                 continue
+            audience = await (await conn.execute("""
+                SELECT telegram_id, timezone, notification_channel, notification_topics
+                FROM users WHERE telegram_id > 0 AND archived_at IS NULL
+            """)).fetchall()
+            recipients = [(user["telegram_id"], user["timezone"]) for user in audience
+                          if await delivery_allowed(conn, user, key, "telegram")]
+            if not recipients:
+                continue
             sections = [await _predictions(conn, season, events)]
             sections += await _game_sections(conn, season, now)
             sections += await _vote_sections(conn, season, events, records, closes)
         actions = await _post_actions(season, sections, now)
         if not actions:
             continue
-        await queue_actions(key, actions, [(chat_id, "UTC")], (closes + RECOVERY_WINDOW).timestamp())
+        # Past deadlines are immediately eligible on late startup. Persist future
+        # deadlines with the audience so even a restart cannot send them early.
+        deadlines = {uid: _local_noon(day, zone) for uid, zone in recipients}
+        await enqueue(key, "", None, recipients, expires.timestamp(),
+                      payload={"actions": actions}, send_at=deadlines)
         return True
     return False

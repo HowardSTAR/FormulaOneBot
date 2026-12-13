@@ -118,6 +118,28 @@ async def queued_rich_message(bot, chat_id, card, fallback_text, *, delivery_key
     return True
 
 
+def _reuse_review_photos(payload, message):
+    """Replace uploads with the same bot's confirmed file IDs for the rest of the batch."""
+    blocks = getattr(getattr(message, "rich_message", None), "blocks", None)
+    if not isinstance(blocks, list):
+        return False
+    sizes = [block.photo for block in blocks if block.type == "photo"]
+    kwargs = payload["actions"][0]["kwargs"]
+    photos = [block["photo"] for block in kwargs["rich_message"]["blocks"] if block["type"] == "photo"]
+    if not photos or len(photos) != len(sizes) or not all(sizes) or isinstance(photos[0]["media"], str):
+        return False
+    file_ids = [max(options, key=lambda p: p.width * p.height).file_id for options in sizes]
+    for photo, file_id in zip(photos, file_ids):
+        photo["media"] = file_id
+    fallback = kwargs["_fallback_actions"][0]
+    if fallback["method"] == "send_photo":
+        fallback["kwargs"]["photo"] = file_ids[0]
+    else:
+        for photo, file_id in zip(fallback["kwargs"]["media"], file_ids):
+            photo["media"] = file_id
+    return True
+
+
 async def dispatch(bot, row):
     payload = json.loads(row['payload'])
     if row['channel'] == 'webpush':
@@ -212,6 +234,10 @@ async def dispatch(bot, row):
     message = result[0] if isinstance(result,list) else result
     message_id = message.message_id if message is not None and isinstance(message.message_id,int) else None
     async with connection() as conn:
+        if (key.startswith('season-summary:') and action['method'] == 'send_rich_message'
+                and _reuse_review_photos(payload, message)):
+            await conn.execute('UPDATE delivery_payloads SET payload=? WHERE event_key=?',
+                               (json.dumps(payload), key))
         await conn.execute('INSERT INTO delivery_progress VALUES(?,?,?) ON CONFLICT(event_key,recipient) DO UPDATE SET step=excluded.step', (row['event_key'],row['telegram_id'],step+1))
         await conn.commit()
     return ('sent' if step+1 == len(payload['actions']) else 'retry'),None,message_id,0

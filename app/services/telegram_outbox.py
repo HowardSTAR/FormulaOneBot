@@ -53,7 +53,7 @@ async def connection():
 
 
 async def enqueue(event_key, text, keyboard, users, expires, *, payload=None, english=None,
-                  channel='telegram', initial_status='pending'):
+                  channel='telegram', initial_status='pending', send_at=None):
     """Freeze payload and audience atomically; retries cannot add recipients."""
     now = time.time()
     async with connection() as conn:
@@ -71,8 +71,10 @@ async def enqueue(event_key, text, keyboard, users, expires, *, payload=None, en
             elif payload is not None:
                 await conn.execute('INSERT INTO delivery_payloads VALUES(?,?,?)', (event_key,channel,json.dumps(payload)))
             await conn.executemany(
-                'INSERT OR IGNORE INTO telegram_deliveries(event_key,telegram_id,timezone,updated,status) VALUES(?,?,?,?,?)',
-                [(event_key, int(user[0]), user[1] or 'Europe/Moscow', now, initial_status) for user in users])
+                '''INSERT OR IGNORE INTO telegram_deliveries
+                   (event_key,telegram_id,timezone,updated,status,next_attempt) VALUES(?,?,?,?,?,?)''',
+                [(event_key, int(user[0]), user[1] or 'Europe/Moscow', now, initial_status,
+                  send_at[int(user[0])] if send_at is not None else 0) for user in users])
         await conn.commit()
 
 

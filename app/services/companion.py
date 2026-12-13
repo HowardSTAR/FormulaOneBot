@@ -53,6 +53,9 @@ async def save(user_id, *, interest=None, channel=None, topics=None, sessions=No
 
 
 def topic_for(key):
+    if key.startswith("season-summary:"):
+        # The annual community post covers race results, predictions, voting and games.
+        return 1 | 2 | 4 | 8
     if key.startswith(("prediction:", "prediction-")):
         return 2
     if key.startswith("voting-"):
