@@ -64,7 +64,10 @@ async def test_profile_hides_pending_and_private_records_and_selects_best(db_ses
             winner_driver,second_driver,third_driver,fourth_driver,fifth_driver,fastest_lap_driver,
             first_retirement_driver,safety_car,points,max_points) VALUES (?,?,?,'VER','VER','NOR','PIA','LEC','HAM','VER','SAI',1,?,40)''',
             (user_id, season, round_num, points))
-    await db_session.conn.execute("INSERT INTO race_game_scores(telegram_id,time_ms) VALUES (2099386,50000),(2099386,40000)")
+    await db_session.conn.executemany(
+        "INSERT INTO race_game_scores(telegram_id,time_ms,created_at) VALUES (2099386,?,?)",
+        [(50000, "2026-01-10"), (40000, "2026-04-04"), (25000, "2027-01-01")],
+    )
     await db_session.conn.commit()
     own = await profiles.profile(user_id, user_id, 2026)
     assert await profiles.profile(user_id, -1, 2026) is None
@@ -74,7 +77,8 @@ async def test_profile_hides_pending_and_private_records_and_selects_best(db_ses
     assert own['total_points'] == 60
     assert len(own['predictions']) == 4 and len(public['predictions']) == 3
     assert own['records'][0]['best_time_ms'] == 40000 and own['records'][0]['attempts'] == 2
-    assert public['records'] == []
+    assert 2027 in own['seasons']
+    assert public['records'] == [] and 2027 not in public['seasons']
     assert 'winner_driver' not in public['predictions'][0]
     assert 'pole_driver' not in public['best_prediction']
     assert (await profiles.profile(user_id, user_id, 2025))['best_prediction']['points'] == 39

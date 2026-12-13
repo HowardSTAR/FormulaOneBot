@@ -705,16 +705,27 @@ async def get_prediction_leaderboard(season: int | None = None) -> dict[str, Any
     if season is not None:
         leaderboard_season = int(season)
 
-    async with db.conn.execute(
+    board = await prediction_standings(db.conn, leaderboard_season)
+    from app.services.user_profiles import identities
+    people = await identities(db)
+    board["entries"] = [{**entry, **people[entry["user_id"]]} for entry in board["entries"]
+                        if entry["user_id"] in people]
+    return board
+
+
+async def prediction_standings(conn, leaderboard_season: int) -> dict[str, Any]:
+    """Same public ordering for the API and the worker's read transaction."""
+    async with conn.execute(
         """
-        SELECT user_id, display_name
-        FROM prediction_profiles
-        ORDER BY display_name COLLATE NOCASE
+        SELECT pp.user_id, pp.display_name
+        FROM prediction_profiles pp JOIN users u ON u.id=pp.user_id
+        WHERE u.archived_at IS NULL
+        ORDER BY pp.display_name COLLATE NOCASE, pp.user_id
         """
     ) as cursor:
         participants = [dict(row) for row in await cursor.fetchall()]
 
-    async with db.conn.execute(
+    async with conn.execute(
         """
         SELECT rp.user_id, rp.season, rp.round, rp.points, rp.max_points,
                rr.event_name
@@ -728,7 +739,7 @@ async def get_prediction_leaderboard(season: int | None = None) -> dict[str, Any
     ) as cursor:
         score_rows = [dict(row) for row in await cursor.fetchall()]
 
-    async with db.conn.execute(
+    async with conn.execute(
         """
         SELECT season, round, event_name, max_points
         FROM prediction_round_results
@@ -778,10 +789,6 @@ async def get_prediction_leaderboard(season: int | None = None) -> dict[str, Any
     )
     for place, participant in enumerate(participants, start=1):
         participant["place"] = place
-
-    from app.services.user_profiles import identities
-    people = await identities(db)
-    participants = [{**entry, **people[entry['user_id']]} for entry in participants if entry['user_id'] in people]
 
     return {
         "season": leaderboard_season,

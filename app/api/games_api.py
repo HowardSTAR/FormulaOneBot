@@ -11,6 +11,7 @@ from app.api.auth_api import (
     get_optional_hybrid_telegram_id as get_optional_user_id,
     require_hybrid_telegram_id as get_current_user_id,
 )
+from app.services import game_seasons
 from app.race_rules import SUPPORTED_TRACK_IDS, validate_race_path
 from app.db import (
     db,
@@ -115,11 +116,18 @@ async def api_game_leaderboard_profile_save(
     return {"profile": profile}
 
 
+def _season(season: int | None = Query(None, ge=game_seasons.FIRST_SEASON)):
+    if season is not None and season > game_seasons.current_season():
+        raise HTTPException(422, "Unavailable game season")
+    return season
+
+
 @router.get("/api/reaction-leaderboard")
 async def api_reaction_leaderboard(
     user_id: Optional[int] = Depends(get_optional_user_id),
+    season: int | None = Depends(_season),
 ):
-    return await get_reaction_leaderboard(user_id)
+    return await get_reaction_leaderboard(user_id, season=season)
 
 
 @router.post("/api/game-attempts")
@@ -141,22 +149,24 @@ async def api_race_game_leaderboard(
     response: Response,
     track_id: str = Query("emerald-loop-v1"),
     user_id: Optional[int] = Depends(get_optional_user_id),
+    season: int | None = Depends(_season),
 ):
     response.headers["Cache-Control"] = "no-store"
     if track_id not in SUPPORTED_TRACK_IDS:
         raise HTTPException(422, "Unsupported track_id")
-    return await get_race_game_leaderboard(user_id, track_id=track_id)
+    return await get_race_game_leaderboard(user_id, track_id=track_id, season=season)
 
 
 @router.get("/api/race-game/ghost")
 async def api_public_race_game_ghost(
     request: Request,
     track_id: str = Query("emerald-loop-v1"),
+    season: int | None = Depends(_season),
 ):
     """Public replay, independent of the viewer's account or session."""
     if track_id not in SUPPORTED_TRACK_IDS:
         raise HTTPException(422, "Unsupported track_id")
-    data = {"track_id": track_id, "ghost": await get_race_game_ghost(track_id)}
+    data = {"track_id": track_id, "ghost": await get_race_game_ghost(track_id, season=season)}
     body = json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode()
     tag = '"' + hashlib.sha256(body).hexdigest() + '"'
     headers = {"ETag": tag, "Cache-Control": "public, no-cache"}
@@ -221,9 +231,10 @@ async def api_reflex_grid_leaderboard(
     mode: str = Query(...),
     difficulty: str = Query(...),
     user_id: Optional[int] = Depends(get_optional_user_id),
+    season: int | None = Depends(_season),
 ):
     try:
-        return await get_reflex_grid_leaderboard(mode, difficulty, user_id)
+        return await get_reflex_grid_leaderboard(mode, difficulty, user_id, season=season)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
 

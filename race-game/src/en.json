@@ -1,4 +1,7 @@
 {
+  "Сезон": "Season",
+  "Сезон завершён": "Season complete",
+  "Нет данных за этот сезон": "No data for this season",
   "<div class=\"leaderboard-message\">Загрузка результатов…</div>": "<div class=\"leaderboard-message\">Downloading the results…</div>",
   "A D / стрелки": "A D/arrows",
   "Emerald Loop · архив без столкновений": "Emerald Loop · Collision-free archive",

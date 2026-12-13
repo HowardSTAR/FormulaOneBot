@@ -1,11 +1,11 @@
-"""Publish the voted season summary to one configured Telegram channel."""
+"""Publish one frozen community season summary to one configured Telegram channel."""
 import asyncio
 import html
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
 from aiogram.types import (
-    BufferedInputFile, InputMediaPhoto, InputRichBlockParagraph, InputRichBlockPhoto,
+    BufferedInputFile, InputMediaPhoto, InputRichBlockDetails, InputRichBlockParagraph, InputRichBlockPhoto,
     InputRichBlockSectionHeading, InputRichMessage,
 )
 
@@ -13,6 +13,8 @@ from app.config import season_review_chat_id
 from app.f1_data import get_driver_standings_async, get_race_results_async, get_season_schedule_short_async
 from app.services.delivery_adapters import encode, queue_actions
 from app.services.engagement import time_label
+from app.services.game_seasons import standings as game_standings
+from app.services.prediction_service import prediction_standings
 from app.services.race_recap import classified_rows
 from app.services.telegram_outbox import connection
 from app.utils.season_review_card import render_season_review_card
@@ -79,7 +81,7 @@ async def _vote_sections(conn, season, events, standings, closes):
              for row in standings}
     races = [{
         "name": events[row["round"]]["event_name"],
-        "detail": " · ".join(filter(None, [events[row["round"]].get("location"), f"Оценок: {row['votes']}"])),
+        "detail": str(row["votes"]),
         "value": f"{row['average']:.2f}/5", "score": row["average"],
     } for row in race_rows]
     drivers = [{
@@ -88,87 +90,156 @@ async def _vote_sections(conn, season, events, standings, closes):
         "value": str(row["votes"]), "score": row["votes"],
     } for row in driver_rows]
     return [
-        Section("stages", "Рейтинг этапов", "Средняя оценка гонки по голосам сообщества", _ranking(races, lambda row: row["score"])),
-        Section("drivers", "Рейтинг пилотов", "Всего голосов «Пилот дня» за сезон", _ranking(drivers, lambda row: row["score"])),
+        Section("stages", "Рейтинг этапов", "Средняя оценка гонки из 5", _ranking(races, lambda row: row["score"])),
+        Section("drivers", "Рейтинг пилотов", "Голоса за пилота дня", _ranking(drivers, lambda row: row["score"])),
     ]
 
 
-async def _game_sections(conn, season, closes):
-    start = datetime(season, 1, 1, tzinfo=timezone.utc).isoformat()
-    period = (start, closes.isoformat())
-    configurations = (
-        ("reaction", "Тест реакции", "Лучшее время реакции", "reaction_leaderboard_scores", "", (), False),
-        ("reflex", "Reflex Grid", "На время · Лёгкий уровень", "reflex_grid_scores",
-         "AND s.mode=? AND s.difficulty=?", ("timed", "easy"), True),
-        ("emerald", "Emerald Loop", "Лучшее время на основной трассе", "race_game_scores",
-         "AND s.track_id=?", ("emerald-loop-v2",), False),
-    )
-    sections = []
-    for slug, title, subtitle, table, filters, params, timed_grid in configurations:
-        # The same score ordering as the corresponding public rankings. The season
-        # boundary is applied before selecting the personal best.
-        order = "s.score DESC, s.time_ms" if timed_grid else "s.time_ms"
-        ranking = "score DESC, time_ms" if timed_grid else "time_ms"
-        async with conn.execute(
-            f"""WITH eligible AS (
-                    SELECT p.display_name, s.telegram_id, s.time_ms, {"s.score" if timed_grid else "NULL"} AS score,
-                           ROW_NUMBER() OVER (PARTITION BY s.telegram_id ORDER BY {order}, s.id) AS best
-                    FROM {table} s JOIN reaction_leaderboard_profiles p USING (telegram_id)
-                    WHERE p.leaderboard_opt_in=1 AND datetime(s.created_at)>=datetime(?)
-                    AND datetime(s.created_at)<datetime(?) {filters}
-                )
-                SELECT display_name, time_ms, score FROM eligible WHERE best=1
-                ORDER BY {ranking}, telegram_id LIMIT 3""",
-            (*period, *params),
-        ) as cursor:
-            rows = [{
-                "name": (row["display_name"] or "").strip() or "Пилот",
-                "detail": time_label(row["time_ms"]) if timed_grid else "",
-                "value": str(row["score"]) if timed_grid else time_label(row["time_ms"]) if slug == "emerald" else f'{row["time_ms"]} мс',
-                "score": (row["score"], row["time_ms"]) if timed_grid else row["time_ms"],
-            } for row in await cursor.fetchall()]
-        sections.append(Section(slug, title, subtitle, _ranking(rows, lambda row: row["score"])))
-    return sections
+def _round_ranges(history):
+    ranges = []
+    for row in history:
+        number = row["round"]
+        if ranges and ranges[-1][1] + 1 == number:
+            ranges[-1][1] = number
+        else:
+            ranges.append([number, number])
+    return ", ".join(str(a) if a == b else f"{a}–{b}" for a, b in ranges)
 
 
-def _post(season):
-    title = f"Итоги сезона {season} в TurboTears"
-    intro = ("Спасибо, что провели этот сезон с TurboTears! Вы оценивали гонки, выбирали пилотов дня "
-             "и ставили рекорды в играх. Жду вас в следующем сезоне. А в межсезонье продолжим развивать проект. 🏁")
-    return title, intro
+async def _predictions(conn, season, events):
+    board = await prediction_standings(conn, season)
+    scored = [entry for entry in board["entries"] if entry["rounds_scored"]]
+    rows = []
+    for place, entry in enumerate(scored[:10], 1):
+        history = entry["history"]
+        rows.append({
+            "place": place, "name": entry["display_name"], "value": str(entry["total_points"]),
+            "detail": _round_ranges(history), "count": entry["rounds_scored"],
+            "events": ", ".join(f'{r["short_code"]} {r["points"]}' for r in history),
+        })
+    return Section("predictions", "Прогнозы", f"Участников — {len(scored)}   /   Этапов — {len(events)}", rows)
 
 
-async def _post_actions(season, sections):
-    title, intro = _post(season)
+async def _game_sections(conn, season, now):
+    async def top(format_value, *, group="", limit=10, **variant):
+        results = await game_standings(conn, season, snapshot=now, limit=limit, **variant)
+        return [{"name": (r["display_name"] or "").strip() or "Пилот", "place": r["place"],
+                 "detail": group, "value": format_value(r)} for r in results]
+
+    sections = [Section("reaction", "Тест реакции", "Время реакции на старте",
+                        await top(lambda r: f'{r["time_ms"]} мс'))]
+    for mode, title, metric in (
+        ("timed", "Максимум очков за 10 секунд", lambda r: str(r["score"])),
+        ("endless", "Время на 10 попаданий", lambda r: f'{r["time_ms"] / 1000:.3f} с'),
+    ):
+        rows = []
+        for difficulty, grid in (("easy", "3×3"), ("medium", "4×4"), ("hard", "5×5")):
+            rows.extend(await top(metric, group=grid, limit=3, mode=mode, difficulty=difficulty))
+        if rows:
+            sections.append(Section(f"reflex-{mode}", "Reflex Grid", title, rows))
+
+    for track_id, slug, label in (
+        ("emerald-loop-v2", "emerald", "Лучшее время за три круга"),
+        ("emerald-loop-v1", "emerald-legacy", "Три круга без столкновений · архив"),
+    ):
+        rows = await top(lambda r: time_label(r["time_ms"]), track_id=track_id)
+        sections.append(Section(slug, "Emerald Loop", label, rows))
+    return [section for section in sections if section.rows]
+
+
+def _snapshot_label(season, now):
+    if now.year > season:
+        return f"Итоговый зачёт за {season} год"
+    return f"На {now:%d.%m.%Y в %H:%M} UTC"
+
+
+def _points(value):
+    number = int(value)
+    ending = "очков"
+    if not 11 <= number % 100 <= 14:
+        if number % 10 == 1:
+            ending = "очко"
+        elif number % 10 in (2, 3, 4):
+            ending = "очка"
+    return f"{value} {ending}"
+
+
+def _caption(section):
+    if section.slug == "predictions":
+        first = section.rows[0]
+        return (f'Победитель сезона — {first["name"]}. В сумме за все этапы — {_points(first["value"])}. '
+                'Под каждым именем указаны номера Гран-при, на которые участник дал прогноз.')
+    if section.slug in {"drivers", "stages"}:
+        leaders = [row for row in section.rows if row["place"] == 1][:3]
+    elif section.slug.startswith("reflex"):
+        leaders = [row for row in section.rows if row["place"] == 1]
+    else:
+        leaders = section.rows[:3]
+    lines = []
+    for row in leaders:
+        label = row["detail"] if section.slug.startswith("reflex") else f'{row["place"]}.'
+        value = _points(row["value"]) if section.slug == "reflex-timed" else row["value"]
+        lines.append(f'{label} {row["name"]} · {value}')
+    return "\n".join(lines)
+
+
+async def _post_actions(season, sections, now, *, demo=False):
+    title = f"Итоги сезона {season}"
+    intro = ("Спасибо, что весь сезон пользовались TurboTears! "
+             "Пока пилоты боролись за очки на трассе, у нас шла своя борьба за каждый угаданный подиум. "
+             "А в межсезонье продолжаем играть.")
     blocks = [InputRichBlockSectionHeading(text=title, size=2), InputRichBlockParagraph(text=intro)]
     album = []
-    for index, section in enumerate(sections):
-        leaders = section.rows[:3] if index >= 2 else [row for row in section.rows if row["place"] == 1]
-        lines = [f"{row['place']}. {row['name'][:70]} · {row['value']}" for row in leaders[:3]]
-        if len(leaders) > 3:
-            lines.append("Остальные лидеры с таким же результатом указаны на карточке.")
-        if not lines:
-            lines.append("Нет результатов за сезон.")
+    group = None
+    for section in sections:
+        if not section.rows:
+            continue
+        category = ("Итоги прогнозов" if section.slug == "predictions" else
+                    "Ваш выбор" if section.slug in {"drivers", "stages"} else "Итоги игр")
+        note = ""
+        if group != category:
+            group = category
+            title_suffix = " · топ-10" if section.slug == "predictions" and len(section.rows) == 10 else ""
+            blocks.append(InputRichBlockSectionHeading(text=group + title_suffix, size=3))
+            if group == "Итоги игр":
+                note = "Результаты на " + now.strftime("%d.%m.%Y в %H:%M UTC") if now.year == season else _snapshot_label(season, now)
+                if now.year == season:
+                    note += (". До конца 31 декабря ещё можно улучшить результат. "
+                             f"1 января в 00:00 UTC начнётся сезон {season + 1}, а этот останется в архиве.")
+                blocks.append(InputRichBlockParagraph(text=note))
         heading = section.title
-        if leaders and index == 0:
-            heading = "Лучшая гонка сезона" if len(leaders) == 1 else "Лучшие гонки сезона"
-        elif leaders and index == 1:
-            heading = "Пилот сезона" if len(leaders) == 1 else "Пилоты сезона"
-        artwork = await asyncio.to_thread(render_season_review_card, season, section.title, section.subtitle, section.rows)
+        if section.slug.startswith(("reflex", "emerald")):
+            heading += " · " + section.subtitle
+        if section.slug != "predictions":
+            blocks.append(InputRichBlockSectionHeading(text=heading, size=4))
+        artwork = await asyncio.to_thread(
+            render_season_review_card, season, section.title, section.subtitle, section.rows,
+            slug=section.slug, stamp=_snapshot_label(season, now) if group == "Итоги игр" else "", demo=demo)
         photo = BufferedInputFile(artwork, filename=f"{season}-{section.slug}.png")
+        caption = _caption(section)
         blocks.extend([
-            InputRichBlockSectionHeading(text=heading, size=3),
             InputRichBlockPhoto(photo=InputMediaPhoto(media=photo, parse_mode=None, show_caption_above_media=False)),
-            InputRichBlockParagraph(text="\n".join(lines)),
+            InputRichBlockParagraph(text=caption),
         ])
-        caption = f"<b>{html.escape(heading)}</b>\n" + html.escape("\n".join(lines))
-        if index == 0:
-            caption = f"<b>{html.escape(title)}</b>\n\n{html.escape(intro)}\n\n" + caption
-        album.append(InputMediaPhoto(media=photo, caption=caption, parse_mode="HTML", show_caption_above_media=False))
+        if section.slug == "predictions":
+            blocks.append(InputRichBlockDetails(summary="Очки по Гран-при", blocks=[
+                InputRichBlockParagraph(text=f'{r["place"]}. {r["name"]} — {_points(r["value"])}\n{r["events"]}')
+                for r in section.rows
+            ]))
+        album_text = f"<b>{html.escape(heading)}</b>\n" + html.escape(caption)
+        if note:
+            album_text += "\n\n" + note
+        if not album:
+            album_text = f"<b>{title}</b>\n\n{intro}\n\n" + album_text
+        album.append(InputMediaPhoto(media=photo, caption=album_text, parse_mode="HTML", show_caption_above_media=False))
+    if not album:
+        return []
+    fallback = ({"method": "send_media_group", "kwargs": {"media": album}} if len(album) > 1 else
+                {"method": "send_photo", "kwargs": {"photo": album[0].media, "caption": album[0].caption,
+                                                     "parse_mode": "HTML"}})
     return [{"method": "send_rich_message", "kwargs": encode({
         "rich_message": InputRichMessage(blocks=blocks).model_dump(exclude_none=True),
-        "_fallback_text": intro,
-        "_fallback_actions": [{"method": "send_media_group", "kwargs": {"media": album}}],
+        "_fallback_text": intro, "_fallback_actions": [fallback],
     })}]
 
 
@@ -177,7 +248,7 @@ async def check_and_queue_season_review(*, now=None):
     if chat_id is None:
         return False
 
-    now = now or datetime.now(timezone.utc)
+    now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
     seasons = {now.year, (now - RECOVERY_WINDOW).year}
     for season in sorted(seasons):
         key = f"season-review:{season}"
@@ -197,9 +268,20 @@ async def check_and_queue_season_review(*, now=None):
 
         async with connection() as conn:
             await conn.execute("BEGIN")
-            sections = await _vote_sections(conn, season, events, records, closes)
-            sections += await _game_sections(conn, season, closes)
-        await queue_actions(key, await _post_actions(season, sections), [(chat_id, "UTC")],
-                            (closes + RECOVERY_WINDOW).timestamp())
+            # A delayed scoring job must not permanently freeze an incomplete top ten.
+            slots = ", ".join("?" for _ in events)
+            pending = await (await conn.execute(f"""
+                SELECT 1 FROM race_predictions
+                WHERE season=? AND round IN ({slots}) AND points IS NULL LIMIT 1
+            """, (season, *events))).fetchone()
+            if pending:
+                continue
+            sections = [await _predictions(conn, season, events)]
+            sections += await _game_sections(conn, season, now)
+            sections += await _vote_sections(conn, season, events, records, closes)
+        actions = await _post_actions(season, sections, now)
+        if not actions:
+            continue
+        await queue_actions(key, actions, [(chat_id, "UTC")], (closes + RECOVERY_WINDOW).timestamp())
         return True
     return False

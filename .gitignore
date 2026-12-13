@@ -93,3 +93,4 @@ legacy/**/dist/
 
 # macOS folder metadata.
 .DS_Store
+artifacts/season-review/

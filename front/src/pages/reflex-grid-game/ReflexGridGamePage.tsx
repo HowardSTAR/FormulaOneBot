@@ -1,3 +1,5 @@
+import { GameSeasonPicker } from "../../components/GameSeasonPicker";
+import { useGameStandings } from "../../hooks/useGameStandings";
 import { useLanguage as usePageLanguage } from '../../helpers/language';
 import { createPortal } from "react-dom";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -106,9 +108,8 @@ function ReflexGridGamePage() {
   const [settingsError, setSettingsError] = useState("");
   const [isEditingSettings, setIsEditingSettings] = useState(false);
   const [showConfirmSave, setShowConfirmSave] = useState(false);
-  const [leaderboard, setLeaderboard] = useState<ReflexLeaderboardResponse>({ entries: [], me: null });
-  const [leaderboardLoading, setLeaderboardLoading] = useState(true);
-  const [leaderboardError, setLeaderboardError] = useState("");
+  const { leaderboard, leaderboardLoading, leaderboardError, fetchLeaderboard, season, setSeason } =
+    useGameStandings<ReflexLeaderboardResponse>("/api/reflex-grid-leaderboard", { entries: [], me: null }, mode, difficulty);
   const meRowRef = useRef<HTMLDivElement | null>(null);
 
   const rafIdRef = useRef<number | null>(null);
@@ -163,46 +164,22 @@ function ReflexGridGamePage() {
     };
   }, [status]);
 
-  const fetchLeaderboard = useCallback(async () => {
-    try {
-      setLeaderboardLoading(true);
-      setLeaderboardError("");
-      const data = await apiRequest<ReflexLeaderboardResponse>(
-        "/api/reflex-grid-leaderboard",
-        { mode, difficulty },
-        "GET"
-      );
-      setLeaderboard(data);
-    } catch (e) {
-      setLeaderboardError(e instanceof Error ? e.message : "Не удалось загрузить таблицу лидеров");
-    } finally {
-      setLeaderboardLoading(false);
-    }
-  }, [difficulty, mode]);
-
   useEffect(() => {
     let cancelled = false;
-
     const load = async () => {
       try {
-        const [profileData, leaderboardData] = await Promise.all([
-          apiRequest<LeaderboardProfile>("/api/reaction-leaderboard/profile").catch(error => {
-            if (error instanceof ApiError && error.status === 401) return { display_name: "", participate: false, prompt_seen: true };
-            throw error;
-          }),
-          apiRequest<ReflexLeaderboardResponse>("/api/reflex-grid-leaderboard", { mode, difficulty }, "GET"),
-        ]);
+        const profileData = await apiRequest<LeaderboardProfile>("/api/reaction-leaderboard/profile").catch(error => {
+          if (error instanceof ApiError && error.status === 401) return { display_name: "", participate: false, prompt_seen: true };
+          throw error;
+        });
         if (cancelled) return;
         setProfile(profileData);
         setSettingsName(profileData.display_name || "");
         setSettingsParticipate(profileData.participate);
         setShowOnboarding(!profileData.prompt_seen);
-        setLeaderboard(leaderboardData);
       } catch (e) {
         if (cancelled) return;
-        setLeaderboardError(e instanceof Error ? e.message : "Не удалось загрузить данные игры");
-      } finally {
-        if (!cancelled) setLeaderboardLoading(false);
+        setSettingsError(e instanceof Error ? e.message : "Не удалось загрузить данные игры");
       }
     };
 
@@ -210,11 +187,11 @@ function ReflexGridGamePage() {
     return () => {
       cancelled = true;
     };
-  }, [mode, difficulty]);
+  }, []);
 
   useEffect(() => {
     if (activeTab !== "leaderboard") return;
-    if (!meRowRef.current) return;
+    if (!meRowRef.current || document.activeElement?.tagName === "SELECT") return;
     meRowRef.current.scrollIntoView({ block: "center", behavior: "smooth" });
   }, [activeTab, leaderboard]);
 
@@ -246,7 +223,7 @@ function ReflexGridGamePage() {
           setSettingsSaved(true);
           window.setTimeout(() => setSettingsSaved(false), 2200);
         }
-        await fetchLeaderboard();
+        fetchLeaderboard();
       } catch (e) {
         setSettingsError(e instanceof Error ? e.message : "Не удалось сохранить настройки");
       } finally {
@@ -268,7 +245,7 @@ function ReflexGridGamePage() {
           { attempt, mode, difficulty, score: nextScore, time_ms: Math.max(1, Math.round(nextTimeMs)) },
           "POST"
         );
-        await fetchLeaderboard();
+        fetchLeaderboard();
       } catch (e) {
         console.warn("Reflex grid leaderboard submit failed", e);
       }
@@ -575,8 +552,9 @@ function ReflexGridGamePage() {
           <div className="reaction-leaderboard-card">
             <div className="reaction-leaderboard-header">
               <div className="reaction-leaderboard-title">{translatePage("Таблица лидеров")}</div>
-              <div className="reaction-my-place">{myPlaceText}</div>
+              <div className="reaction-my-place" aria-live="polite">{!leaderboardLoading && !leaderboardError && myPlaceText}</div>
             </div>
+            <GameSeasonPicker board={leaderboard} season={season} onChange={setSeason} />
             {leaderboardLoading ? (
               <div className="reaction-leaderboard-empty">{translatePage("Загрузка…")}</div>
             ) : leaderboardError ? (

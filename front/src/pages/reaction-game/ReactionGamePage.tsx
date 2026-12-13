@@ -1,3 +1,5 @@
+import { GameSeasonPicker } from "../../components/GameSeasonPicker";
+import { useGameStandings } from "../../hooks/useGameStandings";
 import { useLanguage as usePageLanguage } from '../../helpers/language';
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { GameLeaderboardPrompt } from "../../components/GameLeaderboardPrompt";
@@ -92,9 +94,8 @@ function ReactionGamePage() {
   const [settingsError, setSettingsError] = useState("");
   const [isEditingSettings, setIsEditingSettings] = useState(false);
   const [showConfirmSave, setShowConfirmSave] = useState(false);
-  const [leaderboard, setLeaderboard] = useState<LeaderboardResponse>({ entries: [], me: null });
-  const [leaderboardLoading, setLeaderboardLoading] = useState(true);
-  const [leaderboardError, setLeaderboardError] = useState("");
+  const { leaderboard, leaderboardLoading, leaderboardError, fetchLeaderboard, season, setSeason } =
+    useGameStandings<LeaderboardResponse>("/api/reaction-leaderboard", { entries: [], me: null });
   const meRowRef = useRef<HTMLDivElement | null>(null);
 
   const rafIdRef = useRef<number | null>(null);
@@ -117,42 +118,22 @@ function ReactionGamePage() {
 
   useEffect(() => clearAllTimers, [clearAllTimers]);
 
-  const fetchLeaderboard = useCallback(async () => {
-    try {
-      setLeaderboardLoading(true);
-      setLeaderboardError("");
-      const data = await apiRequest<LeaderboardResponse>("/api/reaction-leaderboard");
-      setLeaderboard(data);
-    } catch (e) {
-      setLeaderboardError(e instanceof Error ? e.message : "Не удалось загрузить таблицу лидеров");
-    } finally {
-      setLeaderboardLoading(false);
-    }
-  }, []);
-
   useEffect(() => {
     let cancelled = false;
-
     const load = async () => {
       try {
-        const [profileData, leaderboardData] = await Promise.all([
-          apiRequest<LeaderboardProfile>("/api/reaction-leaderboard/profile").catch(error => {
-            if (error instanceof ApiError && error.status === 401) return { display_name: "", participate: false, prompt_seen: true };
-            throw error;
-          }),
-          apiRequest<LeaderboardResponse>("/api/reaction-leaderboard"),
-        ]);
+        const profileData = await apiRequest<LeaderboardProfile>("/api/reaction-leaderboard/profile").catch(error => {
+          if (error instanceof ApiError && error.status === 401) return { display_name: "", participate: false, prompt_seen: true };
+          throw error;
+        });
         if (cancelled) return;
         setProfile(profileData);
         setSettingsName(profileData.display_name || "");
         setSettingsParticipate(profileData.participate);
         setShowOnboarding(!profileData.prompt_seen);
-        setLeaderboard(leaderboardData);
       } catch (e) {
         if (cancelled) return;
-        setLeaderboardError(e instanceof Error ? e.message : "Не удалось загрузить данные игры");
-      } finally {
-        if (!cancelled) setLeaderboardLoading(false);
+        setSettingsError(e instanceof Error ? e.message : "Не удалось загрузить данные игры");
       }
     };
 
@@ -164,7 +145,7 @@ function ReactionGamePage() {
 
   useEffect(() => {
     if (activeTab !== "leaderboard") return;
-    if (!meRowRef.current) return;
+    if (!meRowRef.current || document.activeElement?.tagName === "SELECT") return;
     meRowRef.current.scrollIntoView({ block: "center", behavior: "smooth" });
   }, [activeTab, leaderboard]);
 
@@ -196,7 +177,7 @@ function ReactionGamePage() {
           setSettingsSaved(true);
           window.setTimeout(() => setSettingsSaved(false), 2200);
         }
-        await fetchLeaderboard();
+        fetchLeaderboard();
       } catch (e) {
         setSettingsError(e instanceof Error ? e.message : "Не удалось сохранить настройки");
       } finally {
@@ -214,7 +195,7 @@ function ReactionGamePage() {
       if (!attempt) return;
       try {
         await apiRequest("/api/reaction-leaderboard/score", { attempt, time_ms: Math.max(1, Math.round(timeMs)) }, "POST");
-        await fetchLeaderboard();
+        fetchLeaderboard();
       } catch (e) {
         console.warn("Reaction leaderboard submit failed", e);
       }
@@ -525,15 +506,16 @@ function ReactionGamePage() {
             <div className="reaction-leaderboard-card">
               <div className="reaction-leaderboard-header">
                 <div className="reaction-leaderboard-title">{translatePage("Таблица лидеров")}</div>
-                <div className="reaction-my-place">{myPlaceText}</div>
+                <div className="reaction-my-place" aria-live="polite">{!leaderboardLoading && !leaderboardError && myPlaceText}</div>
               </div>
 
+              <GameSeasonPicker board={leaderboard} season={season} onChange={setSeason} />
               {leaderboardLoading ? (
                 <div className="reaction-leaderboard-empty">{translatePage("Загрузка…")}</div>
               ) : leaderboardError ? (
                 <div role="alert" className="reaction-leaderboard-empty">{leaderboardError}<button type="button" className="reaction-settings-edit" onClick={() => void fetchLeaderboard()}>{translatePage("Повторить загрузку")}</button></div>
               ) : leaderboard.entries.length === 0 ? (
-                <div className="reaction-leaderboard-empty">{translatePage("Пока нет результатов. Стань первым!")}</div>
+                <div className="reaction-leaderboard-empty">{translatePage(season ? "Нет данных за этот сезон" : "Пока нет результатов. Стань первым!")}</div>
               ) : (
                 <div className="reaction-leaderboard-list">
                   {leaderboard.entries.map((entry) => (

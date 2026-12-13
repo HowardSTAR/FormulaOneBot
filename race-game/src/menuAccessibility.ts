@@ -6,7 +6,7 @@ export function installMenuAccessibility() {
   const gameControls = document.querySelectorAll<HTMLElement>('.hud, .touch-controls');
   let active: HTMLElement | null = null;
   let previousFocus: HTMLElement | null = null;
-  const targets = (root: HTMLElement) => Array.from(root.querySelectorAll<HTMLElement>('a[href], button:not(:disabled), [tabindex="0"]')).filter(element => element.getClientRects().length && getComputedStyle(element).visibility !== 'hidden');
+  const targets = (root: HTMLElement) => Array.from(root.querySelectorAll<HTMLElement>('a[href], button:not(:disabled), select:not(:disabled), [tabindex="0"]')).filter(element => element.getClientRects().length && getComputedStyle(element).visibility !== 'hidden');
   const update = () => {
     const next = menu.classList.contains('is-visible') ? panel : intro.classList.contains('is-visible') ? intro : null;
     intro.setAttribute('aria-hidden', String(next !== intro));

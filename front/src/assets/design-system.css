@@ -139,3 +139,33 @@ body:has(.design-shell) .root { max-width: none; margin: 0; padding: 0; }
   .app-shell.design-shell .app-header-actions .theme-toggle { min-width: 44px; padding-inline: 10px; }
   .app-shell.design-shell .app-header-actions .theme-toggle span { display: none; }
 }
+
+.game-season {
+  --ui-select-bg: var(--design-surface);
+  --ui-select-menu-bg: var(--design-surface);
+  --ui-select-text: var(--design-ink);
+  --ui-select-border: var(--design-control);
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin-block: 0 16px;
+  color: var(--design-ink);
+  font-size: 1rem;
+}
+.game-season select {
+  min-height: 44px;
+  padding-inline: 12px;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  color: var(--design-ink);
+  background: var(--design-surface);
+  border: 1px solid var(--design-control);
+  border-radius: 10px;
+  cursor: pointer;
+}
+.game-season select:hover { border-color: var(--design-ink); }
+.game-season select:focus-visible { outline: 3px solid var(--design-focus); outline-offset: 3px; }
+.game-season span { color: var(--design-muted); font-size: .9375rem; }
+#root .game-season select { color-scheme: inherit !important; }
+#root .game-season select:focus-visible { outline-color: var(--design-focus) !important; }

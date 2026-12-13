@@ -60,6 +60,9 @@ type LeaderboardEntry = {
 }
 
 type LeaderboardResponse = {
+  season: number
+  current_season: number
+  seasons: number[]
   progress?: { attempts:number;best_time_ms:number|null;improvement_ms:number|null;recent:{time_ms:number;created_at:string}[] } | null
   entries: LeaderboardEntry[]
   me: LeaderboardEntry | null
@@ -123,6 +126,7 @@ const ui = {
   leaderboardView: $('#menu-leaderboard-view'),
   leaderboardBack: $('#leaderboard-back-button') as HTMLButtonElement,
   leaderboardList: $('#leaderboard-list'),
+  season: $('#leaderboard-season') as HTMLSelectElement,
   leaderboardMyPlace: $('#leaderboard-my-place'),
   reset: $('#reset-button') as HTMLButtonElement,
   pause: $('#pause-button') as HTMLButtonElement,
@@ -280,6 +284,15 @@ const showMenuView = (view: 'main' | 'leaderboard'): void => {
 }
 
 const renderLeaderboard = (data: LeaderboardResponse): void => {
+  if (data.seasons?.length) {
+    ui.season.replaceChildren(...data.seasons.map(year => new Option(String(year), String(year))))
+    ui.season.value = String(data.season)
+    ui.season.parentElement!.hidden = false
+    const status = ui.season.parentElement!.querySelector('span')!
+    ui.season.hidden = data.seasons.length === 1
+    status.textContent = ui.season.hidden ? String(data.season) : gameText("Сезон завершён")
+    status.hidden = !ui.season.hidden && data.season === data.current_season
+  }
   ui.leaderboardList.replaceChildren()
   ui.leaderboardMyPlace.textContent = data.me ? gameText("Ваше место: #{{0}}", [(data.me.place)]) : gameText("Нет результата")
   if (data.progress?.attempts) {
@@ -304,7 +317,8 @@ const renderLeaderboard = (data: LeaderboardResponse): void => {
   if (data.entries.length === 0) {
     const message = document.createElement('div')
     message.className = 'leaderboard-message'
-    message.textContent = gameText("Пока нет результатов. Станьте первым на трассе!")
+    message.textContent = data.season === data.current_season
+      ? gameText("Пока нет результатов. Станьте первым на трассе!") : gameText("Нет данных за этот сезон")
     ui.leaderboardList.append(message)
     return
   }
@@ -332,18 +346,25 @@ const renderLeaderboard = (data: LeaderboardResponse): void => {
 
 let leaderboardRequestVersion = 0
 let leaderboardTrackId = selectedTrack.id
-const loadLeaderboard = async (trackId = selectedTrack.id): Promise<void> => {
+let leaderboardSeason: number | undefined
+const loadLeaderboard = async (trackId = selectedTrack.id, season?: number): Promise<void> => {
   const version = ++leaderboardRequestVersion
   leaderboardTrackId = trackId
+  leaderboardSeason = season
+  if (ui.season.options.length) {
+    ui.season.value = season ? String(season) : ui.season.options[0].value
+    if (!ui.season.hidden) ui.season.parentElement!.querySelector('span')!.hidden = !season
+  }
   ui.leaderboardTrackName.textContent = trackId === 'emerald-loop-v1' ? gameText("Emerald Loop · архив без столкновений") : selectedTrack.name
   ui.currentRanking.hidden = trackId !== 'emerald-loop-v1'
   ui.archive.hidden = selectedTrack.id !== 'emerald-loop-v2' || trackId === 'emerald-loop-v1'
   ui.leaderboardList.innerHTML = gameText("<div class=\"leaderboard-message\">Загрузка результатов…</div>")
   ui.leaderboardMyPlace.textContent = '—'
   try {
-    const data = await apiRequest<LeaderboardResponse>(`/api/race-game-leaderboard?track_id=${encodeURIComponent(trackId)}`)
+    const year = season ? `&season=${season}` : ''
+    const data = await apiRequest<LeaderboardResponse>(`/api/race-game-leaderboard?track_id=${encodeURIComponent(trackId)}${year}`)
     if (version !== leaderboardRequestVersion || data.track_id !== trackId) return
-    if (trackId === selectedTrack.id) activeScene?.setGhost(data.ghost)
+    if (trackId === selectedTrack.id && data.season === data.current_season) activeScene?.setGhost(data.ghost)
     // Loading the ranking must be read-only. Re-uploading localBest here
     // resurrected scores after an admin wipe (without their trajectory).
     renderLeaderboard(data)
@@ -857,7 +878,8 @@ class RaceScene extends Phaser.Scene {
     ui.shareRace.hidden = true
     this.raceState = 'finished'
     this.velocity.scale(0.4)
-    const bestKey = `emerald-loop-best-time:${selectedTrack.id}`
+    const year = new Date().getUTCFullYear()
+    const bestKey = `emerald-loop-best-time:${selectedTrack.id}${year === 2026 ? '' : ':' + year}`
     let previousBest = Number.POSITIVE_INFINITY
     try { previousBest = Number(localStorage.getItem(bestKey)) || Number.POSITIVE_INFINITY } catch { /* Storage is optional. */ }
     const best = Math.min(previousBest, this.elapsedTime)
@@ -885,7 +907,7 @@ class RaceScene extends Phaser.Scene {
         if (window.parent !== window) window.parent.postMessage({type:'f1hub-trophy-check'}, window.location.origin)
         if (result.leaderboard) {
           ghostRequestVersion += 1
-          if (leaderboardTrackId === trackId) {
+          if (leaderboardTrackId === trackId && !leaderboardSeason) {
             leaderboardRequestVersion += 1
             renderLeaderboard(result.leaderboard)
           }
@@ -1068,8 +1090,12 @@ ui.menuLeaderboard.addEventListener('click', () => {
 })
 ui.introLeaderboard.addEventListener('click', () => activeScene?.openGameMenu(true))
 ui.leaderboardBack.addEventListener('click', () => showMenuView('main'))
-ui.archive.addEventListener('click', () => { void loadLeaderboard('emerald-loop-v1') })
-ui.currentRanking.addEventListener('click', () => { void loadLeaderboard() })
+ui.season.addEventListener('change', () => {
+  const year = ui.season.selectedIndex === 0 ? undefined : Number(ui.season.value)
+  void loadLeaderboard(leaderboardTrackId, year)
+})
+ui.archive.addEventListener('click', () => { void loadLeaderboard('emerald-loop-v1', leaderboardSeason) })
+ui.currentRanking.addEventListener('click', () => { void loadLeaderboard(selectedTrack.id, leaderboardSeason) })
 
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) activeScene?.pauseWhenHidden()

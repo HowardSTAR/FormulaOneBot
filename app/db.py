@@ -8,6 +8,7 @@ import json
 import aiosqlite
 from pathlib import Path
 from typing import List, Tuple, Any, Optional
+from app.services import game_seasons
 from app.race_rules import SUPPORTED_TRACK_IDS, validate_race_path
 from app.team_identity import RED_BULL_KEYS, RED_BULL_NAME, favorite_team_name
 
@@ -739,52 +740,30 @@ async def save_reaction_score(telegram_id: int, time_ms: int, attempt: str) -> b
     return True
 
 
-async def get_reaction_leaderboard(telegram_id: int | None = None) -> dict:
-    """
-    Возвращает таблицу лидеров (по лучшему времени каждого пользователя).
-    Формат: {"entries": [...], "me": {...} | None}
-    """
+async def _game_board(telegram_id, season, **variant):
     if not db.conn:
         await db.connect()
-
-    async with db.conn.execute(
-        """
-        SELECT
-            p.telegram_id AS telegram_id,
-            p.display_name AS display_name,
-            MIN(s.time_ms) AS best_time_ms
-        FROM reaction_leaderboard_profiles p
-        JOIN reaction_leaderboard_scores s ON s.telegram_id = p.telegram_id
-        WHERE p.leaderboard_opt_in = 1
-        GROUP BY p.telegram_id, p.display_name
-        ORDER BY best_time_ms ASC, p.telegram_id ASC
-        """
-    ) as cursor:
-        rows = await cursor.fetchall()
-
-    entries: list[dict] = []
-    me: dict | None = None
-    current_place = 0
-    last_time: int | None = None
-
-    for index, row in enumerate(rows, start=1):
-        best_time = int(row["best_time_ms"])
-        if last_time is None or best_time != last_time:
-            current_place = index
-            last_time = best_time
-        name = (row["display_name"] or "").strip() or "Pilot"
+    board = game_seasons.season_metadata(season)
+    rows = await game_seasons.standings(db.conn, board["season"], **variant)
+    entries, me = [], None
+    for row in rows:
         item = {
-            "place": current_place,
+            "place": row["place"],
             "player_id": _public_player_id(row["telegram_id"]),
-            "name": name,
-            "time_ms": best_time,
-            "is_me": bool(telegram_id is not None and int(row["telegram_id"]) == int(telegram_id)),
+            "name": (row["display_name"] or "").strip() or "Pilot",
+            "time_ms": row["time_ms"],
+            "is_me": telegram_id is not None and row["telegram_id"] == int(telegram_id),
         }
+        if "mode" in variant:
+            item.update(variant, score=row["score"])
         entries.append(item)
         if item["is_me"]:
             me = item
+    return {**board, "entries": entries, "me": me}
 
-    return {"entries": entries, "me": me}
+
+async def get_reaction_leaderboard(telegram_id: int | None = None, *, season=None) -> dict:
+    return await _game_board(telegram_id, season)
 
 
 # --- Emerald Loop: сохранение результатов и лидерборд ---
@@ -830,7 +809,7 @@ async def save_race_game_score(
     return cursor.lastrowid if return_score_id else True
 
 
-async def get_race_game_ghost(track_id: str) -> dict | None:
+async def get_race_game_ghost(track_id: str, *, season=None) -> dict | None:
     """A replay may win a tie, but must never replace a faster lap without telemetry."""
     if not db.conn:
         await db.connect()
@@ -838,8 +817,9 @@ async def get_race_game_ghost(track_id: str) -> dict | None:
         SELECT p.display_name, s.time_ms, s.telemetry_json
         FROM race_game_scores s JOIN reaction_leaderboard_profiles p USING(telegram_id)
         WHERE p.leaderboard_opt_in=1 AND s.track_id=?
+          AND datetime(s.created_at)>=? AND datetime(s.created_at)<?
         ORDER BY s.time_ms, (s.telemetry_json IS NULL OR s.telemetry_json=''), s.id LIMIT 1
-    """, (track_id,)) as cursor:
+    """, (track_id, *game_seasons.bounds(season or game_seasons.current_season()))) as cursor:
         fastest = await cursor.fetchone()
     if not fastest or not fastest["telemetry_json"]:
         return None
@@ -858,58 +838,24 @@ async def get_race_game_ghost(track_id: str) -> dict | None:
 async def get_race_game_leaderboard(
     telegram_id: int | None = None,
     track_id: str = "emerald-loop-v1",
+    *, season=None,
 ) -> dict:
-    """Возвращает лучшее время каждого участника Emerald Loop."""
-    if not db.conn:
-        await db.connect()
-
-    async with db.conn.execute(
-        """
-        SELECT
-            p.telegram_id AS telegram_id,
-            p.display_name AS display_name,
-            MIN(s.time_ms) AS best_time_ms
-        FROM reaction_leaderboard_profiles p
-        JOIN race_game_scores s ON s.telegram_id = p.telegram_id
-        WHERE p.leaderboard_opt_in = 1 AND s.track_id = ?
-        GROUP BY p.telegram_id, p.display_name
-        ORDER BY best_time_ms ASC, p.telegram_id ASC
-        """,
-        (track_id,),
-    ) as cursor:
-        rows = await cursor.fetchall()
-
-    entries: list[dict] = []
-    me: dict | None = None
-    current_place = 0
-    last_time: int | None = None
-
-    for index, row in enumerate(rows, start=1):
-        best_time = int(row["best_time_ms"])
-        if last_time is None or best_time != last_time:
-            current_place = index
-            last_time = best_time
-        name = (row["display_name"] or "").strip() or "Pilot"
-        item = {
-            "place": current_place,
-            "player_id": _public_player_id(row["telegram_id"]),
-            "name": name,
-            "time_ms": best_time,
-            "is_me": bool(telegram_id is not None and int(row["telegram_id"]) == int(telegram_id)),
-        }
-        entries.append(item)
-        if item["is_me"]:
-            me = item
-
-    ghost = await get_race_game_ghost(track_id)
-
+    board = await _game_board(telegram_id, season, track_id=track_id)
+    ghost = await get_race_game_ghost(track_id, season=board["season"])
     progress = None
     if telegram_id is not None:
-        stats = await (await db.conn.execute('SELECT COUNT(*) attempts,MIN(time_ms) best_time_ms FROM race_game_scores WHERE telegram_id=? AND track_id=?',(int(telegram_id),track_id))).fetchone()
-        first = await (await db.conn.execute('SELECT time_ms FROM race_game_scores WHERE telegram_id=? AND track_id=? ORDER BY id LIMIT 1',(int(telegram_id),track_id))).fetchone()
-        recent = await (await db.conn.execute('SELECT time_ms,created_at FROM race_game_scores WHERE telegram_id=? AND track_id=? ORDER BY id DESC LIMIT 10',(int(telegram_id),track_id))).fetchall()
-        progress = {**dict(stats),'improvement_ms':int(first[0])-int(stats['best_time_ms']) if first else None,'recent':[dict(r) for r in recent]}
-    return {"entries": entries, "me": me, "ghost": ghost, "track_id": track_id, "progress":progress}
+        where = """FROM race_game_scores WHERE telegram_id=? AND track_id=?
+                   AND datetime(created_at)>=? AND datetime(created_at)<?"""
+        args = (int(telegram_id), track_id, *game_seasons.bounds(board["season"]))
+        stats = await (await db.conn.execute(
+            "SELECT COUNT(*) attempts, MIN(time_ms) best_time_ms " + where, args)).fetchone()
+        first = await (await db.conn.execute(
+            "SELECT time_ms " + where + " ORDER BY id LIMIT 1", args)).fetchone()
+        recent = await (await db.conn.execute(
+            "SELECT time_ms, created_at " + where + " ORDER BY id DESC LIMIT 10", args)).fetchall()
+        progress = {**dict(stats), "improvement_ms": first[0] - stats["best_time_ms"] if first else None,
+                    "recent": [dict(row) for row in recent]}
+    return {**board, "ghost": ghost, "track_id": track_id, "progress": progress}
 
 
 # --- Reflex Grid: сохранение результатов и лидерборд ---
@@ -958,104 +904,10 @@ async def get_reflex_grid_leaderboard(
     mode: str,
     difficulty: str,
     telegram_id: int | None = None,
+    *, season=None,
 ) -> dict:
-    """
-    Возвращает лидерборд Reflex Grid для выбранных режима и сложности.
-    timed   -> выше score лучше, при равенстве меньше time_ms лучше
-    endless -> меньше time_ms лучше, при равенстве выше score лучше
-    """
-    if not db.conn:
-        await db.connect()
-    normalized_mode = _normalize_reflex_mode(mode)
-    normalized_difficulty = _normalize_reflex_difficulty(difficulty)
-
-    if normalized_mode == "timed":
-        query = """
-        SELECT
-            p.telegram_id AS telegram_id,
-            p.display_name AS display_name,
-            s.score AS score,
-            s.time_ms AS time_ms
-        FROM reaction_leaderboard_profiles p
-        JOIN reflex_grid_scores s ON s.telegram_id = p.telegram_id
-        WHERE p.leaderboard_opt_in = 1
-          AND s.mode = ?
-          AND s.difficulty = ?
-          AND NOT EXISTS (
-              SELECT 1
-              FROM reflex_grid_scores s2
-              WHERE s2.telegram_id = s.telegram_id
-                AND s2.mode = s.mode
-                AND s2.difficulty = s.difficulty
-                AND (
-                    s2.score > s.score
-                    OR (s2.score = s.score AND s2.time_ms < s.time_ms)
-                    OR (s2.score = s.score AND s2.time_ms = s.time_ms AND s2.id < s.id)
-                )
-          )
-        ORDER BY s.score DESC, s.time_ms ASC, p.telegram_id ASC
-        """
-    else:
-        query = """
-        SELECT
-            p.telegram_id AS telegram_id,
-            p.display_name AS display_name,
-            s.score AS score,
-            s.time_ms AS time_ms
-        FROM reaction_leaderboard_profiles p
-        JOIN reflex_grid_scores s ON s.telegram_id = p.telegram_id
-        WHERE p.leaderboard_opt_in = 1
-          AND s.mode = ?
-          AND s.difficulty = ?
-          AND NOT EXISTS (
-              SELECT 1
-              FROM reflex_grid_scores s2
-              WHERE s2.telegram_id = s.telegram_id
-                AND s2.mode = s.mode
-                AND s2.difficulty = s.difficulty
-                AND (
-                    s2.time_ms < s.time_ms
-                    OR (s2.time_ms = s.time_ms AND s2.score > s.score)
-                    OR (s2.time_ms = s.time_ms AND s2.score = s.score AND s2.id < s.id)
-                )
-          )
-        ORDER BY s.time_ms ASC, s.score DESC, p.telegram_id ASC
-        """
-
-    async with db.conn.execute(query, (normalized_mode, normalized_difficulty)) as cursor:
-        rows = await cursor.fetchall()
-
-    entries: list[dict] = []
-    me: dict | None = None
-    current_place = 0
-    last_rank_key: tuple[int, int] | None = None
-
-    for index, row in enumerate(rows, start=1):
-        score_value = int(row["score"])
-        time_value = int(row["time_ms"])
-        if normalized_mode == "timed":
-            rank_key = (score_value, -time_value)
-        else:
-            rank_key = (-time_value, score_value)
-        if last_rank_key is None or rank_key != last_rank_key:
-            current_place = index
-            last_rank_key = rank_key
-        name = (row["display_name"] or "").strip() or "Pilot"
-        item = {
-            "place": current_place,
-            "player_id": _public_player_id(row["telegram_id"]),
-            "name": name,
-            "score": score_value,
-            "time_ms": time_value,
-            "mode": normalized_mode,
-            "difficulty": normalized_difficulty,
-            "is_me": bool(telegram_id is not None and int(row["telegram_id"]) == int(telegram_id)),
-        }
-        entries.append(item)
-        if item["is_me"]:
-            me = item
-
-    return {"entries": entries, "me": me}
+    return await _game_board(telegram_id, season, mode=_normalize_reflex_mode(mode),
+                             difficulty=_normalize_reflex_difficulty(difficulty))
 
 
 # --- Чаты (группы) для общих уведомлений — без пользователей и избранного ---

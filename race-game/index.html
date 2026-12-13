@@ -103,8 +103,12 @@
             <button id="leaderboard-back-button" class="leaderboard-back" type="button" aria-label="Назад в меню" title="Назад в меню">←</button>
             <div class="leaderboard-heading">
               <div><small id="leaderboard-track-name">EMERALD LOOP</small><h3>Таблица лидеров</h3></div>
-              <span id="leaderboard-my-place">—</span>
+              <span id="leaderboard-my-place" aria-live="polite">—</span>
             </div>
+            <label class="game-season" hidden>Сезон
+              <select name="season" id="leaderboard-season"></select>
+              <span hidden>Сезон завершён</span>
+            </label>
             <div id="leaderboard-list" class="leaderboard-list">
               <div class="leaderboard-message">Загрузка результатов…</div>
             </div>

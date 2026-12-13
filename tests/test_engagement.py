@@ -203,13 +203,15 @@ async def test_referral_only_activates_on_real_save_and_no_self_referrals(api_cl
 
 
 @pytest.mark.asyncio
-async def test_weekly_ranking_does_not_reset_all_time_records(api_client):
+async def test_weekly_ranking_does_not_reset_season_records(api_client):
     await api_client.post("/api/reaction-leaderboard/profile", json={"display_name":"Pilot","participate":True,"prompt_seen":True})
     weekly = (await api_client.get('/api/engagement/weekly')).json()
     record = replay(weekly['track_id'])
     await api_client.post('/api/race-game-leaderboard/score',json=record)
     assert len((await api_client.get('/api/engagement/weekly')).json()['entries']) == 1
-    await db.conn.execute("UPDATE race_game_scores SET created_at='2000-01-01 00:00:00'")
+    year = datetime.now(timezone.utc).year
+    outside_week = f"{year}-01-01" if datetime.now(timezone.utc).month > 1 else f"{year}-02-01"
+    await db.conn.execute("UPDATE race_game_scores SET created_at=?", (outside_week,))
     await db.conn.commit()
     assert (await api_client.get('/api/engagement/weekly')).json()['entries'] == []
     assert (await api_client.get('/api/race-game-leaderboard',params={'track_id':weekly['track_id']})).json()['me']['time_ms'] == record['time_ms']

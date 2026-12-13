@@ -206,7 +206,13 @@ async def create_share(user_id, kind, options):
         account = await (await db.conn.execute("SELECT telegram_id FROM users WHERE id=?", (user_id,))).fetchone()
         if not account or not account[0]:
             raise ValueError("Привяжите Telegram, чтобы отправить игровой вызов")
-        score = await (await db.conn.execute("SELECT s.*,p.display_name FROM race_game_scores s JOIN reaction_leaderboard_profiles p USING(telegram_id) WHERE s.telegram_id=? AND s.track_id=? AND p.leaderboard_opt_in=1 AND s.telemetry_json IS NOT NULL ORDER BY s.time_ms,s.id LIMIT 1", (account[0], options["track_id"]))).fetchone()
+        from app.services.game_seasons import bounds, current_season
+        score = await (await db.conn.execute("""
+            SELECT s.*,p.display_name FROM race_game_scores s JOIN reaction_leaderboard_profiles p USING(telegram_id)
+            WHERE s.telegram_id=? AND s.track_id=? AND p.leaderboard_opt_in=1 AND s.telemetry_json IS NOT NULL
+              AND datetime(s.created_at)>=? AND datetime(s.created_at)<?
+            ORDER BY s.time_ms,s.id LIMIT 1
+        """, (account[0], options["track_id"], *bounds(current_season())))).fetchone()
         if not score or score["track_id"] not in TRACKS:
             raise ValueError("Сначала завершите и сохраните заезд на этой трассе")
         score_id = score["id"]

@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 import time
 
 from app.db import db, get_favorites_for_user_id
-from app.services import profile_avatar
+from app.services import game_seasons, profile_avatar
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS user_profile_styles (
@@ -105,11 +105,16 @@ async def profile(user_id, viewer_id, season=None, *, publication_preview=False)
     args = (user['telegram_id'],) if own else (user['telegram_id'], user['telegram_id'])
     records = [dict(row) for row in await (await db.conn.execute(f"""
         SELECT track_id, MIN(time_ms) AS best_time_ms, COUNT(*) AS attempts
-        FROM race_game_scores WHERE telegram_id=? {visibility} GROUP BY track_id ORDER BY track_id
-    """, args)).fetchall()]
+        FROM race_game_scores WHERE telegram_id=? {visibility}
+        AND datetime(created_at)>=? AND datetime(created_at)<? GROUP BY track_id ORDER BY track_id
+    """, (*args, *game_seasons.bounds(season)))).fetchall()]
     seasons = [r[0] for r in await (await db.conn.execute(
         'SELECT DISTINCT season FROM race_predictions WHERE user_id=? AND (points IS NOT NULL OR ?) ORDER BY season DESC',
         (user_id, own))).fetchall()]
+    seasons.extend(r[0] for r in await (await db.conn.execute(f"""
+        SELECT DISTINCT CAST(strftime('%Y', created_at) AS INTEGER) FROM race_game_scores
+        WHERE telegram_id=? {visibility} AND datetime(created_at) IS NOT NULL
+    """, args)).fetchall())
     from app.race_rules import TRACKS
     for record in records:
         record['track_name'] = TRACKS.get(record['track_id'], {}).get('name', 'Emerald Loop' if record['track_id'] == 'emerald-loop-v1' else record['track_id'])
