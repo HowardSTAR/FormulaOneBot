@@ -230,7 +230,7 @@ async def _post_actions(season, sections, now, *, demo=False):
     if not album:
         return []
     thanks = ("Спасибо, что поддерживали TurboTears весь сезон! "
-              "С вашей помощью я продолжу развивать приложение и добавлять новые игры.")
+              "С вашей помощью я продолжу развивать приложение дальше.")
     blocks.append(InputRichBlockParagraph(text=thanks))
     support = InlineKeyboardButton(text="Поддержать", url=f"https://boosty.to/{boosty_blog()}")
     keyboard = InlineKeyboardMarkup(inline_keyboard=[[support]])
