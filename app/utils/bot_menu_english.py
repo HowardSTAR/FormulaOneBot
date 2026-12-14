@@ -26,6 +26,7 @@ MENU_ENGLISH = {
     "Избранное, напоминания и обратная связь.": "Favorites, reminders and feedback.",
     "⭐ Избранное": "⭐ Favorites",
     "⚙️ Настройки": "⚙️ Settings",
+    "📩 Поддержка": "📩 Support",
     "📩 Связь с админом": "📩 Contact admin",
     "Составьте прогноз, посмотрите свои очки или соревнуйтесь в лиге друзей.": "Make a prediction, check your points or compete in a league with friends.",
     "Гонки, реакция и личные рекорды — внутри F1Hub.": "Racing, reaction tests and personal records in F1Hub.",

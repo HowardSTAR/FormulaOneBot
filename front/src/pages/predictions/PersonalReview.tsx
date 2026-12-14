@@ -1,5 +1,7 @@
 import { useLanguage as usePageLanguage } from '../../helpers/language';
 import { useEffect, useRef, useState } from "react";
+import {CoinRules} from '../../components/CoinRules'
+import type {Award} from '../../components/coins'
 import { apiRequest } from "../../helpers/api";
 import "./personal-review.css";
 import { ShareButton } from '../../components/ShareButton';
@@ -20,7 +22,7 @@ type RaceFacts = { source: string; note?: string; fastest_lap?: {driver: string;
   retirements?: {driver: string; status: string; laps: number | null; time: string | null}[];
   retirement_order_confirmed?: boolean; safety_car?: number | null;
   safety_events?: {type: string; time: string; status: string}[] };
-type Review = { event_name: string; points: number | null; max_points: number | null; complete: boolean; items: Item[]; race_facts?: RaceFacts | null; championship?: TitleAnswers | null };
+type Review = { coins?:Award; event_name: string; points: number | null; max_points: number | null; complete: boolean; items: Item[]; race_facts?: RaceFacts | null; championship?: TitleAnswers | null };
 function lapTime(seconds: number) {
   return `${Math.floor(seconds / 60)}:${(seconds % 60).toFixed(3).padStart(6, "0")}`;
 }
@@ -56,7 +58,7 @@ function value(key: string, v: string | number | string[] | null, names: Record<
   return names[code.toUpperCase()] ? `${names[code.toUpperCase()]} (${code})` : code;
 }
 
-export function PersonalReview({ season, round, onClose }: { season: number; round: number; onClose: () => void }) {
+export function PersonalReview({ season, round, participant, onClose }: { participant?: {user_id: number; display_name: string}; season: number; round: number; onClose: () => void }) {
   const { t: translatePage } = usePageLanguage();
   const dialog = useRef<HTMLDialogElement>(null);
   const motion = useRef<Animation | null>(null);
@@ -98,30 +100,31 @@ export function PersonalReview({ season, round, onClose }: { season: number; rou
     }
     firstOpen.current = false;
     let active = true;
-    apiRequest<Review>(`/api/predictions/mine/${season}/${round}`).then(data => { if (active) setResult({ key: requestKey, data }); })
+    apiRequest<Review>(`/api/predictions/${participant ? "shared/"+participant.user_id : "mine"}/${season}/${round}`).then(data => { if (active) setResult({ key: requestKey, data }); })
       .catch(error => { if (active) setResult({ key: requestKey, error: error instanceof Error ? error.message : "Не удалось загрузить прогноз" }); });
     apiRequest<{drivers?: ReviewDriver[]}>('/api/drivers', {season})
       .then(data => { if (active) setDrivers(Object.fromEntries((data.drivers || []).filter(driver => driver.code && driver.name).map(driver => [driver.code.toUpperCase(), {...driver, name: driver.name.trim()}]))); })
       .catch(() => { if (active) setDrivers({}); });
     return () => { active = false; element?.close(); previous?.focus(); };
-  }, [season, round, requestKey]);
+  }, [season, round, requestKey, participant]);
   const items = result.data?.items ?? [];
   const visibleItems = items.filter(item => matchesFilter(item.status, filter));
   return <dialog ref={dialog} className="personal-review" aria-labelledby="personal-review-title" onCancel={event => { event.preventDefault(); close(); }} onClick={event => { if (event.target === event.currentTarget) { const rect = event.currentTarget.getBoundingClientRect(); if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) close(); } }}>
-    <header className="review-dialog-header"><div className="review-window-title"><span className="review-window-icon" aria-hidden="true"><HomeIcon name="predictions" /></span><div><small className="review-eyebrow">{translatePage("Личный разбор · ")}{season}{translatePage(" · этап ")}{round}</small><h2 id="personal-review-title">{translatePage("Мой прогноз")}</h2></div></div><button className="review-close" type="button" autoFocus onClick={close} aria-label={translatePage("Закрыть разбор прогноза")}><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg></button></header>
+    <header className="review-dialog-header"><div className="review-window-title"><span className="review-window-icon" aria-hidden="true"><HomeIcon name="predictions" /></span><div><small className="review-eyebrow">{translatePage("Личный разбор · ")}{season}{translatePage(" · этап ")}{round}</small><h2 id="personal-review-title">{participant?.display_name ?? translatePage("Мой прогноз")}</h2></div></div><button className="review-close" type="button" autoFocus onClick={close} aria-label={translatePage("Закрыть разбор прогноза")}><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg></button></header>
     <div className="personal-review-content">
       {result.error ? <div className="review-feedback" role="alert"><h3>{translatePage("Не удалось загрузить разбор")}</h3><p>{result.error}</p><button type="button" onClick={() => setAttempt(v => v + 1)}>{translatePage("Повторить")}</button></div> : !result.data ? <div className="review-feedback" role="status"><p>{translatePage("Загрузка личного прогноза…")}</p></div> : <>
         <section className="review-summary" aria-label={translatePage("Итог этапа")}><div className="review-summary-result"><h3>{result.data.event_name}</h3>
           {result.data.points == null ? <p className="review-pending">{translatePage("Ещё не рассчитан")}</p> : <p className="personal-review-score"><strong>{result.data.points}</strong><span>/ {result.data.max_points ?? '—'}<small>{translatePage("баллов")}</small></span></p>}
           {result.data.points != null && result.data.max_points != null && result.data.max_points > 0 && <div className="review-score-track" role="meter" aria-label={translatePage("Баллы за этап")} aria-valuemin={0} aria-valuemax={result.data.max_points} aria-valuenow={result.data.points}><span style={{width: `${Math.max(0, Math.min(100, result.data.points / result.data.max_points * 100))}%`}} /></div>}
-        </div><div className="review-summary-action">{result.data.points != null && <ShareButton options={{kind: 'prediction', season, round}} />}<small>{translatePage("Разбор и ваши ответы видны только вам.")}</small></div></section>
+        </div><div className="review-summary-action">{!participant && result.data.points != null && <ShareButton options={{kind: 'prediction', season, round}} />}</div></section>
+        {result.data.coins&&<CoinRules rules={result.data.coins.rules} award={result.data.coins}/>}
         {items.some(item => item.status === 'unavailable') && <p className="personal-review-warning"><strong>{translatePage("Результат предварительный.")}</strong>{translatePage(" Часть фактов ещё не подтверждена. Баллы и место могут измениться после проверки.")}</p>}
         <div className="review-filters" role="group" aria-label={translatePage("Показать категории по результату")}>{filters.map(entry => <button type="button" key={entry.key} className={`review-filter filter-${entry.key}`} aria-pressed={filter === entry.key} onClick={() => setFilter(current => current === entry.key ? 'all' : entry.key)}><StatusIcon status={entry.key} /><span>{translatePage(entry.label)}</span><strong>{items.filter(item => matchesFilter(item.status, entry.key)).length}</strong></button>)}</div>
         {!result.data.complete && items.some(item => item.status === 'unknown') && <p className="personal-review-warning">{translatePage("Часть исторической разбивки не удалось восстановить по сохранённым данным. Эти баллы отмечены «—». Итог взят из сохранённого результата; подтверждать факты гонки для этой разбивки не требуется.")}</p>}
         <header className="review-list-heading"><div><h3>{translatePage("По категориям")}</h3><p aria-live="polite">{filter === 'all' ? translatePage("Все категории: {{0}}", [(items.length)]) : translatePage("Показано: {{0}} из {{1}}", [(visibleItems.length), (items.length)])}</p></div><button className="review-show-all" type="button" aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>{translatePage("Все категории")}</button></header>
         <div className="personal-review-items">{visibleItems.map(item => <article key={item.key} className={`review-item review-${item.status}`}>
           <header><div className="review-item-heading"><h4>{translatePage(item.label)}</h4></div><div className="review-item-result"><span className="review-status"><StatusIcon status={item.status} />{statuses[item.status] ?? item.status}</span><span className="review-item-points"><strong>{item.points ?? '—'}</strong> / {item.maximum}<small>{translatePage("баллов")}</small></span></div></header>
-          <dl className="review-comparison"><div><dt>{translatePage("Ваш прогноз")}</dt><dd><ReviewValue itemKey={item.key} answer={item.predicted} drivers={drivers} season={season} /></dd></div><div><dt>{translatePage("Результат гонки")}</dt><dd><ReviewValue itemKey={item.key} answer={item.actual} drivers={drivers} season={season} /></dd></div></dl>
+          <dl className="review-comparison"><div><dt>{participant?.display_name ?? translatePage("Ваш прогноз")}</dt><dd><ReviewValue itemKey={item.key} answer={item.predicted} drivers={drivers} season={season} /></dd></div><div><dt>{translatePage("Результат гонки")}</dt><dd><ReviewValue itemKey={item.key} answer={item.actual} drivers={drivers} season={season} /></dd></div></dl>
           <details className="review-rule"><summary>{translatePage("Как считаются очки")}</summary>
             <div className="review-explanation">{item.position != null && <p className="review-position">{translatePage("Ваш пилот в классификации: ")}<strong>P{item.position}</strong></p>}<p className="review-reason">{translatePage(item.reason)}</p></div>
             <ul><li>{translatePage("Точное совпадение: ")}<strong>{item.rule.exact}{translatePage(" баллов")}</strong>.</li>

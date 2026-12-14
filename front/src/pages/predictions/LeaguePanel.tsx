@@ -4,17 +4,37 @@ import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { apiRequest } from '../../helpers/api';
 import './season-progress.css';
+import { CoinRules } from '../../components/CoinRules';
+import type { Policy } from '../../components/coins';
 import { ShareButton } from '../../components/ShareButton';
 
 type League = {id: number; name: string; owner: boolean; invite_token: string | null; mode: 'season' | 'cup'; season: number | null; rounds: {round: number; event_name: string}[]};
-export type ScoreEntry = {user_id: number; display_name: string; total_points: number; place_change?: number | null; history: {round: number; points: number}[]};
-export function StageScores({entries, round}: {entries: ScoreEntry[]; round: number}) {
+export type ScoreEntry = {user_id: number; display_name: string; total_points: number; place_change?: number | null; history: {round: number; points: number; coins?: number; bonus?: number}[]};
+export function StageScores({entries, round, rewards}: {entries: ScoreEntry[]; round: number; rewards?: Policy}) {
   const { t: translatePage } = usePageLanguage();
   const sorted = entries.flatMap(e => {
     const r = e.history.find(h => h.round === round);
-    return r ? [{...e, points: r.points}] : [];
+    return r ? [{...e, ...r}] : [];
   }).sort((a,b) => b.points - a.points || a.display_name.localeCompare(b.display_name));
-  return <ol className="league-score-list">{sorted.map((e) => <li key={e.user_id}><strong>#{sorted.findIndex(s => s.points === e.points) + 1}</strong> {e.display_name} <b>{e.points}{translatePage(" очк.")}</b></li>)}{!sorted.length && <li>{translatePage("Результатов этого этапа пока нет.")}</li>}</ol>;
+  const first = sorted.find(e => e.bonus);
+  const places = new Map<number, number>();
+  sorted.forEach((entry, index) => {
+    if (!places.has(entry.points)) places.set(entry.points, index + 1);
+  });
+  return <>
+    {rewards && <>
+      <p>{first ? translatePage('Быстрый старт') + ' · ' + first.display_name + ' +' + first.bonus + ' TT' : translatePage('Бонус не начислен')}</p>
+      <CoinRules rules={rewards} />
+    </>}
+    <ol className="league-score-list">
+      {sorted.map(e => <li key={e.user_id}>
+        <strong>#{places.get(e.points)}</strong> {e.display_name}
+        {rewards && e.coins != null && <small>+{e.coins} TT</small>}
+        <b>{e.points}{translatePage(" очк.")}</b>
+      </li>)}
+      {!sorted.length && <li>{translatePage("Результатов этого этапа пока нет.")}</li>}
+    </ol>
+  </>;
 }
 
 export function LeaguePanel() {

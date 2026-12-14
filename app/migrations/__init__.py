@@ -4,18 +4,7 @@ import time
 
 from app.utils.process_lock import ProcessLock
 
-LATEST_VERSION = 8
-
-
-async def compatible_hub_schema(conn):
-    """The next four migrations only add tables. Permit rollback to this release."""
-    installed = await conn.execute_fetchall('SELECT version FROM schema_migrations ORDER BY version')
-    if [r[0] for r in installed] != list(range(1, 13)):
-        return False
-    expected = {'fan_preferences', 'tickets', 'ticket_posts', 'tt_ledger', 'tt_wallet', 'tt_items', 'tt_inventory'}
-    tables = await conn.execute_fetchall("SELECT name FROM sqlite_master WHERE type='table'")
-    return expected.issubset({row[0] for row in tables})
-
+LATEST_VERSION = 12
 
 
 async def migrate(database):
@@ -31,8 +20,6 @@ async def migrate(database):
         await conn.commit()
         applied = {r[0] for r in await (await conn.execute('SELECT version FROM schema_migrations')).fetchall()}
         if applied - set(range(1, LATEST_VERSION + 1)):
-            if await compatible_hub_schema(conn):
-                return
             raise RuntimeError('Database schema is newer than this application')
         if 1 not in applied:
             from app.migrations.legacy import initialize_legacy_schema
@@ -48,9 +35,13 @@ async def migrate(database):
         from app.migrations.race_recap import upgrade as race_recap_upgrade
         from app.migrations.companion import upgrade as companion_upgrade
         from app.migrations.privacy import upgrade as privacy_upgrade
+        from app.migrations.fan import upgrade as fan_upgrade
+        from app.migrations.support import upgrade as support_upgrade
+        from app.migrations.coins import upgrade as coins_upgrade
+        from app.migrations.shop import upgrade as shop_upgrade
         for version, upgrade in ((2, runtime_upgrade), (3, championship_upgrade), (4, home_favorites_upgrade),
                                  (5, language_upgrade), (6, race_recap_upgrade), (7, companion_upgrade),
-                                 (8, privacy_upgrade)):
+                                 (8, privacy_upgrade), (9, fan_upgrade), (10, support_upgrade), (11, coins_upgrade), (12, shop_upgrade)):
             if version in applied:
                 continue
             await conn.execute('BEGIN IMMEDIATE')
@@ -85,5 +76,5 @@ async def require_current(conn):
         version = (await (await conn.execute('SELECT MAX(version) FROM schema_migrations')).fetchone())[0]
     except Exception as exc:
         raise RuntimeError('Run python -m app.migrate before starting the application') from exc
-    if version != LATEST_VERSION and not await compatible_hub_schema(conn):
+    if version != LATEST_VERSION:
         raise RuntimeError('Database migration required: python -m app.migrate')

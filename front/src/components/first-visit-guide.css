@@ -230,3 +230,17 @@ html:has(.first-visit-setup) { overflow: hidden; }
     .app-shell:has(> .first-visit-setup) .home-screen[data-overview] .home-season-column { grid-row: 2; }
   }
 }
+.tt-step {display:grid;gap:6px;margin-bottom:8px;color:var(--design-muted);font:500 .875rem 'Space Grotesk',sans-serif}
+.tt-step progress {width:100%;height:5px;accent-color:var(--design-accent)}
+.companion-body .tt-panel,.settings-panel .tt-panel {border:0;padding:0}
+.tt-fan img {border-radius:50%;display:block}
+.tt-fan button[aria-pressed=true] {outline:2px solid var(--design-accent)}
+.companion-close:has(span) {flex:0 1 auto;padding:0 4px;gap:4px;font-size:.81rem}
+.companion-close:has(span) svg {flex:none}
+.first-visit-setup .tt-fan label:has(:focus-visible) {outline:0}
+.first-visit-setup .tt-fan .tt-row {flex-wrap:nowrap}
+.first-visit-setup .tt-fan .tt-row button {padding:4px;flex-shrink:1}
+.tt-panel.tt-fan img {max-width:100%;height:auto}
+.tt-panel.tt-fan label.tt-row {display:grid;grid-template-columns:auto 1fr;padding-block:6px}
+@media(prefers-reduced-motion:no-preference){.first-visit-setup .companion-body {animation:tt-entry .2s ease-out}}
+@keyframes tt-entry {from {transform:translateY(6px);opacity:.2}}

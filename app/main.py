@@ -14,7 +14,7 @@ from app.bot import create_bot_and_dispatcher
 from app.config import get_settings
 from app.db import db
 from app.f1_data import init_redis_cache, close_redis_cache
-from app.handlers import account_link, menu, start, races, drivers, teams, favorites, secret, settings, compare, feedback, groups, insights, telegram_features, guest, companion
+from app.handlers import tickets, account_link, menu, start, races, drivers, teams, favorites, secret, settings, compare, feedback, groups, insights, telegram_features, guest, companion
 from app.middlewares.error_logging import ErrorLoggingMiddleware
 from app.middlewares.language import LanguageMiddleware
 
@@ -108,6 +108,7 @@ async def main():
         groups.router,  # раньше start — для my_chat_member
         account_link.router,
         menu.router,  # navigation must win over year/feedback text-input states
+        tickets.router,
         insights.router,
         start.router,
         companion.router,

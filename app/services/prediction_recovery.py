@@ -183,6 +183,8 @@ async def apply(identifier, actor):
         for row in after['predictions']:
             await conn.execute('UPDATE race_predictions SET points=?,max_points=?,breakdown_json=?,scored_at=CURRENT_TIMESTAMP WHERE user_id=? AND season=? AND round=?',
                                (row['points'],row['max_points'],row['breakdown_json'],row['user_id'],candidate['season'],candidate['round']))
+        from app.services.coins import settle
+        await settle(conn,candidate['season'],candidate['round'])
         await conn.execute("UPDATE prediction_recovery SET state='applied',applied_by=?,applied_at=? WHERE id=?",(actor,time.time(),identifier))
         if summary.get('manual_evidence'):
             await conn.execute('INSERT INTO admin_audit_log(actor_user_id,action,details_json,created_at) VALUES(?,?,?,?)',

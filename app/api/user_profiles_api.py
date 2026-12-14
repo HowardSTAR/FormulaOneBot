@@ -50,7 +50,10 @@ async def finish_guide(data: ProfileGuideReceipt, user_id: int = Depends(require
 @router.get('/me/trophies')
 async def my_trophies(response: Response, user_id: int = Depends(require_hybrid_user_id)):
     response.headers['Cache-Control'] = 'no-store'
-    return await trophies.collection(user_id, owner=True)
+    from app.services.coins import receipt
+    result=await trophies.collection(user_id, owner=True)
+    notification=await receipt(profiles.db.conn,user_id)
+    return {**result,**({'coins':notification} if notification else {})}
 
 
 @router.post('/me/trophies/seen')

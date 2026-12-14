@@ -1,0 +1,116 @@
+.tt-token {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font:
+    650 1.05rem 'Space Grotesk',
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+  vertical-align: middle;
+}
+.tt-rules {
+  color: var(--design-muted);
+  font-size: 0.875rem;
+  line-height: 1.55;
+  max-width: 70ch;
+  margin-block: 6px;
+}
+.tt-rules summary {
+  cursor: pointer;
+  color: var(--design-ink);
+  padding-block: 11px;
+  min-height: 44px;
+  font-weight: 600;
+}
+.tt-rules p {
+  margin-block: 8px;
+}
+.tt-operation {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-block: 10px;
+  border-bottom: 1px solid var(--design-line);
+  font-variant-numeric: tabular-nums;
+}
+.tt-operation small {
+  display: block;
+}
+.tt-policy {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
+  gap: 12px;
+}
+.tt-policy label {
+  align-content: end;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .tt-award svg {
+    animation: coin-in 0.62s ease-out;
+  }
+}
+@keyframes coin-in {
+  from {
+    transform: translateY(12px) rotateY(-240deg);
+    opacity: 0;
+  }
+}
+
+.tt-item,
+.tt-preview {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 8px;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.tt-preview {
+  padding: 24px;
+  border-radius: 20px;
+}
+.tt-preview img,
+.tt-item img {
+  border-radius: 50%;
+}
+.tt-item > span {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  margin: 8px auto;
+  font:
+    700 1rem 'Space Grotesk',
+    sans-serif;
+}
+.tt-award {
+  position: fixed;
+  inset: calc(10px + var(--app-safe-top, 0px)) 12px auto;
+  margin: auto;
+  z-index: 1100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  width: fit-content;
+  max-width: calc(100% - 24px);
+  padding: 8px 14px;
+  background: var(--design-surface);
+  color: var(--design-ink);
+  box-shadow: var(--design-glass-shadow);
+  border: 1px solid var(--design-line);
+  border-radius: 16px;
+}
+.tt-award button {
+  background: none;
+  border: none;
+  color: inherit;
+  width: 44px;
+  height: 44px;
+  font-size: 1.5rem;
+  cursor: pointer;
+}

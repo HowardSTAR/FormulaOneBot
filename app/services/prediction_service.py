@@ -239,23 +239,28 @@ async def get_prediction_profile(user_id: int) -> dict[str, Any]:
 
 
 async def save_prediction_profile(user_id: int, display_name: str) -> dict[str, Any]:
-    name = " ".join(str(display_name or "").split())
-    if not 2 <= len(name) <= 40:
-        raise ValueError("Имя участника должно содержать от 2 до 40 символов")
     if not db.conn:
         await db.connect()
     async with db.transaction() as conn:
-        await conn.execute(
-            """
-            INSERT INTO prediction_profiles(user_id, display_name)
-            VALUES(?, ?)
-            ON CONFLICT(user_id) DO UPDATE SET
-                display_name = excluded.display_name,
-                updated_at = CURRENT_TIMESTAMP
-            """,
-            (int(user_id), name),
-        )
+        name = await write_prediction_name(conn,user_id,display_name)
     return {"display_name": name, "completed": True}
+
+
+async def write_prediction_name(conn,user_id,display_name):
+    name = " ".join(str(display_name or "").split())
+    if not 2 <= len(name) <= 40:
+        raise ValueError("Имя участника должно содержать от 2 до 40 символов")
+    await conn.execute(
+        """
+        INSERT INTO prediction_profiles(user_id, display_name)
+        VALUES(?, ?)
+        ON CONFLICT(user_id) DO UPDATE SET
+            display_name = excluded.display_name,
+            updated_at = CURRENT_TIMESTAMP
+        """,
+        (int(user_id), name),
+    )
+    return name
 
 
 async def get_user_prediction(user_id: int, season: int, round_num: int) -> dict[str, Any] | None:
@@ -362,6 +367,8 @@ async def save_user_prediction(
                 'WHERE user_id=? AND season=? AND round=?',
                 (json.dumps(title_answers, ensure_ascii=False), json.dumps(title_snapshot, ensure_ascii=False),
                  user_id, int(season), int(round_num)))
+        from app.services.coins import submitted
+        await submitted(conn,user_id,season,round_num,values,require_sprint,title_answers)
     from app.services.engagement import activate_saved
     await activate_saved(user_id, 'prediction', int(season), int(round_num), database=db)
     return {**normalized, 'championship': title_answers}
@@ -602,7 +609,9 @@ async def get_personal_prediction_review(user_id: int, season: int, round_num: i
         title_result = await confirmed_titles(int(season), int(round_num))
         if title_result:
             race_facts = {**(race_facts or {}), 'championship': title_result}
-    return {"season":season,"round":round_num,"event_name":actual["event_name"] if actual else f"Этап {round_num}",
+    from app.services.coins import round_details
+    reward=await round_details(db.conn,season,round_num,user_id)
+    return {**({"coins":reward} if reward else {}),"season":season,"round":round_num,"event_name":actual["event_name"] if actual else f"Этап {round_num}",
             "points":row["points"],"max_points":row["max_points"],"scored_at":row["scored_at"],
             "complete":complete,"items":items,
             "championship": title_answers, "race_facts": race_facts}
@@ -673,6 +682,8 @@ async def score_prediction_round(
                WHERE user_id = ? AND season = ? AND round = ?""",
             updates(),
         )
+        from app.services.coins import settle
+        await settle(conn,season,round_num)
 
     return {"max_points": max_points, "available_fields": available_fields, "scored": len(predictions)}
 
@@ -680,9 +691,14 @@ async def score_prediction_round(
 async def get_stage_top(season: int, round_num: int, limit: int = 3) -> list[dict[str, Any]]:
     if not db.conn:
         await db.connect()
-    async with db.conn.execute(
+    rows=await stage_top(db.conn,season,round_num,limit)
+    return [{k:v for k,v in row.items() if k!='user_id'} for row in rows]
+
+
+async def stage_top(conn,season,round_num,limit):
+    async with conn.execute(
         """
-        SELECT pp.display_name, rp.points, rp.max_points
+        SELECT rp.user_id, pp.display_name, rp.points, rp.max_points
         FROM race_predictions rp
         JOIN prediction_profiles pp ON pp.user_id = rp.user_id
         WHERE rp.season = ? AND rp.round = ? AND rp.points IS NOT NULL
@@ -710,6 +726,8 @@ async def get_prediction_leaderboard(season: int | None = None) -> dict[str, Any
     people = await identities(db)
     board["entries"] = [{**entry, **people[entry["user_id"]]} for entry in board["entries"]
                         if entry["user_id"] in people]
+    from app.services.prediction_social import add_history_stats
+    await add_history_stats(db.conn, board)
     return board
 
 

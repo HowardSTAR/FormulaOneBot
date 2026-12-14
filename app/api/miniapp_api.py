@@ -164,6 +164,8 @@ from app.api.boosty_api import router as boosty_router
 web_app.include_router(boosty_router)
 from app.api.user_profiles_api import router as user_profiles_router
 web_app.include_router(user_profiles_router)
+from app.api.hub_api import router as hub_router
+web_app.include_router(hub_router)
 web_app.include_router(admin_router)
 web_app.include_router(admin_tools_router)
 web_app.include_router(prediction_analytics_router)
@@ -505,6 +507,23 @@ async def api_prediction_leaderboard(user_id: int = Depends(get_prediction_user_
     return {**await get_prediction_leaderboard(season), "current_user_id": user_id}
 
 
+@web_app.get("/api/predictions/shared/{participant}/{season}/{round_num}")
+async def shared_review(participant: int, season: int, round_num: int, response: Response,
+                        user_id: int = Depends(get_prediction_user_id)):
+    from app.services.prediction_service import get_personal_prediction_review
+    response.headers["Cache-Control"] = "private, no-store"
+    allowed = await (await db.conn.execute("""
+        SELECT 1 FROM fan_preferences f JOIN users u ON u.id=f.user_id
+        JOIN race_predictions rp ON rp.user_id=f.user_id
+        JOIN prediction_round_results r ON r.season=rp.season AND r.round=rp.round
+        WHERE f.user_id=? AND f.publish_results=1 AND u.archived_at IS NULL
+          AND rp.season=? AND rp.round=? AND rp.points IS NOT NULL AND r.winner_driver IS NOT NULL
+    """, (participant,season,round_num))).fetchone()
+    if not allowed:
+        raise HTTPException(404)
+    return await get_personal_prediction_review(participant,season,round_num)
+
+
 @web_app.get("/api/predictions/mine/{season}/{round_num}")
 async def api_personal_prediction_review(season: int, round_num: int, response: Response,
                                         user_id: int = Depends(get_prediction_user_id)):
@@ -588,9 +607,19 @@ async def api_prediction_league_manage(league_id: int, data: LeagueActionRequest
 
 @web_app.post("/api/contact-admin")
 async def api_contact_admin(
-    data: AdminFeedbackRequest,
+    data: AdminFeedbackRequest, request: Request,
     user_id: Optional[int] = Depends(get_optional_user_id),
 ):
+    from app.services.hub import enabled
+    from app.api.auth_api import COOKIE_NAME
+    if enabled('tickets') and (user_id or request.cookies.get(COOKIE_NAME) or request.headers.get('authorization')):
+        # Legacy clients retain a working contact endpoint. Revalidate CSRF for signed-in writes.
+        from app.services.support import submit
+        uid=await get_prediction_user_id(request,request.headers.get('x-telegram-init-data'),
+            request.headers.get('authorization'),request.headers.get('x-csrf-token'),request.cookies.get(COOKIE_NAME))
+        key=hashlib.sha256(data.message.encode()).hexdigest()
+        tid=await submit(uid,'legacy:'+key+':'+str(int(datetime.now(timezone.utc).timestamp()/60)),category='other',body=data.message)
+        return {'status':'sent','id':tid}
     try:
         feedback_id = await send_admin_feedback(
             sender_name=data.sender_name,

@@ -34,6 +34,7 @@ ACTION_HANDLERS = {
     "favorites": ("favorites", "cmd_favorites", False),
     "settings": ("settings", "cmd_settings", True),
     "feedback": ("feedback", "cmd_feedback", True),
+    "wallet": ("tickets", "wallet", False),
 }
 
 

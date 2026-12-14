@@ -13,6 +13,8 @@ import './profile.css';
 import ProfileTrophies from './ProfileTrophies';
 import SupporterLeague from './SupporterLeague';
 import { trophyImage, type TrophyAward } from '../../helpers/trophies';
+import {paint,type Cosmetics} from '../../components/cosmetics'
+import Wallet from '../../components/Wallet';
 import ProfileGuide from './ProfileGuide';
 import { PROFILE_GUIDE_START } from '../../helpers/profileGuide';
 import { AUTH_CHANGED_EVENT } from '../../helpers/auth';
@@ -22,7 +24,7 @@ import '../index/home-controls.css';
 import './profile-controls.css';
 import './profile-backgrounds.css';
 
-type Person = { user_id: number; display_name: string; tier: number; tier_name: string; supporter: boolean; style: Style; avatar?: Avatar; avatar_options?: AvatarOptions; favorites?: ProfileFavoritesData };
+type Person = { cosmetics?:Cosmetics; user_id: number; display_name: string; tier: number; tier_name: string; supporter: boolean; style: Style; avatar?: Avatar; avatar_options?: AvatarOptions; favorites?: ProfileFavoritesData };
 type Prediction = { round: number; event_name: string | null; points: number | null; max_points: number | null; winner_driver: string; second_driver: string; third_driver: string; pole_driver: string; fastest_lap_driver: string; fourth_driver: string; fifth_driver: string; first_retirement_driver: string; safety_car: number; sprint_pole_driver: string | null; sprint_winner_driver: string | null };
 type Profile = Person & { is_owner: boolean; email?: string | null; email_verified?: boolean; profile_guide_seen?: boolean; season: number; seasons: number[]; best_prediction: Prediction | null; predictions: Prediction[]; records: { track_id: string; track_name: string; best_time_ms: number; attempts: number }[]; total_points: number; scored_rounds: number; options: Record<keyof Style, Record<string, number>> };
 const fields: [keyof Prediction, string][] = [['sprint_pole_driver', 'Спринт-поул'], ['sprint_winner_driver', 'Спринт-победа'], ['pole_driver', 'Поул'], ['winner_driver', 'Победитель'], ['second_driver', '2 место'], ['third_driver', '3 место'], ['fourth_driver', '4 место'], ['fifth_driver', '5 место'], ['fastest_lap_driver', 'Лучший круг'], ['first_retirement_driver', 'Первый сход'], ['safety_car', 'Машина безопасности']];
@@ -37,7 +39,7 @@ function Answers({ prediction }: { prediction: Prediction }) {
 function lapTime(ms: number) { return `${Math.floor(ms / 60000)}:${((ms % 60000) / 1000).toFixed(3).padStart(6, '0')}`; }
 
 export default function ProfilePage({ embedded = false }: { embedded?: boolean }) {
-  const { t: translatePage } = usePageLanguage();
+  const { t: translatePage,language } = usePageLanguage();
   const location = useLocation();
   const welcome = location.state as { registered?: boolean; emailSent?: boolean } | null;
   const { userId } = useParams();
@@ -100,15 +102,16 @@ export default function ProfilePage({ embedded = false }: { embedded?: boolean }
     {loading ? <div className="profile-state" role="status"><h1>{translatePage("Профиль")}</h1><p>{translatePage("Загружаем профиль…")}</p></div> : error ? <div className="profile-state"><h1>{authRequired ? translatePage("Твой профиль TurboTears") : translatePage("Профиль недоступен")}</h1><p role="alert">{translatePage(error)}</p>{authRequired ? <Link className="profile-panel-action" to="/account">{translatePage("Войти в аккаунт")}</Link> : <button type="button" className="profile-panel-action" onClick={() => setAuthVersion(value => value + 1)}>{translatePage("Повторить загрузку")}</button>}</div> : profile && style && <>
       {profile.is_owner && profile.email && !profile.email_verified && <EmailVerification key={profile.user_id} email={profile.email} emailSent={welcome?.emailSent} registered={welcome?.registered} />}
       <div className="profile-content">
-      <section className={`profile-hero${profile.is_owner ? ' profile-hero--owner' : ''} profile-bg-${style.background} profile-color-${style.color}`} aria-label={translatePage("Профиль участника")}>
+      <section style={paint(profile.cosmetics)} className={`profile-hero${profile.is_owner ? ' profile-hero--owner' : ''} profile-bg-${style.background} profile-color-${style.color}`} aria-label={translatePage("Профиль участника")}>
         {profile.is_owner ? <div className="profile-avatar-control"><button type="button" className={`profile-avatar profile-avatar-button profile-frame-${style.frame}`} aria-label={translatePage("Изменить аватар и оформление")} title={translatePage("Настроить гонщика и оформление профиля")} onClick={() => { setNotice(''); setAvatarOpen(true); }}><img src={avatarUrl(profile.avatar || defaultAvatar)} alt="" width="88" height="88" /></button></div> : <div className={`profile-avatar profile-frame-${style.frame}`}><img src={avatarUrl(profile.avatar || defaultAvatar)} alt={translatePage("Аватар гонщика")} width="88" height="88" /></div>}
-        <div className="profile-identity"><h1>{profile.display_name} {profile.supporter && <SupporterBadge tierName={profile.tier_name} large />}{trophyBadge && <span className="profile-trophy-badge" role="img" aria-label={`${trophyBadge.name}, ${trophyBadge.tier}${trophyBadge.season ? `, сезон ${trophyBadge.season}` : ''}`}><img src={trophyImage(trophyBadge.family,trophyBadge.level)} alt="" width="36" height="36" /></span>}</h1><p>{profile.tier_name}</p>
+        <div className="profile-identity"><h1>{profile.display_name} {profile.supporter && <SupporterBadge tierName={profile.tier_name} large />}{trophyBadge && <span className="profile-trophy-badge" role="img" aria-label={`${trophyBadge.name}, ${trophyBadge.tier}${trophyBadge.season ? `, сезон ${trophyBadge.season}` : ''}`}><img src={trophyImage(trophyBadge.family,trophyBadge.level)} alt="" width="36" height="36" /></span>}</h1><p>{profile.tier_name}</p>{profile.cosmetics?.title&&<strong>{language==='en'?profile.cosmetics.title.english:profile.cosmetics.title.name}</strong>}
         </div>
         {profile.is_owner && <div className="profile-sharing" role="group" aria-label={translatePage("Действия профиля")}><button type="button" className="profile-avatar-edit" aria-label={translatePage("Аватар и оформление")} title={translatePage("Аватар и оформление")} onClick={() => { setNotice(''); setAvatarOpen(true); }}>
           <svg viewBox="0 0 32 32" width="30" height="30" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M18 5a11 11 0 1 0 0 22h2a3 3 0 0 0 2-5c-1-1-1-3 1-4l2-1a6 6 0 0 0 3-5"/><circle cx="10" cy="12" r="1.3"/><circle cx="9" cy="19" r="1.3"/><circle cx="15" cy="9" r="1.3"/><path d="m19 17 9-12a1.8 1.8 0 0 1 3 2L21 19m-2-2c-5-1-2 6-6 6 4 3 9-1 8-4Z"/></svg>
         </button><button type="button" className="profile-guide-replay" onClick={() => window.dispatchEvent(new CustomEvent(PROFILE_GUIDE_START,{detail:{userId:profile.user_id}}))}>{translatePage("Возможности профиля")}</button><ShareButton label={translatePage("Поделиться профилем")} options={{kind:'profile',season:profile.season}}><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 15V3m-4 4 4-4 4 4M7 11H5v10h14V11h-2" /></svg></ShareButton></div>}
         <div className="profile-highlight"><span>{translatePage("ЛУЧШИЙ ПРОГНОЗ · ")}{profile.season}</span>{profile.best_prediction ? <><strong>{profile.best_prediction.points}<small> / {profile.best_prediction.max_points ?? '—'}{translatePage(" баллов")}</small></strong><p>{profile.best_prediction.event_name || translatePage("Этап {{0}}", [(profile.best_prediction.round)])}</p></> : <p>{translatePage("Первый результат ещё впереди")}</p>}</div>
       </section>
+      {profile.is_owner&&<Wallet avatar={profile.avatar||defaultAvatar} gear={profile.cosmetics} onChange={cosmetics=>setProfile({...profile,cosmetics})}/>}
       <section className="profile-season-block" aria-labelledby="profile-season-title">
       <div className="profile-season"><h2 id="profile-season-title">{translatePage("Сезон в цифрах")}</h2><div className="profile-season-picker"><span aria-hidden="true">{translatePage("Сезон")}</span><CustomSelect ariaLabel={translatePage("Сезон профиля")} value={profile.season} options={profile.seasons.map(year => ({ value: year, label: String(year) }))} onChange={year => setSeason(Number(year))} /></div></div>
       <div className="profile-stats"><div><strong>{profile.total_points}</strong><span>{translatePage("Баллов за сезон")}</span></div><div><strong>{profile.scored_rounds}</strong><span>{translatePage("Прогнозов с баллами")}</span></div><div><strong>{profile.records.length}</strong><span>{translatePage("Трасс с рекордами")}</span></div></div>

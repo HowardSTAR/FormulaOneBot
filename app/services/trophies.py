@@ -171,8 +171,11 @@ async def collection(user_id, owner=False, *, schedule=None, now=None):
                         continue
                     if family == 'rhythm' and (not calendar_known or level == 2 and not closed):
                         continue
-                    await conn.execute('''INSERT OR IGNORE INTO user_trophies(user_id,family,season,level)
+                    grant=await conn.execute('''INSERT OR IGNORE INTO user_trophies(user_id,family,season,level)
                         VALUES (?,?,?,?)''', (user_id, family, season if family == 'rhythm' else 0, level))
+                    if grant.rowcount and family != 'heart':
+                        from app.services.coins import reward
+                        await reward(conn,user_id,'achievement',award_id(family,season if family=='rhythm' else 0,level))
     rows = await (await db.conn.execute('SELECT * FROM user_trophies WHERE user_id=? ORDER BY earned_at,family,season,level', (user_id,))).fetchall()
     earned = {(r['family'], r['season'], r['level']): r for r in rows}
     families = []

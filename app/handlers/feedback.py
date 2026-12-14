@@ -20,7 +20,11 @@ class FeedbackState(StatesGroup):
 # --- 1. Вход в режим обратной связи ---
 @router.message(F.text == "📩 Связь с админом")
 async def cmd_feedback(message: Message, state: FSMContext):
-    await state.clear()  # Сбрасываем старые состояния, если были
+    await state.clear()
+    from app.services.hub import enabled
+    if enabled('tickets'):
+        from app.handlers.tickets import menu
+        return await menu(message)
 
     # Кнопка отмены (inline)
     cancel_kb = InlineKeyboardMarkup(inline_keyboard=[

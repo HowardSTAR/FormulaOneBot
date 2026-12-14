@@ -168,6 +168,7 @@ async def test_callbacks_reuse_actions_with_clicker_not_bot_identity(navigation,
 @pytest.mark.asyncio
 @pytest.mark.parametrize('kind', ['text', 'photo', 'video'])
 async def test_broadcast_feedback_button_accepts_message_and_media(navigation, monkeypatch, kind):
+    monkeypatch.setenv("TT_TICKETS","0")  # Compatibility path for deployments without tickets
     from app.handlers import feedback
     from app.utils.broadcast_draft import parse_buttons
     from app.utils.mini_app_links import destination_buttons
@@ -385,3 +386,66 @@ async def test_english_command_uses_saved_language_without_changing_callback_ids
     assert [button.callback_data.split(":")[-1] for button in buttons] == ["drivers", "teams"]
     assert BOT_LANGUAGE.get() == "ru"
     assert guest.parse_query("@F1HubBot next race", "F1HubBot") == ("next", [])
+
+
+@pytest.mark.asyncio
+async def test_ticket_confirmation_routing_and_closed_reply(navigation, db_session):
+    from app.handlers import tickets
+    from app.services import support
+    from app.db import get_or_create_user
+    from app.services.hub import one
+    from app.services.ticket_delivery import drain_tickets
+
+    bot, dispatcher, _, session = navigation
+    dispatcher.include_router(tickets.router)
+
+    async def click(data):
+        await dispatcher.feed_update(
+            bot, Update(update_id=len(session.methods) + 1, callback_query=clicked(bot, data))
+        )
+
+    await click("nav:action:feedback")
+    await click("tt:new")
+    categories = session.methods[-1].reply_markup.inline_keyboard
+    assert {row[0].callback_data for row in categories} >= {
+        "tt:create:" + key for key in support.CATEGORIES
+    }
+    await click("tt:create:predictions")
+    prompt = user_message(bot, "prompt").model_copy(
+        update={"message_id": len(session.methods), "from_user": BOT_AUTHOR}
+    )
+    await dispatcher.feed_update(bot, Update(update_id=22, message=user_message(bot, "ordinary")))
+    msg = user_message(bot, "question").model_copy(update={"reply_to_message": prompt})
+    await dispatcher.feed_update(bot, Update(update_id=23, message=msg))
+    confirm = session.methods[-1].reply_markup.inline_keyboard[0][0].callback_data
+    assert confirm.startswith("tt:confirm:")
+    assert not await one(db_session.conn, "SELECT 1 FROM tickets")
+    await click(confirm)
+    uid = await get_or_create_user(ACTOR.id)
+    first = (await support.inbox(uid))["items"][0]
+    assert first["category"] == "predictions"
+    second = await support.submit(uid, "second", body="separate ticket", category="data")
+    await click("tt:post:0:" + str(first["id"]))
+    reply_id = len(session.methods)
+    await click("tt:post:0:" + str(second))
+    old = user_message(bot, "prompt").model_copy(update={"message_id": reply_id, "from_user": BOT_AUTHOR})
+    additional = user_message(bot, "follow-up").model_copy(
+        update={"message_id": 42, "reply_to_message": old}
+    )
+    await dispatcher.feed_update(bot, Update(update_id=43, message=additional))
+    await click(session.methods[-1].reply_markup.inline_keyboard[0][0].callback_data)
+    assert len((await support.thread(uid, first["id"]))["posts"]) == 2
+    assert len((await support.thread(uid, second))["posts"]) == 1
+    admin = await get_or_create_user(100000001)
+    await support.submit(admin, "response", tid=first["id"], staff=True, body="answer", revision=2)
+    await drain_tickets(bot)
+    assert any(
+        isinstance(m, SendMessage) and m.chat_id == ACTOR.id and m.text.endswith("answer")
+        for m in session.methods
+    )
+    await support.submit(admin, "close", tid=first["id"], staff=True, action="close", revision=3)
+    await dispatcher.feed_update(
+        bot, Update(update_id=44, message=additional.model_copy(update={"message_id": 45}))
+    )
+    assert not await one(db_session.conn, "SELECT 1 FROM ticket_drafts")
+    assert (await support.thread(uid, first["id"]))["ticket"]["state"] == "closed"

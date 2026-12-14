@@ -34,6 +34,7 @@ async def run(*, broadcast_only: bool = False):
     from app.services.recap_chronicle import refresh_recent_race_control
     from app.services.pirelli_motorsport import INTERVAL as PIRELLI_INTERVAL, refresh_profiles
     from app.services.reminder_status import refresh_reminder_messages
+    from app.services.ticket_delivery import drain_tickets
     from app.services.telegram_outbox import drain, prune_payloads
     from app.services.weekly_race_notifications import check_and_notify_weekly_race
     from app.services.weekly_race_overtakes import dispatch_overtakes
@@ -94,6 +95,7 @@ async def run(*, broadcast_only: bool = False):
             async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10)) as http:
                 boosty = BoostyService(db)
                 jobs = [
+                    ("ticket_delivery", 10, drain_tickets, (bot,), {}, False),
                     ('calendar_sync', 3600, sync_calendars, (), {}, True),
                     ('pirelli_motorsport', PIRELLI_INTERVAL, refresh_profiles, (), {}, True),
                     ('recap_news', 900, refresh_recent_news, (), {}, True),

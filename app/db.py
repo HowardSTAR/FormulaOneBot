@@ -49,6 +49,7 @@ class Database:
                 await connection.execute("PRAGMA foreign_keys = ON;")
                 await connection.execute("PRAGMA busy_timeout = 30000;")
                 await connection.execute("PRAGMA journal_mode = WAL;")
+                await connection.create_function("casefold", 1, str.casefold, deterministic=True)
                 await connection.commit()
             except BaseException:
                 await connection.close()
@@ -737,6 +738,8 @@ async def save_reaction_score(telegram_id: int, time_ms: int, attempt: str) -> b
             "INSERT INTO reaction_leaderboard_scores (telegram_id, time_ms) VALUES (?, ?)",
             (tg_id, normalized_time),
         )
+        from app.services.coins import game_reward
+        await game_reward(conn,tg_id,'reaction',attempt)
     return True
 
 
@@ -806,6 +809,8 @@ async def save_race_game_score(
             return False
         from app.services.weekly_race_overtakes import record_overtakes
         await record_overtakes(conn, cursor.lastrowid)
+        from app.services.coins import game_reward
+        await game_reward(conn,tg_id,normalized_track,telemetry_json or '')
     return cursor.lastrowid if return_score_id else True
 
 
@@ -897,6 +902,8 @@ async def save_reflex_grid_score(
             """,
             (tg_id, normalized_mode, normalized_difficulty, normalized_score, normalized_time),
         )
+        from app.services.coins import game_reward
+        await game_reward(conn,tg_id,variant,attempt)
     return True
 
 

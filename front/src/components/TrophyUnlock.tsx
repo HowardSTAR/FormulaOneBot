@@ -3,11 +3,17 @@ import { apiRequest } from '../helpers/api';
 import { AUTH_CHANGED_EVENT, useAuthState } from '../helpers/auth';
 import { TROPHY_CHECK, TROPHY_UPDATED, mergeTrophyQueue, type TrophyAward, type TrophyCollection } from '../helpers/trophies';
 
+import {useLanguage} from '../helpers/language'
+import {Token} from './CoinRules'
+import {reasons} from './coins'
+
 const Celebration = lazy(() => import('./TrophyCelebration'));
 
 /** Listen to accepted results, not clicks or locally calculated game scores. */
 export default function TrophyUnlock() {
   const auth = useAuthState();
+  const {t}=useLanguage()
+  const [reward,setReward]=useState<TrophyCollection['coins']>()
   const [queue, setQueue] = useState<TrophyAward[]>([]);
   const [blocked, setBlocked] = useState(false);
   const dismissed = useRef(new Set<string>());
@@ -20,11 +26,20 @@ export default function TrophyUnlock() {
       void apiRequest<TrophyCollection>('/api/profiles/me/trophies').then(data => {
         if (!active || requestVersion !== version || !Array.isArray(data.pending)) return;
         if (subject !== data.user_id) { dismissed.current.clear(); subject = data.user_id; }
+        if(data.coins){
+          try{
+            const key='tt-receipt-'+data.user_id
+            if(Number(localStorage.getItem(key))<data.coins.id){
+              setReward(data.coins)
+              localStorage.setItem(key,String(data.coins.id))
+            }
+          }catch{/* Balance and history remain available in the profile. */}
+        }
         setQueue(mergeTrophyQueue(data.pending, dismissed.current));
         window.dispatchEvent(new CustomEvent(TROPHY_UPDATED, { detail: data }));
       }).catch(() => { /* Awards stay pending on the server for the next successful check. */ });
     };
-    const identityChanged = () => { identityEpoch.current=Symbol(); version++; subject = null; dismissed.current.clear(); setQueue([]); refresh(); };
+    const identityChanged = () => { identityEpoch.current=Symbol(); version++; subject = null; setReward(undefined); dismissed.current.clear(); setQueue([]); refresh(); };
     const visible = () => { if (document.visibilityState === 'visible') refresh(); };
     refresh();
     window.addEventListener(TROPHY_CHECK, refresh);
@@ -55,6 +70,13 @@ export default function TrophyUnlock() {
     ids.forEach(id => dismissed.current.add(id));
     setQueue(previous => previous.filter(award => !ids.includes(award.id)));
   }
+  const visible=auth.signedIn&&!blocked&&!queue.length
+  useEffect(()=>{
+    if(!visible||!reward)return
+    const timeout=setTimeout(()=>setReward(undefined),5500)
+    return ()=>clearTimeout(timeout)
+  },[visible,reward])
+  if(visible&&reward)return <div role="status" className="tt-award"><span>{t(reasons[reward.kind])} +{reward.amount}</span><Token value={reward.balance}/><button aria-label={t('Закрыть')} onClick={()=>setReward(undefined)}>×</button></div>
   return auth.signedIn && !blocked && queue.length > 0
     ? <Suspense fallback={null}><Celebration key={queue[0].id} award={queue[0]} remaining={queue.length} onAcknowledge={acknowledge} /></Suspense> : null;
 }

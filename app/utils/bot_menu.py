@@ -36,7 +36,7 @@ SECTIONS = {
     ]),
     "personal": ("👤 Моё", "Избранное, напоминания и обратная связь.", [
         [("⭐ Избранное", "nav:action:favorites"), ("⚙️ Настройки", "nav:action:settings")],
-        [("📩 Связь с админом", "nav:action:feedback")],
+        [("📩 Поддержка", "nav:action:feedback"), ("TT Coins", "nav:action:wallet")],
         [("← Главное меню", "nav:section:home")],
     ]),
     "predictions": ("🔮 Прогнозы", "Составьте прогноз, посмотрите свои очки или соревнуйтесь в лиге друзей.", [
@@ -76,6 +76,10 @@ def main_keyboard(language: str = "ru") -> ReplyKeyboardMarkup:
 def section_keyboard(section: str, web: InlineKeyboardMarkup | None = None, language: str = "ru") -> InlineKeyboardMarkup | None:
     rows = [[InlineKeyboardButton(text=menu_text(label, language), callback_data=data) for label, data in row]
             for row in SECTIONS[section][2]]
+    if section=='personal':
+        from app.services.hub import enabled
+        if not enabled('coins'):
+            rows=[[b for b in row if b.callback_data!='nav:action:wallet'] for row in rows]
     for row in rows:
         for button in row:
             if button.callback_data in {"nav:action:next", "nav:action:guide"}:

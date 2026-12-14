@@ -1,4 +1,9 @@
 import { useLanguage as usePageLanguage } from '../../helpers/language';
+import {CoinRules} from '../../components/CoinRules'
+import type {Policy} from '../../components/coins'
+import {paint,type Cosmetics} from '../../components/cosmetics'
+import AvatarPortrait from '../profile/AvatarPortrait';
+import type { Avatar } from '../profile/avatar';
 import { SelectField } from '../../components/CustomSelect';
 import { GlossaryText } from "../../components/GlossaryText";
 import { DriverPicker, type PickerDriver } from "../../components/DriverPicker";
@@ -60,10 +65,17 @@ type CurrentResponse = {
   championship?: ChampionshipContext | null;
 };
 type ScoringRule = { key: string; label: string; exact: number; offsets: [number, number, number] };
-type HistoryItem = { season: number; round: number; event_name?: string; short_code: string; points: number; max_points: number };
-type RoundColumn = { season: number; round: number; event_name: string; short_code: string; max_points: number };
+type HistoryItem = { stage_place: number; place_change?: number; coins?: number; season: number; round: number; event_name?: string; short_code: string; points: number; max_points: number };
+type RoundColumn = { rewards?: Policy; season: number; round: number; event_name: string; short_code: string; max_points: number };
 type LeaderboardEntry = {
   place: number;
+  cosmetics?: Cosmetics;
+  avatar?: Avatar;
+  team?: string;
+  public_profile?: boolean;
+  published?: boolean;
+  podiums: number;
+  place_change?: number;
   user_id: number;
   display_name: string;
   supporter?: boolean;
@@ -108,6 +120,19 @@ const BASE_DRIVER_FIELDS: Array<{ key: keyof Prediction; label: string; marker: 
   { key: "first_retirement_driver", label: "Первый сход", marker: "DNF" },
 ];
 
+function Countdown({deadline}: {deadline: number}) {
+  const { t } = usePageLanguage();
+  const [clock, tick] = useState(Date.now);
+  useEffect(() => {
+    const timer = window.setInterval(() => tick(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  const seconds = Math.ceil((deadline - clock) / 1000);
+  if (!Number.isFinite(seconds) || seconds <= 0) return null;
+  const pad = (n: number) => String(n % 60).padStart(2, '0');
+  return <span role="timer">{t("Осталось")} {Math.floor(seconds / 3600)}:{pad(Math.floor(seconds / 60))}:{pad(seconds)}</span>;
+}
+
 function deadlineText(value: string, locale: string, timeZone: string) {
   return new Intl.DateTimeFormat(locale, {
     timeZone, timeZoneName: 'short', year: 'numeric',
@@ -147,7 +172,11 @@ function PredictionsContent({ guest }: { guest: boolean }) {
   const [clock, setClock] = useState(() => Date.now());
   const [entries, setEntries] = useState<LeaderboardEntry[]>([]);
   const [currentUserId, setCurrentUserId] = useState<number | null>(null);
-  const [reviewRound, setReviewRound] = useState<RoundColumn | null>(null);
+  const [rules,policy]=useState<Policy>()
+  useEffect(()=>{void apiRequest<Policy>('/api/hub/rules').then(policy).catch(()=>{})},[])
+  const [selected, select] = useState<number>();
+  const participant = entries.find(e => e.user_id === selected);
+  const [reviewRound, setReviewRound] = useState<RoundColumn & { participant?: LeaderboardEntry } | null>(null);
   const [showAllStages, setShowAllStages] = useState(false);
   const [showStatistics, setShowStatistics] = useState(false);
   const [participantSearch, setParticipantSearch] = useState('');
@@ -307,8 +336,9 @@ function PredictionsContent({ guest }: { guest: boolean }) {
     : BASE_DRIVER_FIELDS;
   const groups = [
     ...(current?.has_sprint ? [{ id: 'sprint', title: 'Спринт', fields: SPRINT_DRIVER_FIELDS }] : []),
+    { id: 'qualifying', title: 'Квалификация', fields: BASE_DRIVER_FIELDS.filter(({key})=> key === 'pole_driver') },
     { id: 'finish', title: 'Финишная пятёрка', fields: BASE_DRIVER_FIELDS.filter(({ key }) => ['winner_driver', 'second_driver', 'third_driver', 'fourth_driver', 'fifth_driver'].includes(key)) },
-    { id: 'events', title: 'Другие события', fields: BASE_DRIVER_FIELDS.filter(({ key }) => ['pole_driver', 'fastest_lap_driver', 'first_retirement_driver'].includes(key)) },
+    { id: 'events', title: 'Другие события', fields: BASE_DRIVER_FIELDS.filter(({ key }) => ['fastest_lap_driver', 'first_retirement_driver'].includes(key)) },
   ];
   const formComplete = driverFields.every(({ key }) => Boolean(form[key])) && titleAnswersComplete(current?.championship, form.championship || {});
   const visibleRounds = [...rounds].sort((a,b) => b.round-a.round).slice(0, showAllStages ? rounds.length : 3);
@@ -337,6 +367,7 @@ function PredictionsContent({ guest }: { guest: boolean }) {
   const beforeOpening = Date.parse(current?.opens_at_utc || '') > now;
   const boundary = beforeOpening ? current?.opens_at_utc : current?.deadline_utc;
 
+  const delta = (n?: number) => n ? (n > 0 ? '↑' : '↓') + Math.abs(n) : '';
   return (
     <main className="predictions-page" aria-labelledby="predictions-title">
       <header className="predictions-hero">
@@ -346,7 +377,9 @@ function PredictionsContent({ guest }: { guest: boolean }) {
         {current?.status === "ok" && (
           <div className={`predictions-deadline ${current.is_open ? "is-open" : "is-closed"}`}>
             <HomeIcon name="clock" /><div><span>{current.is_open ? translatePage("Приём открыт до") : beforeOpening ? translatePage("Приём откроется") : translatePage("Приём закрыт")}</span>
-            <strong>{boundary ? deadlineText(boundary, locale, userTz) : translatePage("Время уточняется")}</strong></div>
+            <strong>{boundary ? deadlineText(boundary, locale, userTz) : translatePage("Время уточняется")}</strong>
+            {current.is_open && boundary && <Countdown deadline={Date.parse(boundary) - (current.clockOffset ?? 0)} />}
+            </div>
           </div>
         )}
         </div>
@@ -392,8 +425,10 @@ function PredictionsContent({ guest }: { guest: boolean }) {
             {current.profile.completed && current.drivers.length > 0 && <span className="prediction-completion">{current.prediction && !editable ? translatePage("Ваш прогноз") : translatePage("Выбрано {{0}} из {{1}} пилотов", [(filledFields), (driverFields.length)])}</span>}
           </div>
 
+          {rules&&<CoinRules rules={rules}/>}
+          {editable && current.profile.completed && <progress className="forecast-progress" aria-label={translatePage("Выбор пилотов")} value={filledFields} max={driverFields.length} />}
           {!current.drivers.length && <p className="predictions-message" role="status">{translatePage("Состав пилотов на этот сезон ещё не опубликован.")}</p>}
-          {current.has_sprint && current.drivers.length > 0 && <p className="predictions-message">{translatePage("Прогноз на спринт закрывается в начале спринт-квалификации.")}</p>}
+          {current.has_sprint && current.drivers.length > 0 && <p className="predictions-message">{translatePage("Прогноз на спринт закрывается в начале спринт-квалификации.")} {current.sprint_deadline_utc && deadlineText(current.sprint_deadline_utc, locale, userTz)}</p>}
           {!current.profile.completed && <ChampionshipForecast context={current.championship} season={current.season} drivers={current.drivers} answers={{}} conditionsOnly
             open={searchParams.get('championship') === '1'} onChange={() => {}} />}
           {!current.drivers.length && !current.prediction ? null : !current.profile.completed ? (
@@ -466,7 +501,7 @@ function PredictionsContent({ guest }: { guest: boolean }) {
             <label className="prediction-stage-filter">{translatePage("Рейтинг этапа ")}<SelectField value={stageRound} onChange={e => setStageRound(Number(e))}>
               <option value={0}>{translatePage("Выберите этап")}</option>{rounds.map(r => <option key={r.round} value={r.round}>{r.event_name}</option>)}
             </SelectField></label>
-            {stageRound > 0 && <StageScores entries={entries} round={stageRound} />}
+            {stageRound > 0 && <StageScores entries={entries} round={stageRound} rewards={rounds.find(r=>r.round===stageRound)?.rewards} />}
           </div>
           <div className="prediction-leaderboard-title">
             <div>
@@ -476,20 +511,32 @@ function PredictionsContent({ guest }: { guest: boolean }) {
             <div className="prediction-table-options"><button aria-pressed={showStatistics} onClick={() => setShowStatistics(v => !v)}>{translatePage("Статистика")}</button><button aria-pressed={showAllStages} onClick={() => setShowAllStages(v => !v)}>{showAllStages ? translatePage("Последние 3 этапа") : translatePage("Показать все этапы")}</button></div>
           </div>
           <div className="prediction-table-tools">
-            <label className="prediction-participant-search"><span className="home-sr-only">{translatePage("Найти участника")}</span><input type="search" name="participant" autoComplete="off" placeholder={translatePage("Имя участника…")} value={participantSearch} onChange={event => setParticipantSearch(event.target.value)} /></label>
+            <label className="prediction-participant-search"><span className="prediction-hidden">{translatePage("Найти участника")}</span><input type="search" name="participant" autoComplete="off" placeholder={translatePage("Имя участника…")} value={participantSearch} onChange={event => setParticipantSearch(event.target.value)} /></label>
             <label className="prediction-sort">{translatePage("Сортировка")}<SelectField value={leaderboardSort} onChange={value => setLeaderboardSort(value)}><option value="place">{translatePage("По месту")}</option><option value="wins">{translatePage("По победам")}</option><option value="average">{translatePage("По среднему баллу")}</option></SelectField></label>
             {entries.some(entry => entry.user_id === currentUserId) && <button type="button" className="prediction-find-me" onClick={revealMyRow}>{translatePage("Моя строка")}</button>}
           </div>
-          <p className="prediction-leaderboard-hint">{translatePage("Нажмите на очки в своей строке, чтобы открыть личный разбор прогноза. Другие участники его не видят.")}</p>
+          {participant && <section className="forecast-history">
+            <header>{participant.user_id===currentUserId||participant.public_profile?<Link to={participant.user_id===currentUserId?"/profile":`/profile/${participant.user_id}?season=${leaderboardSeason}`}>{participant.display_name} ↗</Link>:<strong>{participant.display_name}</strong>}
+              <button onClick={() => select(undefined)}>{translatePage("Закрыть")}</button></header>
+            {participant.history.length === 0 && <p>{translatePage("Нет результатов")}</p>}
+            {[...participant.history].reverse().map(h => {
+              const event = rounds.find(r => r.round === h.round);
+              const label = <><span>{h.event_name} {delta(h.place_change)}</span><b>#{h.stage_place} · {h.points} {translatePage("баллов")} {h.coins != null && `· ${h.coins} TT`}</b></>;
+              return event && (participant.published || participant.user_id === currentUserId)
+                ? <button key={h.round} onClick={() => setReviewRound({...event, participant: participant.user_id === currentUserId ? undefined : participant})}>{label}</button>
+                : <div key={h.round}>{label}</div>;
+            })}
+          </section>}
+          <p className="prediction-leaderboard-hint">{translatePage("Выберите имя для истории этапов. Стрелки показывают изменение места в сезоне.")}</p>
           <div className="prediction-leaderboard-scroll" role="region" aria-label={translatePage("Турнирная таблица прогнозов")} tabIndex={0}>
             <table>
-              <caption className="home-sr-only">{translatePage("Зачёт прогнозов сезона ")}{leaderboardSeason ?? current?.season}{translatePage(". Баллы этапов в вашей строке открывают личный разбор.")}</caption>
+              <caption className="prediction-hidden">{translatePage("Зачёт прогнозов сезона ")}{leaderboardSeason ?? current?.season}{translatePage(". Баллы этапов в вашей строке открывают личный разбор.")}</caption>
               <thead>
                 <tr>
                   <th scope="col" className="is-place">{translatePage("Место")}</th>
                   <th scope="col" className="is-name">{translatePage("Участник")}</th>
                   <th scope="col" className="is-total">{translatePage("Баллы")}</th>
-                  {showStatistics && <><th scope="col">{translatePage("Побед")}</th><th scope="col">{translatePage("Лучший")}</th><th scope="col">{translatePage("Средний")}</th><th scope="col">{translatePage("Этапы")}</th></>}
+                  {showStatistics && <><th scope="col">{translatePage("Побед")}</th><th scope="col">{translatePage("Подиумы")}</th><th scope="col">{translatePage("Лучший")}</th><th scope="col">{translatePage("Средний")}</th><th scope="col">{translatePage("Этапы")}</th></>}
                   {visibleRounds.map((roundInfo) => (
                     <th scope="col" key={`${roundInfo.season}-${roundInfo.round}`} title={roundInfo.event_name}>
                       <abbr title={roundInfo.event_name}>{roundInfo.short_code}</abbr>
@@ -504,10 +551,10 @@ function PredictionsContent({ guest }: { guest: boolean }) {
                   );
                   return (
                     <tr key={entry.user_id} id={entry.user_id === currentUserId ? 'prediction-my-row' : undefined} tabIndex={entry.user_id === currentUserId ? -1 : undefined} className={entry.user_id === currentUserId ? "is-current-user" : undefined}>
-                      <td className="is-place"><strong>{String(entry.place).padStart(2, "0")}</strong></td>
-                      <th scope="row" className="is-name"><Link to={`/profile/${entry.user_id}`} style={{ color: ({red:'var(--design-accent)',blue:'var(--design-wet)',gold:'var(--design-rating-outline)',mint:'var(--design-scale-high)'} as Record<string,string>)[entry.style?.color || ''] || 'inherit' }}>{entry.display_name}{entry.supporter && <SupporterBadge tierName={entry.tier_name} />}</Link>{entry.user_id === currentUserId && <small className="prediction-you">{translatePage("Это вы")}</small>}</th>
+                      <td className="is-place"><strong>{String(entry.place).padStart(2, "0")}</strong><small>{delta(entry.place_change)}</small></td>
+                      <th scope="row" className="is-name"><button className="forecast-name" onClick={() => {select(entry.user_id); requestAnimationFrame(() => document.querySelector('.forecast-history')?.scrollIntoView({block:'center'}));}} style={{ ...paint(entry.cosmetics),color: ({red:'var(--design-accent)',blue:'var(--design-wet)',gold:'var(--design-rating-outline)',mint:'var(--design-scale-high)'} as Record<string,string>)[entry.style?.color || ''] || 'inherit' }}>{entry.avatar && <span className="home-member-frame"><AvatarPortrait avatar={entry.avatar} /></span>}<span>{entry.display_name}{entry.cosmetics?.title&&<small>{locale==='en-GB'?entry.cosmetics.title.english:entry.cosmetics.title.name}</small>}{entry.team && <small>{entry.team}</small>}</span>{entry.supporter && <SupporterBadge tierName={entry.tier_name} />}</button>{entry.user_id === currentUserId && <small className="prediction-you">{translatePage("Это вы")}</small>}</th>
                       <td className="is-total"><strong>{entry.total_points}</strong></td>
-                      {showStatistics && <><td>{entry.wins}</td><td>{entry.best_points}</td><td>{entry.average_points.toFixed(1)}</td><td>{entry.rounds_scored}</td></>}
+                      {showStatistics && <><td>{entry.wins}</td><td>{entry.podiums}</td><td>{entry.best_points}</td><td>{entry.average_points.toFixed(1)}</td><td>{entry.rounds_scored}</td></>}
                       {visibleRounds.map((roundInfo) => {
                         const points = stagePoints.get(`${roundInfo.season}-${roundInfo.round}`);
                         return (
@@ -543,6 +590,7 @@ function PredictionsContent({ guest }: { guest: boolean }) {
           <span>{translatePage("Как начисляются баллы")}</span>
           <strong>{translatePage("До 37 баллов · со спринтом 43")}</strong>
         </summary>
+        {rules&&<CoinRules rules={rules}/>}
         <div className="prediction-rules-scroll" role="region" aria-label={translatePage("Правила начисления баллов")} tabIndex={0}>
           <table>
             <thead>
@@ -569,7 +617,7 @@ function PredictionsContent({ guest }: { guest: boolean }) {
         </div>
       </details>}
 
-      {reviewRound && <PersonalReview key={`${reviewRound.season}-${reviewRound.round}`} season={reviewRound.season} round={reviewRound.round} onClose={() => setReviewRound(null)} />}
+      {reviewRound && <PersonalReview participant={reviewRound.participant} key={`${reviewRound.season}-${reviewRound.round}`} season={reviewRound.season} round={reviewRound.round} onClose={() => setReviewRound(null)} />}
     </main>
   );
 }

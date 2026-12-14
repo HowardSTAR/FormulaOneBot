@@ -10,6 +10,7 @@ import { visibleInterval } from "../../helpers/visibleInterval";
 import { HomeIcon, type HomeIconName } from '../index/HomeIcon';
 import { useAuthState } from '../../helpers/auth';
 import { SettingsDayClock } from './SettingsDayClock';
+import FanSettings from '../../components/FanSettings';
 import './settings.css';
 import { Link, useBlocker } from 'react-router-dom';
 import { useHeroData } from '../../context/useHeroData';
@@ -204,6 +205,7 @@ function SettingsPage({ embedded = false }: { embedded?: boolean }) {
         <LanguageSwitch />
       </section>
 
+      {auth.signedIn&&<FanSettings/>}
       <section className="settings-panel settings-home" aria-labelledby="settings-home-heading">
         <h2 id="settings-home-heading">{t('Кто на главной')}</h2>
         <p>{t('Выберите двух пилотов и одну команду из избранного. Их очки и места появятся на главной — на компьютере и на телефоне.')}</p>

@@ -11,9 +11,11 @@ import { AdminControl } from './AdminControl';
 import { AdminRecapNews } from './AdminRecapNews';
 import { AdminPremium } from './AdminPremium';
 import './admin-workspace.css';
+import Economy from './Economy';
+import Tickets from '../../components/Tickets';
 import { AdminAudit } from './AdminAudit';
 
-const sections = [
+const allSections = [
   { id: 'control', label: 'Доставка', hint: 'Очередь, ошибки и статусы', description: '' },
   { id: 'recovery', label: 'Результаты прогнозов', hint: 'Проверка и пересчёт', description: 'Выберите этап или весь сезон. Сначала проверьте изменения, затем подтвердите применение.' },
   { id: 'notifications', label: 'Рассылки сайта', hint: 'Аудитория и предпросмотр', description: 'Подготовьте сообщение, проверьте получателей и подтвердите отправку. Telegram-рассылки здесь не запускаются.' },
@@ -21,6 +23,8 @@ const sections = [
   { id: 'users', label: 'Пользователи', hint: 'Поиск и доступ', description: 'Найдите аккаунт по имени, email или Telegram. Управление ролями доступно супер-администратору.' },
   { id: 'overview', label: 'Аналитика', hint: 'Аудитория и сценарии', description: '' },
   { id: 'games', label: 'Игры', hint: 'Рекорды и модерация', description: 'Статистика игровых результатов. Удаление рекордов требует отдельного подтверждения.' },
+  { id: 'economy', label: 'TT Coins', hint: 'Магазин', description: '' },
+  { id: 'tickets', label: 'Поддержка', hint: 'Обращения', description: '' },
   { id: 'audit', label: 'Журнал действий', hint: 'Кто и что изменил', description: 'Найдите изменение по периоду, автору, пользователю или типу действия.' },
   { id: 'tools', label: 'Справка и инструменты', hint: 'Дополнительные возможности', description: '' },
 ] as const;
@@ -75,6 +79,11 @@ export default function AdminPage() {
   const { t: translatePage } = usePageLanguage();
   const compact = useMediaQuery('(max-width: 600px)');
   const [params, setParams] = useSearchParams();
+  const [features, setFeatures] = useState<{tickets: boolean; coins: boolean}>();
+  useEffect(() => {
+    void apiRequest<{tickets: boolean; coins: boolean}>('/api/hub/features').then(setFeatures).catch(() => {});
+  }, []);
+  const sections = allSections.filter(({id}) => id === 'tickets' ? features?.tickets : id === 'economy' ? features?.coins : true);
   const tab = sections.find(section => section.id === params.get('section'))?.id || 'control';
   const season = Number(params.get('season'));
   const round = Number(params.get('round'));
@@ -392,6 +401,8 @@ export default function AdminPage() {
         </section>
       )}
 
+      {tab === "economy" && <Economy superadmin={identity?.role==="superadmin"} />}
+      {tab === "tickets" && <Tickets admin />}
       {tab === "audit" && <AdminAudit />}
       </div></div>
       {editingUser && (

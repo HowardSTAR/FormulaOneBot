@@ -1,0 +1,142 @@
+.tt-panel {
+  color: var(--design-ink);
+  background: var(--design-surface);
+  border: 1px solid var(--design-line);
+  border-radius: 20px;
+  padding: clamp(12px, 3vw, 24px);
+  margin-block: 16px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  display: grid;
+  gap: 14px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.tt-panel :is(button, input, textarea, select, .tt-link) {
+  font: inherit;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  min-height: 44px;
+  padding: 9px 12px;
+  border: 1px solid var(--design-control);
+  background: var(--design-surface);
+  color: inherit;
+  border-radius: 12px;
+}
+.tt-panel :is(button, .tt-link) {
+  cursor: pointer;
+  font-weight: 600;
+}
+.tt-panel :is(button:hover, button[aria-pressed='true'], .tt-link:hover) {
+  color: var(--design-accent);
+  background: var(--design-tint);
+}
+.tt-panel button.tt-primary {
+  color: var(--design-event-ink);
+  background: var(--design-event-bg);
+  border-color: transparent;
+}
+.tt-panel button:disabled {
+  cursor: wait;
+  opacity: 0.65;
+}
+.tt-panel :focus-visible {
+  outline: 3px solid var(--design-focus);
+  outline-offset: 2px;
+}
+.tt-panel small {
+  color: var(--design-muted);
+  font-size: 0.875rem;
+}
+.tt-panel label {
+  display: grid;
+  min-width: 0;
+  gap: 6px;
+}
+.tt-panel input[type='checkbox'] {
+  width: 20px;
+  min-height: 20px;
+  accent-color: var(--design-accent);
+}
+.tt-row,
+.tt-panel label.tt-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.tt-row > * {
+  min-width: 0;
+}
+.tt-panel .tt-list {
+  display: grid;
+  text-align: left;
+  gap: 5px;
+  border: none;
+  border-bottom: 1px solid var(--design-line);
+  border-radius: 0;
+  padding: 12px 0;
+}
+.tt-panel .tt-message {
+  max-width: 92%;
+  background: var(--design-bg);
+  padding: 12px;
+  border-radius: 14px;
+  white-space: pre-wrap;
+  justify-self: start;
+}
+.tt-panel .tt-message.mine {
+  background: var(--design-tint);
+  justify-self: end;
+}
+.tt-panel .tt-message img {
+  max-width: 100%;
+  height: auto;
+}
+.tt-panel [role='alert'] {
+  color: var(--design-accent);
+}
+.tt-panel h2,
+.tt-panel h3 {
+  margin: 0;
+  font:
+    600 1.2rem/1.3 'Space Grotesk',
+    sans-serif;
+}
+.tt-panel p {
+  margin: 0;
+  line-height: 1.45;
+}
+.tt-panel summary {
+  cursor: pointer;
+  min-height: 44px;
+  line-height: 1.5;
+}
+.tt-panel :is(form, fieldset) {
+  min-width: 0;
+  border: none;
+  padding: 0;
+  display: grid;
+  gap: 12px;
+}
+.tt-panel :is(fieldset, form) > * {
+  min-width: 0;
+}
+
+#root .tt-panel select {
+  --ui-select-bg: var(--design-surface);
+  --ui-select-menu-bg: var(--design-surface);
+  --ui-select-text: var(--design-ink);
+  --ui-select-border: var(--design-control);
+  color-scheme: inherit !important;
+}
+#root .tt-panel h2 {
+  text-transform: none;
+  letter-spacing: normal;
+}
+.contact-admin-page:has(.tt-panel) {
+  max-width: 46rem;
+}
+.settings-page .settings-panel:has(.tt-fan) {
+  margin-block: 16px;
+}

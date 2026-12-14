@@ -46,3 +46,7 @@ The isolated design preview uses these photographs:
 - [McLaren MCL38](https://commons.wikimedia.org/wiki/File:McLaren_MCL38.jpg), by Liauzh, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
 
 The entrant design preview includes short Russian adaptations of the Wikipedia articles [Lando Norris](https://en.wikipedia.org/wiki/Lando_Norris), [Oscar Piastri](https://en.wikipedia.org/wiki/Oscar_Piastri), and [McLaren](https://en.wikipedia.org/wiki/McLaren), under CC BY-SA 4.0. These snapshots describe historical facts through 2024; preview statistics remain illustrative and are labelled separately.
+
+## Circuit centerlines
+
+The optional 3D viewer uses normalized extracts of [f1-circuits](https://github.com/bacinger/f1-circuits), copyright © 2019–2025 Tomislav Bacinger, distributed under the [MIT license](/static/circuit/outlines.LICENSE.txt). A copy accompanies the generated outlines.

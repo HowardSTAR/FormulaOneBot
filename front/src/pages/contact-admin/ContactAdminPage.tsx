@@ -1,5 +1,7 @@
 import { useLanguage as usePageLanguage } from '../../helpers/language';
-import { type FormEvent, useRef, useState } from 'react';
+import Tickets from '../../components/Tickets';
+import {useAuthState} from '../../helpers/auth';
+import { useEffect, type FormEvent, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { BackButton } from '../../components/BackButton';
 import { HomeIcon } from '../index/HomeIcon';
@@ -9,6 +11,9 @@ import './contact-admin.css';
 
 export default function ContactAdminPage() {
   const { t: translatePage } = usePageLanguage();
+  const auth=useAuthState()
+  const [tickets,setTickets]=useState<boolean>()
+  useEffect(()=>{if(auth.signedIn)void apiRequest<{tickets:boolean}>('/api/hub/features').then(f=>setTickets(f.tickets)).catch(()=>setTickets(true))},[auth.signedIn])
   const [senderName, setSenderName] = useState('');
   const [senderContact, setSenderContact] = useState('');
   const [message, setMessage] = useState('');
@@ -56,6 +61,7 @@ export default function ContactAdminPage() {
     setSent(false);
   };
 
+  if(!auth.loaded || auth.signedIn && tickets!==false) return <main className="contact-admin-page"><BackButton/><h1>{translatePage('Поддержка')}</h1>{tickets?<Tickets/>:<p role="status">{translatePage('Загрузка…')}</p>}</main>
   return <main className="contact-admin-page">
     <BackButton>← <span>{translatePage("Назад")}</span></BackButton>
     <div className="contact-admin-layout">

@@ -6,7 +6,7 @@ import { PersonalReview } from './PersonalReview';
 import './season-progress.css';
 import { ShareButton } from '../../components/ShareButton';
 
-type Round = {season: number; round: number; event_name: string; points: number; max_points: number};
+type Round = {coins?: number;season: number; round: number; event_name: string; points: number; max_points: number};
 type Progress = {season: number; history: Round[]; best_points: number | null; average_points: number | null;
   place: number | null; place_change: number | null; gap_to_higher: number | null; previous_points: number | null; achievements: string[];
   categories: {label: string; exact: number; known: number}[];
@@ -57,7 +57,7 @@ export function SeasonProgress() {
       </details>
       {data.achievements.length > 0 && <div className="season-progress-achievements"><h4>{translatePage("Достижения")}</h4><ul>{data.achievements.map(achievement => <li key={achievement}><span aria-hidden="true">✦</span>{achievement}</li>)}</ul></div>}
       <section className="season-progress-history" aria-labelledby="season-rounds-title"><header><h4 id="season-rounds-title">{translatePage("Мои этапы")}</h4><span>{translatePage("Нажмите на этап для разбора")}</span></header>
-        <div className="season-progress-rounds">{[...data.history].reverse().map(r => <button key={`${r.season}:${r.round}`} onClick={() => setReview(r)}><span><small>{translatePage("Этап ")}{r.round}</small><span>{r.event_name || translatePage("Этап {{0}}", [(r.round)])}</span></span><strong>{r.points}<small> / {r.max_points}</small><span aria-hidden="true">↗</span></strong></button>)}</div>
+        <div className="season-progress-rounds">{[...data.history].reverse().map(r => <button key={`${r.season}:${r.round}`} onClick={() => setReview(r)}><span><small>{translatePage("Этап ")}{r.round}{r.coins!=null&&` · +${r.coins} TT`}</small><span>{r.event_name || translatePage("Этап {{0}}", [(r.round)])}</span></span><strong>{r.points}<small> / {r.max_points}</small><span aria-hidden="true">↗</span></strong></button>)}</div>
         {data.history.length === 0 && <p>{translatePage("Рассчитанные этапы появятся здесь после гонки.")}</p>}
       </section>
       <Link className="ui-action-link season-progress-next" to="/next-race">{translatePage("Следующий уик-энд →")}</Link>

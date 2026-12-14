@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { trackHomeEvent } from '../helpers/analytics';
 import { apiRequest } from '../helpers/api';
@@ -9,6 +9,10 @@ import {
   readOnboarding, saveOnboarding, type Channel, type CompanionPreferences, type Interest,
 } from '../helpers/onboarding';
 import './first-visit-guide.css';
+import {homeTeamIdentity} from '../pages/index/team-identity'
+import '../pages/index/home-team-colors.css'
+import {useFan,seedFan,saveFan,type Fan} from '../helpers/fan';
+const FanChoices=lazy(()=>import('./FanChoices'));
 
 const sessions = [
   { bit: 4, label: 'Гонка' }, { bit: 1, label: 'Практики FP1–FP3' },
@@ -40,9 +44,50 @@ export function FirstVisitGuide() {
   const accountMode = auth.signedIn && pref !== null;
   const [attempt, setAttempt] = useState(0);
 
+  const fan=useFan(auth.loaded && auth.signedIn)
+  useLayoutEffect(()=>{
+    const root=document.documentElement
+    if(!fan?.team_colors||!fan.team)return
+    const id=homeTeamIdentity('',fan.team)
+    if(id==='unknown')return
+    root.dataset.team=id
+    return ()=>{delete root.dataset.team}
+  },[fan])
+  const [draft,setDraft]=useState<Fan>()
+  const total=draft?4:2
+  const draftId=draft?.id
+  const draftKey=draftId?'guide-preferences-'+draftId:''
+  const started=useRef<number|undefined>(undefined)
+  useEffect(()=>{
+    if(!fan){started.current=undefined;setDraft(undefined);return}
+    if(!fan.first||started.current===fan.id||!['/','/profile'].includes(pathname))return
+    started.current=fan.id
+    setStep(fan.step)
+    setDraft(seedFan(fan))
+    setOpen(true)
+  },[fan,pathname])
+  useEffect(()=>{
+    if(!draft||!open||!draft.first)return
+    const timeout=setTimeout(()=>{try{sessionStorage.setItem('fan-'+draft.id,JSON.stringify(draft))}catch{/* optional */}},150)
+    return ()=>clearTimeout(timeout)
+  },[draft,open])
+  useEffect(()=>{
+    if(!draftKey||!open||!pref||!draft?.first||loading)return
+    try{sessionStorage.setItem(draftKey,JSON.stringify({interest,channel,sessions:sessionMask,topics,sound}))}catch{/* optional */}
+  },[draftKey,open,pref,draft?.first,loading,interest,channel,sessionMask,topics,sound])
+  async function advance(target:number,skip=false){
+    if(saving)return
+    if(!draft){setStep(target);return}
+    setSaving(true);setError('')
+    try{
+      const data=await saveFan({step:target,...skip?{}:step===2?{name:draft.name,nickname:draft.nickname,avatar:draft.avatar}:step===3?{season:draft.season,drivers:draft.drivers,team:draft.team||'',experience:draft.experience||'',team_colors:draft.team_colors}:{}})
+      if(skip&&step===2&&target>step)setDraft({...draft,name:data.name,nickname:data.nickname,avatar:data.avatar})
+      setStep(target)
+    }catch{setError('Не удалось сохранить настройки. Попробуйте ещё раз.')}finally{setSaving(false)}
+  }
   const replay = useEffectEvent(() => {
     trigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    setStep(1);
+    setDraft(fan?seedFan(fan):undefined);setStep(1);
     setError('');
     setOpen(true);
     setAttempt(value => value + 1);
@@ -69,11 +114,17 @@ export function FirstVisitGuide() {
       setSessionMask(current.reminder_sessions);
       setTopics(current.notification_topics);
       setSound(Boolean(current.notifications_enabled));
+      if(draftKey){
+        try{
+          const saved=JSON.parse(sessionStorage.getItem(draftKey)||'null')
+          if(saved){setInterest(saved.interest);setChannel(saved.channel);setSessionMask(saved.sessions);setTopics(saved.topics);setSound(saved.sound)}
+        }catch{/* fall back to server settings */}
+      }
     }).catch(() => {
       if (active) setError('Не удалось загрузить настройки. Попробуйте ещё раз.');
     }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [auth.loaded, auth.signedIn, open, attempt]);
+  }, [auth.loaded, auth.signedIn, open, attempt,draftKey]);
 
   useEffect(() => {
     if (!open) return;
@@ -100,7 +151,7 @@ export function FirstVisitGuide() {
 
   useEffect(() => {
     if (!open || !isHome) return;
-    if (step === 2) {
+    if (step === total) {
       if (window.matchMedia('(min-width: 900px)').matches) {
         document.querySelector('.app-content')?.scrollTo({ top: 0, behavior: 'instant' });
       }
@@ -119,7 +170,7 @@ export function FirstVisitGuide() {
     const observer = new MutationObserver(() => { if (reveal()) observer.disconnect(); });
     observer.observe(page, { childList: true, subtree: true });
     return () => observer.disconnect();
-  }, [open, isHome, step]);
+  }, [open, isHome, step,total]);
 
   const dismiss = useEffectEvent(() => { void finish(true); });
   useEffect(() => {
@@ -133,16 +184,20 @@ export function FirstVisitGuide() {
 
   async function finish(skip: boolean) {
     if (saving) return;
-    if (accountMode) {
+    if (accountMode || draft) {
       setSaving(true);
       setError('');
       try {
-        if (!skip || !pref.companion_interest) {
+        if (pref && (!skip || !pref.companion_interest)) {
           await apiRequest('/api/account/companion', skip ? { interest: 'skipped' } :
             { interest, channel, topics, sessions: sessionMask, sound }, 'POST');
         }
+        if(draft){
+          await saveFan({finish:skip?'skipped':'completed'})
+          try{sessionStorage.removeItem('fan-'+draft.id);sessionStorage.removeItem(draftKey)}catch{/* optional */}
+        }
       } catch {
-        if (!skip) {
+        if (!skip || draft) {
           setError('Не удалось сохранить настройки. Попробуйте ещё раз.');
           return;
         }
@@ -159,6 +214,8 @@ export function FirstVisitGuide() {
         destination?.focus({ preventScroll: true });
         trigger.current = null;
       });
+    } else if(draft){
+      window.location.replace(import.meta.env.BASE_URL)
     } else {
       navigate(accountMode && channel === 'web' ? '/notifications' : interests[interest].route);
     }
@@ -170,20 +227,22 @@ export function FirstVisitGuide() {
       setSessionMask(interest === 'weekend' ? 4 : 0);
       setTopics(interest === 'weekend' ? 1 : interest === 'predictions' ? 2 : 0);
     }
-    setStep(2);
+    void advance(2);
   }
 
   if (!open) return null;
   return <aside className="first-visit-guide first-visit-setup" aria-labelledby="companion-title" data-step={step}>
     <header className="companion-header">
       <h2 id="companion-title" ref={title} tabIndex={-1}>
-        {t(step === 1 ? 'Ваш путеводитель по уик-энду' : 'Уведомления по вашему выбору')}
+        {draft&&<small className="tt-step">{step} / {total} · TurboTears<progress max={total} value={step}/></small>}
+        {t(step===1?'Ваш путеводитель по уик-энду':step===total?'Уведомления по вашему выбору':step===2?'Ваш гонщик':'За кого болеете?')}
       </h2>
-      <button type="button" className="companion-close" aria-label={t('Закрыть знакомство')} disabled={saving} onClick={() => void finish(true)}>
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6" /></svg>
+      <button type="button" className="companion-close" aria-label={t(draft?'Пропустить всё':'Закрыть знакомство')} disabled={saving} onClick={() => void finish(true)}>
+        {draft&&<span>{t('Пропустить всё')}</span>}
+        <svg width="20"  height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6" /></svg>
       </button>
     </header>
-    <div className="companion-body" ref={body}>
+    <div className="companion-body" key={step} ref={body}>
       {step === 1 ? <>
         <p>{t('TurboTears подскажет время старта. В боте — напоминания, здесь — календарь, результаты и лиги.')}</p>
         <fieldset className="companion-choices">
@@ -193,7 +252,7 @@ export function FirstVisitGuide() {
             <span>{t(item.label)}</span>
           </label>)}
         </fieldset>
-      </> : accountMode ? <>
+      </> : draft&&step<total ? <Suspense fallback={<p role="status">{t('Загрузка…')}</p>}><FanChoices draft={draft} identity={step===2} update={patch=>setDraft({...draft,...patch})}/></Suspense> : accountMode ? <>
         <p>{t('Выберите события и канал. Интервалы напоминаний можно изменить в настройках.')}</p>
         <fieldset className="companion-choices companion-choices-grid">
           <legend>{t('О чём напоминать')}</legend>
@@ -230,10 +289,11 @@ export function FirstVisitGuide() {
       {error && <p role="alert">{t(error)} {auth.signedIn && !pref && <button type="button" onClick={() => setAttempt(value => value + 1)}>{t('Повторить загрузку')}</button>}</p>}
     </div>
     <div className="first-visit-actions">
-      {step === 2 && <button type="button" disabled={saving} onClick={() => setStep(1)}>{t('Назад')}</button>}
-      <button type="button" className="first-visit-primary" disabled={loading || saving || (step === 2 && auth.signedIn && !pref)}
-        onClick={() => step === 1 ? next() : void finish(false)}>
-        {t(step === 1 ? 'Дальше' : saving ? 'Сохраняем настройки…' : accountMode ? 'Сохранить' : 'Открыть раздел')}
+      {step > 1 && <button type="button" disabled={saving} onClick={() => void advance(step-1,true)}>{t('Назад')}</button>}
+      {draft&&step<total&&<button type="button" disabled={saving} onClick={()=>void advance(step+1,true)}>{t('Пропустить')}</button>}
+      <button type="button" className="first-visit-primary"  disabled={loading || saving || (step === total && auth.signedIn && !pref)}
+        onClick={() => step===1?next():step<total?void advance(step+1):void finish(false)}>
+        {t(step < total ? 'Дальше' : saving ? 'Сохраняем настройки…' : accountMode ? 'Сохранить' : 'Открыть раздел')}
       </button>
     </div>
   </aside>;

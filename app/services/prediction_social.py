@@ -1,6 +1,7 @@
 """Private season summaries and opt-in score-only leagues."""
-import secrets
 import json
+import secrets
+import time
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 
@@ -209,3 +210,80 @@ async def manage_league(user_id: int, league_id: int, action: str):
                 raise ValueError("Создатель не может покинуть собственную лигу")
             await conn.execute("DELETE FROM prediction_league_members WHERE league_id=? AND user_id=?", (league_id, user_id))
     return {"status": "ok"}
+
+
+async def add_history_stats(conn, board):
+    """Enrich only the read model. Shared GP positions follow StageScores."""
+    entries = board["entries"]
+    prefs = {
+        row["user_id"]: row
+        for row in await conn.execute_fetchall(
+            "SELECT user_id,team,season FROM fan_preferences WHERE publish_results=1"
+        )
+    }
+    from app.services.hub import enabled
+
+    public_profiles = {
+        r[0]
+        for r in await conn.execute_fetchall(
+            """SELECT DISTINCT s.owner_id FROM engagement_shares s
+        JOIN engagement_share_consents c ON c.token=s.token
+        WHERE s.kind='profile' AND s.revoked=0 AND s.expires>?""",
+            (time.time(),),
+        )
+    }
+    if enabled("coins"):
+        policies = {
+            r["round"]: json.loads(r["policy"])
+            for r in await conn.execute_fetchall(
+                "SELECT round,policy FROM tt_rounds WHERE season=? AND revision>0", (board["season"],)
+            )
+        }
+        for event in board["rounds"]:
+            if event["round"] in policies:
+                event["rewards"] = policies[event["round"]]
+    awards = (
+        {
+            (r["user_id"], r["round"]): r
+            for r in await conn.execute_fetchall(
+                "SELECT * FROM tt_awards WHERE season=?", (board["season"],)
+            )
+        }
+        if enabled("coins")
+        else {}
+    )
+    stages = {}
+    for entry in entries:
+        pref = prefs.get(entry["user_id"])
+        entry.update(
+            published=bool(pref),
+            public_profile=entry["user_id"] in public_profiles,
+            podiums=0,
+            team=pref["team"] if pref and pref["season"] == board["season"] else None,
+        )
+        for item in entry["history"]:
+            if (entry["user_id"], item["round"]) in awards:
+                award = awards[entry["user_id"], item["round"]]
+                item["coins"] = award["prize"] + award["bonus"]
+                if award["bonus"]:
+                    item["bonus"] = award["bonus"]
+            stages.setdefault(item["round"], []).append((entry, item))
+    previous = {}
+    for rnd in sorted(stages):
+        places = previous_places(entries, rnd + 1)
+        last_score = None
+        for index, (entry, item) in enumerate(sorted(stages[rnd], key=lambda pair: -pair[1]["points"]), 1):
+            if last_score != item["points"]:
+                position = index
+                last_score = item["points"]
+            item["stage_place"] = position
+            entry["podiums"] += int(position <= 3)
+            uid = entry["user_id"]
+            if uid in previous:
+                item["place_change"] = previous[uid] - places[uid]
+        if rnd == max(stages):
+            for entry in entries:
+                uid = entry["user_id"]
+                if uid in previous:
+                    entry["place_change"] = previous[uid] - entry["place"]
+        previous = places

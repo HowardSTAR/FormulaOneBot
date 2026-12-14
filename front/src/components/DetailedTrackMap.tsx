@@ -1,10 +1,11 @@
 import { useLanguage as usePageLanguage } from '../helpers/language';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { lazy,Suspense,useEffect, useRef, useState, type ReactNode } from 'react';
 import { getDetailedCircuit, type DetailedCircuit } from '../assets/detailedCircuits';
 import { resolveCircuitAsset } from '../assets/circuitAsset';
 import './detailed-track-map.css';
 import './circuit-sheet.css';
 
+const TrackViewer=lazy(()=>import('./TrackViewer'))
 const colors = ['#ee369f', '#ffd633', '#50baff'];
 function Diagram({ data, turns, zones, pit }: {data: DetailedCircuit; turns: boolean; zones: boolean; pit: boolean}) {
   const { t: translatePage } = usePageLanguage();
@@ -77,21 +78,22 @@ export function DetailedTrackMap({eventName, location, season, preview, triggerL
     const element = dialog.current;
     if (!element || element.open) return;
     setZoom(1); motion.current?.cancel(); element.showModal();
+    setSheetOpen(true);
     if (!sheet) return;
     element.querySelector<HTMLButtonElement>('.circuit-sheet-close')?.focus({ preventScroll: true });
     element.querySelector<HTMLElement>('.circuit-zoom-scroll')?.scrollTo({ top: 0, left: 0, behavior: 'instant' });
-    setSheetOpen(true);
     if (!reducedMotion()) motion.current = element.animate([
       { transform: 'translateY(100%)', opacity: 0 }, { transform: 'translateY(0)', opacity: 1 },
     ], { duration: 320, easing: 'cubic-bezier(.16,1,.3,1)' });
   };
+  const viewer=sheetOpen&&<Suspense fallback={null}><TrackViewer data={data} location={location||''}/></Suspense>
   if (!data) return preview ? <>
     <button type="button" className="circuit-map-launcher" onClick={open} aria-label={`${triggerLabel || 'Открыть карту'}: ${eventName}`}>
       {preview}<span className="circuit-map-launcher-label">{triggerLabel || <>⛶ {assetName === "Sepang Grand Prix" ? translatePage("Архивный контур Sepang") : translatePage("Контур · {{0}}", [(season)])}{translatePage(" · раскрыть")}</>}</span>
     </button>
     <dialog ref={dialog} {...dialogEvents} className={dialogClass} aria-label={triggerLabel ? `${triggerLabel}: ${eventName}` : translatePage("Карта {{0}}", [(eventName)])} onClick={e=>{if(e.target===e.currentTarget)close();}}>
       <header><strong>{dialogTitle || (sheet ? eventName : `${eventName} · ${season}`)}{sheet && <small>{season}</small>}</strong>{dismiss}</header>
-      <div className="circuit-zoom-scroll"><div className="circuit-fallback-map">{preview}</div>{pending}{children}</div>
+      <div className="circuit-zoom-scroll"><div className="circuit-fallback-map">{preview}</div>{pending}{viewer}{children}</div>
     </dialog>
   </> : pending;
   const [, , mapWidth, mapHeight] = data.viewBox.split(' ').map(Number);
@@ -119,7 +121,7 @@ export function DetailedTrackMap({eventName, location, season, preview, triggerL
         <button type="button" aria-label={translatePage("Увеличить карту")} disabled={zoom===3} onClick={()=>setZoom(v=>Math.min(3,v+.5))}>+</button>
         {dismiss}
       </div></header>
-      <div className="circuit-zoom-scroll">{controls}<div style={{width:`min(${zoom*100}%, ${zoom*70*mapWidth/mapHeight}dvh)`,margin:'0 auto'}}>{diagram}</div>{translatePage(description)}{children}</div>
+      <div className="circuit-zoom-scroll">{controls}<div style={{width:`min(${zoom*100}%, ${zoom*70*mapWidth/mapHeight}dvh)`,margin:'0 auto'}}>{diagram}</div>{viewer}{translatePage(description)}{children}</div>
     </dialog>;
   if (preview) return <>
     <button type="button" className="circuit-map-launcher" onClick={open} aria-label={`${triggerLabel || 'Открыть карту'}: ${eventName}`}>

@@ -66,6 +66,8 @@ async def identities(database=None):
             'avatar': {key: user['avatar_background' if key == 'background' else key]
                        if user['avatar_background' if key == 'background' else key] in choices
                        else profile_avatar.DEFAULT[key] for key, choices in profile_avatar.OPTIONS.items()}}
+    from app.services.shop import decorate
+    await decorate(database.conn,result)
     return result
 
 

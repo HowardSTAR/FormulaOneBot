@@ -423,6 +423,21 @@ class AccountLinkService:
 
     @staticmethod
     async def _transfer_related_data(conn, source_id: int, target_id: int) -> None:
+        from app.services.hub import one
+        # The immutable journal refers to a wallet, not to the login method.
+        source_wallet=await one(conn,'SELECT id FROM tt_wallet WHERE owner=?',(source_id,))
+        if source_wallet:
+            if await one(conn,'SELECT id FROM tt_wallet WHERE owner=?',(target_id,)):
+                raise LinkConflict('У обоих аккаунтов есть операции TT Coins. Для объединения обратитесь в поддержку.')
+            await conn.execute('UPDATE tt_wallet SET owner=? WHERE owner=?',(target_id,source_id))
+            await conn.execute('UPDATE tt_inventory SET user_id=? WHERE user_id=?',(target_id,source_id))
+        await conn.execute('UPDATE tickets SET owner=? WHERE owner=?',(target_id,source_id))
+        await conn.execute('UPDATE OR IGNORE ticket_queue SET recipient=? WHERE recipient=?',(target_id,source_id))
+        for table in ('tt_awards','tt_submissions'):
+            await conn.execute(f'UPDATE OR IGNORE {table} SET user_id=? WHERE user_id=?',(target_id,source_id))
+        await conn.execute('UPDATE OR IGNORE fan_preferences SET user_id=? WHERE user_id=?',(target_id,source_id))
+        await conn.execute("INSERT OR IGNORE INTO fan_preferences(user_id,guide_status) VALUES(?,'existing')",(target_id,))
+        await conn.execute("UPDATE fan_preferences SET guide_status='existing' WHERE user_id=? AND guide_status IS NULL",(target_id,))
         from app.services.trophies import transfer as transfer_trophies
         await transfer_trophies(conn, source_id, target_id)
         await conn.execute('''INSERT OR IGNORE INTO user_profile_guides(user_id,seen_at,status)

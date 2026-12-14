@@ -169,3 +169,21 @@ body:has(.design-shell) .root { max-width: none; margin: 0; padding: 0; }
 .game-season span { color: var(--design-muted); font-size: .9375rem; }
 #root .game-season select { color-scheme: inherit !important; }
 #root .game-season select:focus-visible { outline-color: var(--design-focus) !important; }
+
+/* Only a current-season selection activates the shared team palette. */
+:root[data-team] {
+  --design-accent: color-mix(in srgb,var(--home-team-accent) 46%,#101116);
+  --design-event-bg: var(--design-accent);
+  --design-event-ink: #fff;
+  --design-tint: color-mix(in srgb,var(--home-team-accent) 10%,var(--design-surface));
+  --design-focus: var(--design-accent);
+  accent-color: var(--design-accent);
+}
+:root[data-team][data-theme="dark"] {
+  --design-accent: color-mix(in srgb,var(--home-team-accent) 42%,white);
+  --design-event-ink: #101116;
+}
+:root[data-team] .profile-hero--owner { box-shadow:inset 0 3px var(--home-team-accent); }
+:root[data-team] :is(.drivers-entry,.constructors-entry):has(:is(.drivers-favorite,.constructors-favorite)) {
+  background:var(--design-tint);
+}
