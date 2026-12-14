@@ -3,6 +3,7 @@ export type DetailedCircuit = {
   sectors: string[]; pitLane: string; corners: [number, number, number][];
   zones: { name: string; path: string; description: string }[];
   detection: [number, number]; activation: [number, number]; finish: [number, number];
+  apex?: [number, number][]; timing?: [[number, number], [number, number]][];
   finishAngle: number; direction: string;
   detectionDescription: string; activationDescription: string; sectorDescription: string;
 };

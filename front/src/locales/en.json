@@ -3603,5 +3603,10 @@
   "Пропустить всё": "Skip all",
   "На весь экран": "Full screen",
   "Свернуть": "Minimize",
-  "Как заработать TT Coins": "How to earn TT Coins"
+  "Как заработать TT Coins": "How to earn TT Coins",
+  "Активация": "Activation",
+  "Архивная схема {{0}}. Зоны сезона {{1}} не подтверждены.": "Archive map from {{0}}. Zones for {{1}} are unconfirmed.",
+  "Зелёные точки отмечают детекцию, кольца — активацию. Границы участков и пит-лейн показаны условно. Точные привязки приведены на карте FIA.": "Green dots indicate detection, rings indicate activation. Zone boundaries and pit lane are schematic. See the FIA map for precise locations.",
+  "Архив {{0}}": "Archive {{0}}",
+  "Карта трассы": "Circuit map"
 }

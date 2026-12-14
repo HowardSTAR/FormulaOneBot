@@ -2,6 +2,7 @@ import { useLanguage as usePageLanguage } from '../../helpers/language';
 import { optionalNumber, timezoneName } from '../../helpers/presentation';
 import { useState, useEffect, useCallback, useMemo, useRef, useLayoutEffect } from "react";
 import { Link, useSearchParams } from "react-router-dom";
+import { DetailedTrackMap } from '../../components/DetailedTrackMap';
 import { AnimatedTrackMap } from "../../components/AnimatedTrackMap";
 import { BackButton } from "../../components/BackButton";
 import { YearSelect } from "../../components/YearSelect";
@@ -320,9 +321,10 @@ function SeasonPage() {
                   <p className="calendar-venue">{[selectedRace.location, selectedRace.country].filter(Boolean).filter((part, index, parts) => parts.indexOf(part) === index).join(', ')}</p>
                   <p className="calendar-round-status">{translatePage("Этап ")}{selectedRace.round}<span className={`calendar-status calendar-status--${selectedStatus}`}>{translatePage(calendarStatusLabel[selectedStatus ?? 'unknown'])}</span></p>
                 </div>
-                <div className="calendar-track" aria-hidden="true">
+                <div className="calendar-track">
+                  <DetailedTrackMap key={selectedRace.event_name+year} prefer3D eventName={selectedRace.event_name} location={selectedRace.location} season={year} preview={
                   <AnimatedTrackMap eventName={selectedRace.event_name} location={selectedRace.location} season={year}
-                    className="calendar-track-map" svgClassName="calendar-track-svg" loadingClassName="calendar-track-loading" fitRoute />
+                    className="calendar-track-map" svgClassName="calendar-track-svg" loadingClassName="calendar-track-loading" fitRoute />}/>
                 </div>
               </div>
               <div className="calendar-race-start">

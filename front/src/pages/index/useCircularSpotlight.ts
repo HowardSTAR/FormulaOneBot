@@ -18,6 +18,7 @@ export function useCircularSpotlight(count: number, active: number, wide: boolea
       if (!slide || !buffers[index]) return;
       const visual = slide.cloneNode(true) as HTMLElement;
       visual.className = 'home-spotlight-snapshot';
+      visual.querySelectorAll('dialog').forEach(element => element.remove());
       visual.removeAttribute('data-slide-index');
       visual.removeAttribute('inert');
       visual.querySelectorAll('[id], [aria-labelledby], [aria-describedby]').forEach(element => {

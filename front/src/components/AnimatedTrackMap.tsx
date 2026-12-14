@@ -40,8 +40,10 @@ export function AnimatedTrackMap({
   useEffect(() => {
     const controller = new AbortController();
 
-    fetch(`/static/circuit/${encodeURIComponent(assetName)}.svg`, { signal: controller.signal })
-      .then(async (response) => {
+    const source = ['Portuguese Grand Prix', 'Turkish Grand Prix'].includes(assetName)
+      ? import('../assets/courseMaps').then(({ outlineSvg }) => new Response(outlineSvg(assetName)))
+      : fetch(`/static/circuit/${encodeURIComponent(assetName)}.svg`, { signal: controller.signal });
+    source.then(async (response) => {
         if (!response.ok) throw new Error("Track map not found");
         const svg = await response.text();
         const document = new DOMParser().parseFromString(svg, 'image/svg+xml');

@@ -22,7 +22,11 @@
 .home-race-date > span { font-size: 1.125rem; font-weight: 550; overflow-wrap: anywhere; }
 .home-race-date strong { color: var(--design-accent); font-family: 'Space Grotesk', -apple-system, BlinkMacSystemFont, sans-serif; font-size: clamp(3rem, 10vw, 4.5rem); font-weight: 600; letter-spacing: -.035em; line-height: 1.1; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .home-ticket-timezone { font-size: .75rem; color: var(--design-muted); }
-.home-circuit { flex: 1 1 8rem; height: clamp(160px, 23vw, 280px); min-width: 0; opacity: 1; pointer-events: none; }
+.home-circuit { flex: 1 1 8rem; height: clamp(160px, 23vw, 280px); min-width: 0; opacity: 1; }
+.home-circuit .circuit-map-launcher { height: 100%; padding: 0 0 28px; }
+.home-circuit .circuit-map-launcher-label { inset: auto 0 4px; color: var(--design-ink); font-size: .75rem; font-weight: 600; }
+.home-track-scene { position: absolute; inset: 0 0 28px; pointer-events: none; }
+.home-track-scene canvas { width: 100%; height: 100%; display: block; filter: drop-shadow(0 6px 6px #0004); }
 .home-circuit-map, .home-circuit-svg { width: 100%; height: 100%; }
 .home-circuit-map { position: relative; margin-inline: auto; }
 .home-circuit-svg { position: relative; min-width: 0; min-height: 0; }

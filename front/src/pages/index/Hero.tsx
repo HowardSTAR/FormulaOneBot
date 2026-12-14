@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react';
 import { useLanguage as usePageLanguage } from '../../helpers/language';
 import { useLanguage } from '../../helpers/language';
 import { Link } from 'react-router-dom';
@@ -8,6 +9,8 @@ import type { NextRaceResponse, SessionItem } from '../../context/HeroDataContex
 import { countdownLabel, raceStart } from './home-session';
 import { HomeIcon } from './HomeIcon';
 import { RaceFlagBackdrop } from '../../components/RaceFlagBackdrop';
+
+const HomeCircuit = lazy(() => import('./HomeCircuit'));
 
 export default function Hero({ nextRace: race, schedule, userTz, loaded, onRetry }: {
   nextRace: NextRaceResponse | null; schedule: SessionItem[]; userTz: string; loaded: boolean; onRetry: () => void;
@@ -40,6 +43,7 @@ export default function Hero({ nextRace: race, schedule, userTz, loaded, onRetry
     : start ? Date.parse(start) > now ? countdownLabel(start, now, language) : t('Плановое время старта прошло')
     : t('Время старта уточняется');
 
+  const outline = race.event_name && <AnimatedTrackMap fitRoute eventName={race.event_name} location={race.location} season={race.season} className="home-circuit-map" svgClassName="home-circuit-svg" loadingClassName="home-circuit-loading" />;
   return <section className={`home-race race-flag-scene${inactive ? ' home-race--inactive' : ''}`} aria-labelledby="home-race-title">
     {!finished && <RaceFlagBackdrop country={race.country} eventName={race.event_name} />}
     <div className="home-race-copy">
@@ -56,8 +60,10 @@ export default function Hero({ nextRace: race, schedule, userTz, loaded, onRetry
           <small className="home-ticket-timezone">{formatTimezoneLabel(userTz, language)}</small>
         </time> : <><p className="home-race-unconfirmed">{t('Расписание уточняется')}</p><span className="home-ticket-timezone">{formatTimezoneLabel(userTz, language)}</span></>}
       </div>
-      {race.event_name && <div className="home-circuit" aria-hidden="true">
-        <AnimatedTrackMap fitRoute eventName={race.event_name} location={race.location} season={race.season} className="home-circuit-map" svgClassName="home-circuit-svg" loadingClassName="home-circuit-loading" />
+      {race.event_name && <div className="home-circuit">
+        {race.season ? <Suspense fallback={outline}>
+          <HomeCircuit key={race.event_name + race.season} eventName={race.event_name} location={race.location} season={race.season}>{outline}</HomeCircuit>
+        </Suspense> : outline}
       </div>}
     </div>}
     <div className="home-race-actions">

@@ -29,11 +29,19 @@ function outline(location: string) {
     });
   return outlines.then((data) => data[aliases[key] || key]);
 }
-export default function TrackViewer({ data, location }: { data: DetailedCircuit | null; location: string }) {
+export default function TrackViewer({
+  data,
+  location,
+  initialOpen = false,
+}: {
+  initialOpen?: boolean;
+  data: DetailedCircuit | null;
+  location: string;
+}) {
   const { t } = useLanguage();
   const [available, set] = useState(false);
   const [line, store] = useState<Outline>();
-  const [open, toggle] = useState(false);
+  const [open, toggle] = useState(initialOpen);
   const [error, fail] = useState(false);
   const [night, darken] = useState(true),
     [detail, expand] = useState(false);
@@ -59,7 +67,7 @@ export default function TrackViewer({ data, location }: { data: DetailedCircuit 
     };
   }, [data, location]);
   useEffect(() => {
-    if (!open) return;
+    if (!available || !open) return;
     let active = true;
     const fallback = () => {
       if (active) {
@@ -80,7 +88,7 @@ export default function TrackViewer({ data, location }: { data: DetailedCircuit 
       controls.current = null;
       show(false);
     };
-  }, [open, data, line]);
+  }, [available, open, data, line]);
   useEffect(() => {
     if (ready) controls.current?.change(camera, night, detail);
   }, [camera, night, detail, ready]);

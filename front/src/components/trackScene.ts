@@ -18,7 +18,13 @@ function sample(d: string) {
   return points;
 }
 
-export function mount(host: HTMLElement, data: DetailedCircuit | null, outline: number[][], onError: () => void) {
+export function mount(
+  host: HTMLElement,
+  data: DetailedCircuit | null,
+  outline: number[][],
+  onError: () => void,
+  preview = false,
+) {
   const lines = data ? data.sectors.map(sample) : [outline];
   const box = new T.Box3().setFromPoints(lines.flat().map(([x, y]) => new T.Vector3(x, 0, y)));
   const center = box.getCenter(new T.Vector3()),
@@ -27,7 +33,11 @@ export function mount(host: HTMLElement, data: DetailedCircuit | null, outline: 
   const scene = new T.Scene(),
     camera = new T.PerspectiveCamera(42, 1, 0.015, 140);
   const small = host.clientWidth < 600 || navigator.hardwareConcurrency <= 4;
-  const renderer = new T.WebGLRenderer({ antialias: !small, powerPreference: 'low-power' });
+  const renderer = new T.WebGLRenderer({
+    alpha: preview,
+    antialias: preview || !small,
+    powerPreference: 'low-power',
+  });
   const canvas = renderer.domElement;
   canvas.addEventListener('webglcontextlost', onError);
   host.append(canvas);
@@ -53,8 +63,8 @@ export function mount(host: HTMLElement, data: DetailedCircuit | null, outline: 
     scene.add(new T.Mesh(geometry, new T.MeshStandardMaterial({ color, roughness: 0.65 })));
   }
   lines.forEach((line, i) => {
-    road(line, 0.095, -0.07, '#414857');
-    road(line, 0.055, 0.01, data ? ['#ec4899', '#ffbf24', '#38bdf8'][i] : '#f65645');
+    road(line, preview ? 0.146 : 0.095, -0.09, '#414857');
+    road(line, preview ? 0.102 : 0.055, 0.01, data ? ['#ec4899', '#ffbf24', '#38bdf8'][i] : '#f65645');
   });
   const lap = new T.CatmullRomCurve3(
     lines.flatMap((l) => l.slice(0, -1)).map((p) => point(p)),
@@ -74,6 +84,7 @@ export function mount(host: HTMLElement, data: DetailedCircuit | null, outline: 
   scene.add(marker);
   const labels: { el: HTMLSpanElement; p: T.Vector3 }[] = [];
   function label(text: string, p: T.Vector3) {
+    if (preview) return;
     const el = document.createElement('span');
     el.textContent = text;
     host.append(el);
@@ -81,10 +92,25 @@ export function mount(host: HTMLElement, data: DetailedCircuit | null, outline: 
   }
   if (data) {
     road(sample(data.pitLane), 0.025, 0.04, '#e1e6eb');
-    for (const zone of data.zones) road(sample(zone.path), 0.019, 0.08, '#ff453a');
+    for (const zone of data.zones)
+      road(sample(zone.path), preview ? 0.04 : 0.025, preview ? 0.12 : 0.08, '#ff453a');
+    for (const [detect, activate] of data.timing ?? [[data.detection, data.activation]]) {
+      const dot = new T.Mesh(
+        new T.SphereGeometry(0.083, 10, 8),
+        new T.MeshBasicMaterial({ color: 0x00e99b }),
+      );
+      dot.position.copy(point(detect, 0.17));
+      const ring = new T.Mesh(new T.TorusGeometry(0.093, 0.028, 6, 16), dot.material);
+      ring.rotation.x = Math.PI / 2;
+      ring.position.copy(point(activate, 0.17));
+      scene.add(dot, ring);
+    }
     for (const [n, x, y] of data.corners) label(String(n), point([x, y], 0.18));
     label('⚑', point(data.finish, 0.25));
-    const stripe = new T.Mesh(new T.BoxGeometry(0.045, 0.04, 0.32), new T.MeshBasicMaterial({ color: 0xffffff }));
+    const stripe = new T.Mesh(
+      new T.BoxGeometry(0.045, 0.04, 0.32),
+      new T.MeshBasicMaterial({ color: 0xffffff }),
+    );
     stripe.position.copy(point(data.finish, 0.08));
     stripe.rotation.y = (-data.finishAngle * Math.PI) / 180;
     scene.add(stripe);
@@ -119,10 +145,38 @@ export function mount(host: HTMLElement, data: DetailedCircuit | null, outline: 
     renderer.render(scene, camera);
     const w = host.clientWidth,
       h = host.clientHeight;
+    const occupied: [number, number][] = [];
     for (const { el, p } of labels) {
       const v = p.clone().project(camera);
       el.hidden = v.z > 1 || v.z < -1 || mode === 'lap';
-      el.style.transform = `translate(${((v.x + 1) * w) / 2}px,${((1 - v.y) * h) / 2}px) translate(-50%,-50%)`;
+      if (el.hidden) continue;
+      const x = ((v.x + 1) * w) / 2,
+        y = ((1 - v.y) * h) / 2;
+      if (x < 0 || y < 0 || x > w || y > h) {
+        el.hidden = true;
+        continue;
+      }
+      // Reserve a small screen-space circle per label, independent of orbit angle.
+      let placed = false;
+      for (let i = 0; i < 57; i++) {
+        const r = i === 0 ? 0 : Math.ceil(i / 8) * 10;
+        const a = (i * Math.PI) / 4;
+        const u = x + r * Math.cos(a),
+          v = y + r * Math.sin(a);
+        if (
+          u < 10 ||
+          v < 10 ||
+          u > w - 10 ||
+          v > h - 10 ||
+          occupied.some(([px, py]) => (px - u) ** 2 + (py - v) ** 2 < 420)
+        )
+          continue;
+        occupied.push([u, v]);
+        el.style.transform = 'translate(' + u + 'px,' + v + 'px) translate(-50%,-50%)';
+        placed = true;
+        break;
+      }
+      el.hidden = !placed;
     }
   }
   function animate(now: number) {
@@ -163,6 +217,12 @@ export function mount(host: HTMLElement, data: DetailedCircuit | null, outline: 
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, small ? 1.25 : 1.75));
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
+    if (preview) {
+      const size = box.getSize(new T.Vector3()).multiplyScalar(scale);
+      const distance = 1.48 * Math.max(size.x / camera.aspect, size.z * 0.8) + size.z * 0.28;
+      camera.position.set(0, distance * 0.71, distance * 0.71);
+      camera.lookAt(controls.target);
+    }
     camera.updateProjectionMatrix();
     render();
   });
@@ -170,15 +230,19 @@ export function mount(host: HTMLElement, data: DetailedCircuit | null, outline: 
   controls.addEventListener('change', render);
   return {
     change(view: string, night: boolean, detail: boolean) {
-      scene.background = new T.Color(night ? '#101722' : '#dce7ec');
+      scene.background = preview ? null : new T.Color(night ? '#101722' : '#dce7ec');
       lamp.intensity = night ? 1.3 : 2.7;
       world.visible = detail;
       if (mode !== view) {
         mode = view;
-        controls.enabled = !['orbit', 'lap'].includes(mode);
+        controls.enabled = !preview && !['orbit', 'lap'].includes(mode);
         marker.visible = mode === 'lap';
         const corner = data?.corners.find(([n]) => 'turn' + n === view);
-        const target = corner ? corner.slice(1) : view === 'start' ? data?.finish : null;
+        const target = corner
+          ? (data?.apex?.[corner[0] - 1] ?? corner.slice(1))
+          : view === 'start'
+            ? data?.finish
+            : null;
         controls.target.copy(target ? point(target) : new T.Vector3());
         camera.zoom = 1;
         camera.updateProjectionMatrix();

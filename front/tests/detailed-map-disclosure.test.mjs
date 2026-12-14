@@ -29,12 +29,21 @@ test('reviewed map launches a closed dialog with controls and source',()=>{
   assert.match(html,/circuit-legend/);
 });
 test('unreviewed season and circuit show an honest contour fallback',()=>{
-  for(const [event,season] of [['Austrian Grand Prix',2025],['Spanish Grand Prix',2026]]){
+  for(const [event,season] of [['Austrian Grand Prix',2025],['Spanish Grand Prix',2025],['Unlisted Grand Prix',2026]]){
     const html=render(event,season);
     assert.match(html,/<dialog/);
     assert.match(html,/пока не проверена/);
     assert.doesNotMatch(html,/circuit-layer-controls|Детекция Overtake/);
   }
+});
+test('reviewed Madrid and archived Sakhir identify their respective reference years',()=>{
+  const madrid=render('Spanish Grand Prix',2026);
+  assert.match(madrid,/circuit-layer-controls/);
+  assert.doesNotMatch(madrid,/circuit-archive/);
+  const sakhir=render('Bahrain Grand Prix',2027);
+  assert.match(sakhir,/Архивная схема 2025.*2027 не подтверждены/);
+  assert.match(sakhir,/DRS/);
+  assert.doesNotMatch(sakhir,/Overtake/);
 });
 test('regular panel remains available for embedding',()=>{
   assert.match(render('Italian Grand Prix',2026,false),/Подробная карта трассы/);

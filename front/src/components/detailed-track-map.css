@@ -36,3 +36,7 @@
 .circuit-dialog details {line-height:1.6;margin-top:12px;}
 .race-details-track-svg {width:100%;height:100%;}
 @media(max-width:600px){.detailed-circuit{padding:16px;border-radius:18px;}.circuit-dialog{width:100vw;height:100dvh;max-height:100dvh;border-radius:0;padding:16px;}.circuit-legend{gap:10px;font-size:12px;}}
+.circuit-dialog:has(.tt-viewport) :is(.circuit-layer-controls,.circuit-2d),
+.circuit-dialog:has(.tt-viewport) .circuit-zoom-button {display:none;}
+.circuit-archive {margin-block:0 12px;color:inherit;font-size:.875rem;}
+.calendar-track .circuit-map-launcher-label {color:var(--design-ink);}

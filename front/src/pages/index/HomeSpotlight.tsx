@@ -103,6 +103,7 @@ export function HomeSpotlight({ season }: { season: number }) {
   }, [wide, auth.signedIn, viewport]);
   return <section className="home-spotlight" aria-label={translatePage("Гонка, пилоты и команда")} aria-roledescription={wide ? undefined : 'карусель'}>
     <div className="home-spotlight-viewport" ref={viewport} tabIndex={wide ? undefined : 0} aria-label={translatePage("Слайды гонки, пилотов и команды")} onKeyDown={event => {
+      if ((event.target as Element).closest('dialog')) return;
       if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') { event.preventDefault(); select(active + (event.key === 'ArrowRight' ? 1 : -1)); }
     }}>
       <div className="home-spotlight-buffer" aria-hidden="true" inert />
