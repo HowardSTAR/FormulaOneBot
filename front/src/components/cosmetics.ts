@@ -1,4 +1,13 @@
-export const categories = { frame: 'Рамки', title: 'Титулы', background: 'Фоны' };
+export const categories = {
+  frame: 'Рамки',
+  title: 'Титулы',
+  background: 'Фоны',
+  theme: 'Темы приложения',
+  livery: 'Раскраски болида',
+  helmet: 'Шлемы',
+  suit: 'Комбинезоны',
+  highlight: 'Выделение в рейтинге',
+};
 export const rarities = {
   common: 'Обычный',
   rare: 'Редкий',
@@ -6,7 +15,7 @@ export const rarities = {
   legendary: 'Легендарный',
   limited: 'Лимитированный',
 };
-export type Design = { name: string; english: string; color: string };
+export type Design = { rarity?: keyof typeof rarities; name: string; english: string; color: string };
 export type Cosmetics = Partial<Record<keyof typeof categories, Design>>;
 export type Item = Design & {
   id: number;

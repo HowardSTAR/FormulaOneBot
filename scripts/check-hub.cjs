@@ -2,7 +2,10 @@
 const assert = require('node:assert/strict');
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 (async () => {
-  const b = await chromium.launch({ channel: process.env.CHROME_CHANNEL, args: ['--enable-unsafe-swiftshader'] });
+  const b = await chromium.launch({
+    channel: process.env.CHROME_CHANNEL,
+    args: ['--enable-unsafe-swiftshader'],
+  });
   const failures = [];
   let p;
   try {
@@ -129,6 +132,32 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
       }
       await p.locator('.tt-token').first().waitFor();
       await p.locator('.tt-panel button[aria-expanded]').first().click();
+      await p.locator('.tt-item').first().waitFor();
+      await check('catalog');
+      const shelf = p.locator('.tt-shelf');
+      const defects = await shelf.locator('.tt-item').evaluateAll((cards) =>
+        cards
+          .filter((card) => {
+            const title = card.querySelector('strong'),
+              meta = card.querySelector('small'),
+              price = card.querySelector('.tt-price');
+            const rect = (node) => node.getBoundingClientRect();
+            return (
+              card.scrollWidth > card.clientWidth + 1 ||
+              rect(title).bottom > rect(meta).top + 1 ||
+              rect(meta).bottom > rect(price).top + 1 ||
+              rect(title).width < Math.min(82, card.clientWidth * 0.44)
+            );
+          })
+          .map((card) => card.innerText),
+      );
+      assert.deepEqual(defects, []);
+      if (process.env.TT_SHOTS) {
+        await shelf.scrollIntoViewIfNeeded();
+        await shelf.evaluate((el) => el.scrollIntoView({ block: 'start' }));
+        await p.waitForTimeout(300);
+        await p.screenshot({ path: process.env.TT_SHOTS + '/' + width + '.png' });
+      }
       await p.locator('.tt-item').first().click();
       await p.locator('.tt-preview').scrollIntoViewIfNeeded();
       assert.equal(await p.locator('html').getAttribute('data-team'), 'ferrari');
@@ -139,6 +168,28 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
         await p.locator('.tt-item').first().click();
         await p.locator('.tt-panel button.tt-primary').first().click();
         await p.locator('.tt-preview').waitFor({ state: 'detached' });
+        for (const kind of ['theme', 'livery', 'helmet', 'suit', 'highlight']) {
+          await p.locator('.tt-shop-tabs button').first().click();
+          await p.locator('.tt-shop-filters select').first().selectOption(kind);
+          const product = p.locator('.tt-item').first();
+          const itemId = await product.getAttribute('data-item');
+          await product.click();
+          await p.locator('.tt-shop button.tt-primary').click();
+          const acquired = p.locator('.tt-item[data-item="' + itemId + '"]');
+          await acquired.click();
+          await p.locator('.tt-shop button.tt-primary').click();
+          await acquired.waitFor();
+          assert.match(await acquired.innerText(), /Надето/);
+        }
+        assert.equal(await p.locator('html').getAttribute('data-paint'), 'equipped');
+        for (const part of ['suit', 'helmet'])
+          assert.match(
+            await p
+              .locator('.profile-hero .avatar-portrait-' + part)
+              .evaluate((el) => getComputedStyle(el).filter),
+            /hue-rotate/,
+          );
+        await check('equipment');
       }
       await go('/contact-admin');
       await p.locator('.tt-panel .tt-primary').first().click();
@@ -170,7 +221,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
     await p.getByText('Открыть в 3D').click();
 
     await p.locator('canvas').waitFor();
-    assert.ok(await p.locator('canvas').evaluate(canvas => canvas.width <= canvas.clientWidth * 1.25 + 1));
+    assert.ok(await p.locator('canvas').evaluate((canvas) => canvas.width <= canvas.clientWidth * 1.25 + 1));
     await p.locator('.tt-track').scrollIntoViewIfNeeded();
     await p.waitForTimeout(600);
     await p.getByText('На весь экран', { exact: false }).last().click();

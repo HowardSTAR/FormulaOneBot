@@ -198,3 +198,4 @@
   .profile-panel { outline: 1px solid var(--design-control); }
   .user-profile-page { --design-muted: var(--design-ink); }
 }
+.profile-avatar > .avatar-portrait { width:100%; height:100%; }

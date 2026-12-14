@@ -415,3 +415,39 @@ async def test_moderator_search_and_attachment_scope(db_session, monkeypatch):
     monkeypatch.setenv("TT_MODERATOR_IDS", "")
     with pytest.raises(HTTPException):
         await desk.media(5, tid, pid, True)
+
+
+async def test_collection_repeat_and_equipment_visibility(db_session):
+    from app.migrations.collections import OPENING_COLLECTION, install
+    from app.services import coins, shop
+
+    await users(db_session)
+    conn = db_session.conn
+    items = (await shop.catalog(1))["items"]
+    assert len(items) == 7 + len(OPENING_COLLECTION)
+    assert max(i["price"] for i in items if i["category"] in {"theme", "livery"}) < min(
+        i["price"] for i in items if i["category"] == "highlight"
+    )
+    async with db_session.transaction() as tx:
+        await tx.execute("UPDATE tt_items SET price=99 WHERE id=1")
+        await install(tx)
+        await coins.post(tx, 1, "event", "test", 1000, "test")
+    assert len((await shop.catalog(1))["items"]) == len(items)
+    assert (await one(conn, "SELECT price FROM tt_items WHERE id=1"))[0] == 99
+    people = {1: {"supporter": False, "tier": 0}, 2: {}}
+    for category in ("theme", "livery", "helmet", "suit", "highlight"):
+        i = next(i for i in items if i["category"] == category)
+        await shop.change(1, i["id"], "buy", 1, category)
+        await shop.change(1, i["id"], "equip", 1, category)
+    await shop.decorate(conn, people)
+    assert people[2] == {}
+    assert set(people[1]["cosmetics"]) == {"helmet", "suit", "highlight"}
+    assert not people[1]["supporter"] and people[1]["tier"] == 0
+    assert set(await shop.personal(conn, 1)) == {"theme", "livery"}
+    assert await shop.personal(conn, 2) == {}
+    themes = [i for i in items if i["category"] == "theme"]
+    await shop.change(1, themes[1]["id"], "buy", 1, "second")
+    await shop.change(1, themes[1]["id"], "equip", 1, "second")
+    assert (await shop.personal(conn, 1))["theme"] == themes[1]["color"]
+    await shop.change(1, themes[1]["id"], "remove", 1, "second")
+    assert "theme" not in await shop.personal(conn, 1)

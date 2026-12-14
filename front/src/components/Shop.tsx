@@ -1,8 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLanguage } from '../helpers/language';
 import { apiRequest } from '../helpers/api';
-import { categories, rarities, paint, type Item, type Catalog, type Cosmetics } from './cosmetics';
-import { avatarUrl, type Avatar } from '../pages/profile/avatar';
+import { categories, rarities, type Item, type Catalog, type Cosmetics } from './cosmetics';
+import { ProductArt } from './ProductArt';
+import { Token } from './CoinRules';
+import type { Avatar } from '../pages/profile/avatar';
 
 export default function Shop({
   avatar,
@@ -20,6 +22,17 @@ export default function Shop({
   const [filter, choose] = useState(''),
     [rarity, level] = useState('');
   const [selected, preview] = useState<Item>();
+  const panel = useRef<HTMLFieldSetElement>(null);
+  const last = useRef<number | null>(null);
+  useEffect(() => {
+    if (selected) {
+      last.current = selected.id;
+      panel.current?.querySelector<HTMLElement>('.tt-preview')?.focus();
+    } else if (last.current !== null) {
+      panel.current?.querySelector<HTMLElement>('[data-item="' + last.current + '"]')?.focus();
+      last.current = null;
+    }
+  }, [selected]);
   const [busy, wait] = useState(false);
   const [version, refresh] = useState(0);
   const title = (i: Item) => (language === 'en' ? i.english : i.name);
@@ -59,7 +72,15 @@ export default function Shop({
       inventory(true);
       choose('');
       level('');
-      onChange(Object.fromEntries(result.items.filter((i) => i.equipped).map((i) => [i.category, i])));
+      const equipped: Cosmetics = Object.fromEntries(
+        result.items.filter((i) => i.equipped).map((i) => [i.category, i]),
+      );
+      window.dispatchEvent(
+        new CustomEvent('tt-equipment', {
+          detail: { theme: equipped.theme?.color, livery: equipped.livery?.color },
+        }),
+      );
+      onChange(equipped);
     } catch {
       fail('Проверьте баланс и доступность предмета.');
     } finally {
@@ -69,6 +90,26 @@ export default function Shop({
   const items = data?.items.filter(
     (i) => (!owned || i.owned) && (!filter || filter === i.category) && (!rarity || rarity === i.rarity),
   );
+  const captions = {
+    theme: 'Тема',
+    livery: 'Болид',
+    helmet: 'Шлем',
+    suit: 'Комбинезон',
+    frame: 'Рамка',
+    title: 'Титул',
+    background: 'Фон',
+    highlight: 'Рейтинг',
+  };
+  const scope = (item: Item) =>
+    item.category === 'theme' || item.category === 'livery' ? 'Только для вас' : 'Видно другим';
+  const position = (item: Item) =>
+    item.category === 'theme'
+      ? 'На всех экранах приложения'
+      : item.category === 'livery'
+        ? 'В гонке Emerald Loop'
+        : item.category === 'highlight'
+          ? 'В таблице прогнозов'
+          : 'В профиле и рейтинге';
   return (
     <>
       {error && (
@@ -86,16 +127,27 @@ export default function Shop({
       )}
       {!data && !error && <p role="status">{t('Загрузка…')}</p>}
       {data && (
-        <fieldset disabled={busy}>
+        <fieldset className="tt-shop" ref={panel} disabled={busy} aria-label={t('Магазин')}>
           {selected ? (
             <>
-              <div className="tt-preview" style={paint({ ...gear, [selected.category]: selected })}>
-                <img src={avatarUrl(avatar)} width={88} height={88} alt="" />
-                <strong>{title(selected)}</strong>
+              <div
+                className="tt-preview"
+                tabIndex={-1}
+                role="group"
+                aria-label={t('Предпросмотр') + ' · ' + title(selected)}
+              >
+                <ProductArt avatar={avatar} gear={gear} item={selected} />
+                <div className="tt-preview-copy">
+                  <strong>{title(selected)}</strong>
+                  <small>
+                    {t(categories[selected.category])} · {t(rarities[selected.rarity])}
+                  </small>
+                  <span>
+                    {t(position(selected))} · {t(scope(selected))}
+                  </span>
+                  <Token value={data.balance} />
+                </div>
               </div>
-              <small>
-                {t(categories[selected.category])} · {t(rarities[selected.rarity])}
-              </small>
               <div className="tt-row">
                 <button onClick={() => preview(undefined)}>{t('Назад')}</button>
                 <button
@@ -113,13 +165,15 @@ export default function Shop({
             </>
           ) : (
             <>
-              <div className="tt-row">
+              <div className="tt-row tt-shop-tabs">
                 <button aria-pressed={!owned} onClick={() => inventory(false)}>
                   {t('Магазин')}
                 </button>
                 <button aria-pressed={owned} onClick={() => inventory(true)}>
                   {t('Инвентарь')}
                 </button>
+              </div>
+              <div className="tt-shop-filters">
                 <select aria-label={t('Категория')} value={filter} onChange={(e) => choose(e.target.value)}>
                   <option value="">{t('Все категории')}</option>
                   {Object.entries(categories).map(([v, k]) => (
@@ -137,23 +191,29 @@ export default function Shop({
                   ))}
                 </select>
               </div>
-              <div className="tt-policy">
+              <div className="tt-shelf">
                 {items?.map((item) => (
-                  <button key={item.id} className="tt-item" onClick={() => preview(item)}>
-                    <span style={paint({ [item.category]: item })}>
-                      {item.category === 'frame' ? (
-                        <img src={avatarUrl(avatar)} width="40" height="40" alt="" />
-                      ) : item.category === 'title' ? (
-                        'TT'
-                      ) : (
-                        ''
-                      )}
-                    </span>
+                  <button
+                    type="button"
+                    key={item.id}
+                    className="tt-item"
+                    data-item={item.id}
+                    onClick={() => preview(item)}
+                  >
+                    <ProductArt item={item} avatar={avatar} gear={gear} />
                     <strong>{title(item)}</strong>
                     <small>
-                      {t(categories[item.category])} · {t(rarities[item.rarity])}
+                      {t(captions[item.category])} · {t(rarities[item.rarity])}
                     </small>
-                    {item.equipped ? t('Надето') : item.owned ? t('В инвентаре') : item.price + ' TT'}
+                    <span className="tt-price">
+                      {item.equipped ? (
+                        t('Надето')
+                      ) : item.owned ? (
+                        t('В инвентаре')
+                      ) : (
+                        <Token value={item.price} />
+                      )}
+                    </span>
                   </button>
                 ))}
               </div>

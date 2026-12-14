@@ -5,6 +5,7 @@ import "./styles.css";
 import { trackScreen, trackAction } from '../../helpers/analytics';
 import { ShareComposer } from '../../components/ShareButton';
 import { pendingInvitation, rememberInvitation, sharingEvent, validShareToken, type ShareOptions } from '../../helpers/sharing';
+import { useFan } from '../../helpers/fan';
 import { useAuthState } from '../../helpers/auth';
 import { ThemeToggle } from "../../components/ThemeToggle";
 import { homeSectionPath } from '../../helpers/homeSections';
@@ -28,6 +29,9 @@ function RaceGamePage() {
   const navigate = useNavigate();
   const auth = useAuthState();
   const frame = useRef<HTMLIFrameElement>(null);
+  const paint = useFan(auth.loaded && auth.signedIn)?.personal?.livery ?? '';
+  const sendPaint = () => frame.current?.contentWindow?.postMessage({type:'f1hub-livery',color:paint},window.location.origin);
+  useEffect(sendPaint, [paint]);
   const [share, setShare] = useState<ShareOptions | null>(null);
   const search = new URLSearchParams(location.search);
   const challenge = search.get('challenge') || '';
@@ -123,6 +127,7 @@ function RaceGamePage() {
       ) : (
         <iframe
           ref={frame}
+          onLoad={sendPaint}
           className="race-game-frame"
           src={`/race-game/index.html${gameParams.size ? '?' + gameParams.toString() : ''}`}
           title={translatePage("Заезд на трассе")}

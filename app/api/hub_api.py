@@ -114,6 +114,7 @@ async def fan(uid: int = account):
     return {
         "id": uid,
         "season": year,
+        "personal": await shop.personal(db.conn, uid),
         "name": row["display_name"] or "",
         "nickname": row["nickname"] or "",
         "username": row["telegram_username"],
@@ -342,7 +343,7 @@ class Purchase(BaseModel):
 class Item(BaseModel):
     id: int = 0
     version: int = 0
-    category: Literal["title", "frame", "background"]
+    category: Literal["title", "frame", "background", "theme", "livery", "helmet", "suit", "highlight"]
     name: str = Field(min_length=2, max_length=40)
     english: str = Field(min_length=2, max_length=40)
     color: str = Field(pattern="^#[0-9a-fA-F]{6}$")

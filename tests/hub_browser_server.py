@@ -23,6 +23,7 @@ from app.api.hub_api import (
     router,
 )
 from app.db import db
+from app.services import coins
 from app.services import prediction_service as ps
 from app.services.profile_avatar import render
 
@@ -46,6 +47,7 @@ async def lifespan(_app):
             await conn.execute(
                 "INSERT INTO users(id,telegram_id,role,display_name) VALUES(1,11111,'admin','Alex')"
             )
+            await coins.post(conn, 1, 'event', 'test', 500, 'fixture')
         yield
     finally:
         await db.close()

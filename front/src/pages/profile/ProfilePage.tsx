@@ -6,7 +6,8 @@ import { BackButton } from '../../components/BackButton';
 import { ShareButton } from '../../components/ShareButton';
 import SupporterBadge from '../../components/SupporterBadge';
 import AvatarEditor, { type ProfileStyle as Style } from './AvatarEditor';
-import { avatarUrl, defaultAvatar, type Avatar, type AvatarOptions } from './avatar';
+import AvatarPortrait from './AvatarPortrait';
+import { defaultAvatar, type Avatar, type AvatarOptions } from './avatar';
 import { warmAvatarSprites } from './avatarSprites';
 import { ProfileFavorites, type ProfileFavoritesData } from './ProfileFavorites';
 import './profile.css';
@@ -103,7 +104,7 @@ export default function ProfilePage({ embedded = false }: { embedded?: boolean }
       {profile.is_owner && profile.email && !profile.email_verified && <EmailVerification key={profile.user_id} email={profile.email} emailSent={welcome?.emailSent} registered={welcome?.registered} />}
       <div className="profile-content">
       <section style={paint(profile.cosmetics)} className={`profile-hero${profile.is_owner ? ' profile-hero--owner' : ''} profile-bg-${style.background} profile-color-${style.color}`} aria-label={translatePage("Профиль участника")}>
-        {profile.is_owner ? <div className="profile-avatar-control"><button type="button" className={`profile-avatar profile-avatar-button profile-frame-${style.frame}`} aria-label={translatePage("Изменить аватар и оформление")} title={translatePage("Настроить гонщика и оформление профиля")} onClick={() => { setNotice(''); setAvatarOpen(true); }}><img src={avatarUrl(profile.avatar || defaultAvatar)} alt="" width="88" height="88" /></button></div> : <div className={`profile-avatar profile-frame-${style.frame}`}><img src={avatarUrl(profile.avatar || defaultAvatar)} alt={translatePage("Аватар гонщика")} width="88" height="88" /></div>}
+        {profile.is_owner ? <div className="profile-avatar-control"><button type="button" className={`profile-avatar profile-avatar-button profile-frame-${style.frame}`} aria-label={translatePage("Изменить аватар и оформление")} title={translatePage("Настроить гонщика и оформление профиля")} onClick={() => { setNotice(''); setAvatarOpen(true); }}><AvatarPortrait avatar={profile.avatar || defaultAvatar} gear={profile.cosmetics} alt="" /></button></div> : <div className={`profile-avatar profile-frame-${style.frame}`}><AvatarPortrait avatar={profile.avatar || defaultAvatar} gear={profile.cosmetics} alt={translatePage("Аватар гонщика")} /></div>}
         <div className="profile-identity"><h1>{profile.display_name} {profile.supporter && <SupporterBadge tierName={profile.tier_name} large />}{trophyBadge && <span className="profile-trophy-badge" role="img" aria-label={`${trophyBadge.name}, ${trophyBadge.tier}${trophyBadge.season ? `, сезон ${trophyBadge.season}` : ''}`}><img src={trophyImage(trophyBadge.family,trophyBadge.level)} alt="" width="36" height="36" /></span>}</h1><p>{profile.tier_name}</p>{profile.cosmetics?.title&&<strong>{language==='en'?profile.cosmetics.title.english:profile.cosmetics.title.name}</strong>}
         </div>
         {profile.is_owner && <div className="profile-sharing" role="group" aria-label={translatePage("Действия профиля")}><button type="button" className="profile-avatar-edit" aria-label={translatePage("Аватар и оформление")} title={translatePage("Аватар и оформление")} onClick={() => { setNotice(''); setAvatarOpen(true); }}>

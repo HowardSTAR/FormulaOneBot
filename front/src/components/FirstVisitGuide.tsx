@@ -53,6 +53,14 @@ export function FirstVisitGuide() {
     root.dataset.team=id
     return ()=>{delete root.dataset.team}
   },[fan])
+  useLayoutEffect(()=>{
+    const root=document.documentElement;
+    const color=fan?.personal?.theme;
+    if(!color || !/^#[a-f0-9]{6}$/i.test(color)) return;
+    root.style.setProperty('--tt-paint',color);
+    root.dataset.paint='equipped';
+    return ()=>{root.style.removeProperty('--tt-paint');delete root.dataset.paint};
+  },[fan?.personal?.theme]);
   const [draft,setDraft]=useState<Fan>()
   const total=draft?4:2
   const draftId=draft?.id

@@ -187,3 +187,23 @@ body:has(.design-shell) .root { max-width: none; margin: 0; padding: 0; }
 :root[data-team] :is(.drivers-entry,.constructors-entry):has(:is(.drivers-favorite,.constructors-favorite)) {
   background:var(--design-tint);
 }
+
+/* The bought palette takes precedence only while worn. Preserve the user's light/dark setting. */
+:root[data-paint="equipped"] {
+  --design-bg: color-mix(in srgb,var(--tt-paint) 5%,#f7f8fb);
+  --design-surface: color-mix(in srgb,var(--tt-paint) 2%,white);
+  --design-accent: color-mix(in srgb,var(--tt-paint) 43%,#0a0c12);
+  --design-tint: color-mix(in srgb,var(--tt-paint) 10%,var(--design-surface));
+  --design-focus: var(--design-accent);
+  --design-event-bg: var(--design-accent);
+  --design-event-ink: white;
+  --design-card-material: linear-gradient(130deg,var(--design-surface),var(--design-tint));
+  --design-glass-fill: color-mix(in srgb,var(--design-surface) 92%,transparent);
+  accent-color: var(--design-accent);
+}
+:root[data-paint="equipped"][data-theme="dark"] {
+  --design-bg: color-mix(in srgb,var(--tt-paint) 7%,#0d1016);
+  --design-surface: color-mix(in srgb,var(--tt-paint) 9%,#191b21);
+  --design-accent: color-mix(in srgb,var(--tt-paint) 47%,white);
+  --design-event-ink: #101116;
+}

@@ -4,6 +4,7 @@ import { AUTH_CHANGED_EVENT } from './auth';
 import type { Avatar } from '../pages/profile/avatar';
 
 export type Fan = {
+  personal?: { theme?: string; livery?: string };
   id: number;
   season: number;
   first: boolean;
@@ -45,11 +46,17 @@ export function useFan(active: boolean) {
       version++;
       set((e as CustomEvent<Fan>).detail);
     };
+    const equip = (e: Event) => {
+      const personal = (e as CustomEvent<Fan['personal']>).detail;
+      set((current) => (current ? { ...current, personal } : current));
+    };
     read();
+    window.addEventListener('tt-equipment', equip);
     window.addEventListener('tt-fan', change);
     window.addEventListener(AUTH_CHANGED_EVENT, read);
     return () => {
       version++;
+      window.removeEventListener('tt-equipment', equip);
       window.removeEventListener('tt-fan', change);
       window.removeEventListener(AUTH_CHANGED_EVENT, read);
     };
@@ -61,7 +68,8 @@ export function seedFan(fan: Fan) {
     const raw = sessionStorage.getItem('fan-' + fan.id);
     if (raw) {
       const saved: Fan = JSON.parse(raw);
-      if (saved.id === fan.id && saved.season === fan.season && fan.first) return { ...saved, step: fan.step };
+      if (saved.id === fan.id && saved.season === fan.season && fan.first)
+        return { ...saved, step: fan.step };
     }
   } catch {
     /* optional */

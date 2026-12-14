@@ -52,6 +52,14 @@ async def migrate(database):
             except BaseException:
                 await conn.rollback()
                 raise
+        from app.migrations.collections import install
+        await conn.execute("BEGIN IMMEDIATE")
+        try:
+            await install(conn)
+            await conn.commit()
+        except BaseException:
+            await conn.rollback()
+            raise
         # Keep the nine-column ui_events insert and schema version readable on rollback.
         await conn.execute("""CREATE TABLE IF NOT EXISTS ui_event_devices(
             event_id TEXT PRIMARY KEY REFERENCES ui_events(event_id) ON DELETE CASCADE,

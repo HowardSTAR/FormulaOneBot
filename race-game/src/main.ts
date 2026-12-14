@@ -1,5 +1,6 @@
 import { gameText, localizeGameMarkup } from './language';
 import Phaser from 'phaser'
+import { recolour } from './livery'
 import '../../front/src/assets/design-system.css'
 import './style.css'
 import { installMenuAccessibility } from './menuAccessibility'
@@ -482,6 +483,23 @@ class RaceScene extends Phaser.Scene {
     this.load.image('car', assetUrl('open-wheel-car.png'))
   }
 
+  applyLivery(colour: string): void {
+    // Update only the player's texture. The ghost, body dimensions and physics stay fixed.
+    this.car.setTexture('car').setDisplaySize(46,69)
+    const key='player-paint'
+    if (this.textures.exists(key)) this.textures.remove(key)
+    if (!colour) return
+    const paint=this.textures.createCanvas(key,192,288)
+    if (!paint) return
+    const ctx=paint.context
+    ctx.drawImage(this.textures.get('car').getSourceImage() as HTMLImageElement,0,0,192,288)
+    const image=ctx.getImageData(0,0,192,288)
+    recolour(image.data,colour)
+    ctx.putImageData(image,0,0)
+    paint.refresh()
+    this.car.setTexture(key).setDisplaySize(46,69)
+  }
+
   create(): void {
     drawTrack(this, selectedTrack)
 
@@ -561,6 +579,7 @@ class RaceScene extends Phaser.Scene {
     this.resetRace()
     this.updateCameraZoom()
     activeScene = this
+    if (livery) this.applyLivery(livery)
     ui.start.disabled = false
     ui.introLeaderboard.disabled = false
     ui.menuButton.disabled = false
@@ -989,6 +1008,15 @@ class RaceScene extends Phaser.Scene {
 }
 
 let activeScene: RaceScene | undefined
+let livery = ''
+window.addEventListener('message', event => {
+  if (window.parent === window || event.source !== window.parent || event.origin !== location.origin ||
+      event.data?.type !== 'f1hub-livery') return
+  const value = event.data.color
+  if (typeof value !== 'string' || (value && !/^#[a-f0-9]{6}$/i.test(value)) || livery === value) return
+  livery = value
+  activeScene?.applyLivery(livery)
+})
 
 const bindHoldButton = (id: string, control: TouchControl): void => {
   const button = $<HTMLButtonElement>(id)

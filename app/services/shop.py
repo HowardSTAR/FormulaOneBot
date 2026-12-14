@@ -110,13 +110,26 @@ async def edit(actor, data):
         await audit(conn, actor, "shop.edit", item=item, values=data.model_dump())
 
 
+async def personal(conn, uid):
+    """Only the account owner receives local theme and game choices."""
+    if not enabled("shop") or not enabled("coins"):
+        return {}
+    rows = await conn.execute_fetchall(
+        """SELECT i.category,i.color FROM tt_inventory v JOIN tt_items i ON i.id=v.item
+           WHERE v.user_id=? AND v.equipped=1 AND i.category IN ('theme','livery')""",
+        (uid,),
+    )
+    return {row["category"]: row["color"] for row in rows}
+
+
 async def decorate(conn, people):
     if not enabled("shop") or not enabled("coins"):
         return
-    rows = await conn.execute_fetchall("""SELECT v.user_id,i.category,i.color,i.name,i.english
-        FROM tt_inventory v JOIN tt_items i ON i.id=v.item WHERE v.equipped=1""")
+    rows = await conn.execute_fetchall("""SELECT v.user_id,i.category,i.color,i.name,i.english,i.rarity
+        FROM tt_inventory v JOIN tt_items i ON i.id=v.item WHERE v.equipped=1
+        AND i.category NOT IN ('theme','livery')""")
     for row in rows:
         if row["user_id"] in people:
             people[row["user_id"]].setdefault("cosmetics", {})[row["category"]] = {
-                k: row[k] for k in ("color", "name", "english")
+                k: row[k] for k in ("color", "name", "english", "rarity")
             }
