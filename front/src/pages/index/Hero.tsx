@@ -10,7 +10,7 @@ import { countdownLabel, raceStart } from './home-session';
 import { HomeIcon } from './HomeIcon';
 import { RaceFlagBackdrop } from '../../components/RaceFlagBackdrop';
 
-const HomeCircuit = lazy(() => import('./HomeCircuit'));
+const HomeCircuit = lazy(() => import('../../components/DetailedTrackMap').then(m => ({ default: m.DetailedTrackMap })));
 
 export default function Hero({ nextRace: race, schedule, userTz, loaded, onRetry }: {
   nextRace: NextRaceResponse | null; schedule: SessionItem[]; userTz: string; loaded: boolean; onRetry: () => void;
@@ -61,8 +61,8 @@ export default function Hero({ nextRace: race, schedule, userTz, loaded, onRetry
         </time> : <><p className="home-race-unconfirmed">{t('Расписание уточняется')}</p><span className="home-ticket-timezone">{formatTimezoneLabel(userTz, language)}</span></>}
       </div>
       {race.event_name && <div className="home-circuit">
-        {race.season ? <Suspense fallback={outline}>
-          <HomeCircuit key={race.event_name + race.season} eventName={race.event_name} location={race.location} season={race.season}>{outline}</HomeCircuit>
+        {race.season ? <Suspense fallback={null}>
+          <HomeCircuit key={race.event_name + race.season} eventName={race.event_name} location={race.location} season={race.season} preview={outline} prefer3D triggerLabel={t('Подробная схема')+' ↗'} />
         </Suspense> : outline}
       </div>}
     </div>}

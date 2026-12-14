@@ -32,6 +32,7 @@ export function AnimatedTrackMap({
     eventName: string;
     svg: string | null;
     error: boolean;
+    atlas?: boolean;
   }>({ eventName: "", svg: null, error: false });
   const trackContainerRef = useRef<HTMLDivElement>(null);
   const trackSvg = trackState.eventName === assetName ? trackState.svg : null;
@@ -40,15 +41,19 @@ export function AnimatedTrackMap({
   useEffect(() => {
     const controller = new AbortController();
 
-    const source = ['Portuguese Grand Prix', 'Turkish Grand Prix'].includes(assetName)
-      ? import('../assets/courseMaps').then(({ outlineSvg }) => new Response(outlineSvg(assetName)))
-      : fetch(`/static/circuit/${encodeURIComponent(assetName)}.svg`, { signal: controller.signal });
-    source.then(async (response) => {
-        if (!response.ok) throw new Error("Track map not found");
-        const svg = await response.text();
+    const load = async () => {
+      if (season) {
+        const { mapForEvent, outlineSvg } = await import('../assets/courseMaps');
+        if (mapForEvent(eventName, season, location)) return {svg: outlineSvg(assetName), atlas: true};
+      }
+      const response = await fetch(`/static/circuit/${encodeURIComponent(assetName)}.svg`, { signal: controller.signal });
+      if (!response.ok) throw new Error("Track map not found");
+      return {svg: await response.text(), atlas: false};
+    };
+    void load().then(({svg, atlas}) => {
         const document = new DOMParser().parseFromString(svg, 'image/svg+xml');
         if (document.querySelector('parsererror') || document.documentElement.localName !== 'svg' || !document.querySelector('path, polyline')) throw new Error('Invalid track map');
-        if (!controller.signal.aborted) setTrackState({ eventName: assetName, svg, error: false });
+        if (!controller.signal.aborted) setTrackState({ eventName: assetName, svg, atlas, error: false });
       })
       .catch(() => {
         if (!controller.signal.aborted) setTrackState({ eventName: assetName, svg: null, error: true });
@@ -57,7 +62,7 @@ export function AnimatedTrackMap({
     return () => {
       controller.abort();
     };
-  }, [assetName]);
+  }, [assetName, season, eventName, location]);
 
   useEffect(() => {
     if (trackError) onRevealComplete?.();
@@ -117,7 +122,7 @@ export function AnimatedTrackMap({
       if (length > longestLength) { longest = route; longestLength = length; }
     }
     const visibleRoutes = longest ? [longest] : [];
-    if (eventName === "Spanish Grand Prix") {
+    if (!trackState.atlas && eventName === "Spanish Grand Prix") {
       // The legacy Madrid SVG contains fragmented filled bands, not a route
       // centreline. Use a continuous schematic centreline in its 121 × 85 viewBox.
       const madrid = document.createElementNS("http://www.w3.org/2000/svg", "path");
@@ -183,7 +188,7 @@ export function AnimatedTrackMap({
       }).catch(() => { /* Unmounts and stage changes cancel the previous drawing. */ });
     }
     return () => { disposed = true; animations.forEach(animation => animation.cancel()); };
-  }, [trackSvg, eventName, onRevealComplete, fitRoute, animate]);
+  }, [trackSvg, trackState.atlas, eventName, onRevealComplete, fitRoute, animate]);
 
   return (
     <div className={`${className} animated-track-map`} aria-hidden="true">

@@ -39,4 +39,5 @@
 .circuit-dialog:has(.tt-viewport) :is(.circuit-layer-controls,.circuit-2d),
 .circuit-dialog:has(.tt-viewport) .circuit-zoom-button {display:none;}
 .circuit-archive {margin-block:0 12px;color:inherit;font-size:.875rem;}
-.calendar-track .circuit-map-launcher-label {color:var(--design-ink);}
+.calendar-track .circuit-map-launcher {padding:0 0 8px;}
+.calendar-track .circuit-map-launcher-label {display:block;position:static;color:var(--design-ink);padding-top:8px;overflow-wrap:anywhere;}

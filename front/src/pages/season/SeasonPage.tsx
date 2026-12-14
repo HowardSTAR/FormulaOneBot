@@ -322,7 +322,7 @@ function SeasonPage() {
                   <p className="calendar-round-status">{translatePage("Этап ")}{selectedRace.round}<span className={`calendar-status calendar-status--${selectedStatus}`}>{translatePage(calendarStatusLabel[selectedStatus ?? 'unknown'])}</span></p>
                 </div>
                 <div className="calendar-track">
-                  <DetailedTrackMap key={selectedRace.event_name+year} prefer3D eventName={selectedRace.event_name} location={selectedRace.location} season={year} preview={
+                  <DetailedTrackMap key={selectedRace.event_name+year} prefer3D triggerLabel={translatePage('Подробная схема')+' ↗'} eventName={selectedRace.event_name} location={selectedRace.location} season={year} preview={
                   <AnimatedTrackMap eventName={selectedRace.event_name} location={selectedRace.location} season={year}
                     className="calendar-track-map" svgClassName="calendar-track-svg" loadingClassName="calendar-track-loading" fitRoute />}/>
                 </div>

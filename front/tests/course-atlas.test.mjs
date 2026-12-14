@@ -26,6 +26,7 @@ test('All 27 venues in the two published calendars have numbered, sourced geomet
     const [x, y, w, h] = data.viewBox.split(' ').map(Number);
     for (const [, u, v] of data.corners) assert.ok(u > x && u < x + w && v > y && v < y + h, event);
     assert.ok(data.pitLane && data.direction && data.finish.every(Number.isFinite));
+    assert.equal(outlineSvg(event).match(/M/g)?.length, 1, 'one continuous stroke for ' + event);
     assert.doesNotMatch(outlineSvg(event), /undefined|NaN|Infinity/);
     if (data.timing) {
       assert.ok(data.timing.length && data.timing.flat(2).every(Number.isFinite));

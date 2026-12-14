@@ -38,5 +38,5 @@ export function mapForEvent(event: string, season: number, location?: string) {
 export function outlineSvg(event: string) {
   const data = courses.get(event);
   if (!data) throw new Error('Missing circuit');
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${data.viewBox}"><path fill="none" stroke="#fff" stroke-width="16" d="${data.sectors.join(' ')}"/></svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${data.viewBox}"><path fill="none" stroke="#fff" stroke-width="16" d="${data.sectors.join(' ').replaceAll(' M', ' L')}"/></svg>`;
 }

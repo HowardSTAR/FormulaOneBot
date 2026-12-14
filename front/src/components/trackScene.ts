@@ -23,7 +23,6 @@ export function mount(
   data: DetailedCircuit | null,
   outline: number[][],
   onError: () => void,
-  preview = false,
 ) {
   const lines = data ? data.sectors.map(sample) : [outline];
   const box = new T.Box3().setFromPoints(lines.flat().map(([x, y]) => new T.Vector3(x, 0, y)));
@@ -34,8 +33,7 @@ export function mount(
     camera = new T.PerspectiveCamera(42, 1, 0.015, 140);
   const small = host.clientWidth < 600 || navigator.hardwareConcurrency <= 4;
   const renderer = new T.WebGLRenderer({
-    alpha: preview,
-    antialias: preview || !small,
+    antialias: !small,
     powerPreference: 'low-power',
   });
   const canvas = renderer.domElement;
@@ -63,8 +61,8 @@ export function mount(
     scene.add(new T.Mesh(geometry, new T.MeshStandardMaterial({ color, roughness: 0.65 })));
   }
   lines.forEach((line, i) => {
-    road(line, preview ? 0.146 : 0.095, -0.09, '#414857');
-    road(line, preview ? 0.102 : 0.055, 0.01, data ? ['#ec4899', '#ffbf24', '#38bdf8'][i] : '#f65645');
+    road(line, 0.095, -0.09, '#414857');
+    road(line, 0.055, 0.01, data ? ['#ec4899', '#ffbf24', '#38bdf8'][i] : '#f65645');
   });
   const lap = new T.CatmullRomCurve3(
     lines.flatMap((l) => l.slice(0, -1)).map((p) => point(p)),
@@ -84,7 +82,6 @@ export function mount(
   scene.add(marker);
   const labels: { el: HTMLSpanElement; p: T.Vector3 }[] = [];
   function label(text: string, p: T.Vector3) {
-    if (preview) return;
     const el = document.createElement('span');
     el.textContent = text;
     host.append(el);
@@ -92,8 +89,7 @@ export function mount(
   }
   if (data) {
     road(sample(data.pitLane), 0.025, 0.04, '#e1e6eb');
-    for (const zone of data.zones)
-      road(sample(zone.path), preview ? 0.04 : 0.025, preview ? 0.12 : 0.08, '#ff453a');
+    for (const zone of data.zones) road(sample(zone.path), 0.025, 0.08, '#ff453a');
     for (const [detect, activate] of data.timing ?? [[data.detection, data.activation]]) {
       const dot = new T.Mesh(
         new T.SphereGeometry(0.083, 10, 8),
@@ -217,12 +213,6 @@ export function mount(
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, small ? 1.25 : 1.75));
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
-    if (preview) {
-      const size = box.getSize(new T.Vector3()).multiplyScalar(scale);
-      const distance = 1.48 * Math.max(size.x / camera.aspect, size.z * 0.8) + size.z * 0.28;
-      camera.position.set(0, distance * 0.71, distance * 0.71);
-      camera.lookAt(controls.target);
-    }
     camera.updateProjectionMatrix();
     render();
   });
@@ -230,12 +220,12 @@ export function mount(
   controls.addEventListener('change', render);
   return {
     change(view: string, night: boolean, detail: boolean) {
-      scene.background = preview ? null : new T.Color(night ? '#101722' : '#dce7ec');
+      scene.background = new T.Color(night ? '#101722' : '#dce7ec');
       lamp.intensity = night ? 1.3 : 2.7;
       world.visible = detail;
       if (mode !== view) {
         mode = view;
-        controls.enabled = !preview && !['orbit', 'lap'].includes(mode);
+        controls.enabled = !['orbit', 'lap'].includes(mode);
         marker.visible = mode === 'lap';
         const corner = data?.corners.find(([n]) => 'turn' + n === view);
         const target = corner

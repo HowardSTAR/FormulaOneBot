@@ -26,6 +26,23 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright'),
         country: 'Bahrain',
         race_start_utc: new Date(Date.now() + 86400000).toISOString(),
       };
+      if (path.endsWith('/seasons')) return r.fulfill({ json: { current: 2026, latest: 2027 } });
+      if (path.endsWith('/season'))
+        return r.fulfill({
+          json: {
+            season: 2027,
+            races: [
+              race,
+              {
+                ...race,
+                round: 2,
+                location: 'Portimão',
+                country: 'Portugal',
+                event_name: 'Portuguese Grand Prix',
+              },
+            ],
+          },
+        });
       return r.fulfill({
         json: path.endsWith('next-race')
           ? race
@@ -37,7 +54,19 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright'),
       });
     });
     await p.goto('http://127.0.0.1:5198/');
-    await p.locator('.home-spotlight-slide .home-track-scene canvas').waitFor();
+    const route = p.locator('.home-spotlight-slide .home-circuit .track-route-border');
+    await route.waitFor();
+    assert.ok(await route.evaluate((path) => path.getAnimations().length > 0));
+    assert.equal(await p.locator('.home-circuit canvas').count(), 0);
+    await p.waitForFunction(() =>
+      document.querySelector('.home-spotlight-slide .track-route-border.animation-complete'),
+    );
+    assert.equal(
+      await p.evaluate(() =>
+        performance.getEntriesByType('resource').some((r) => r.name.includes('trackScene')),
+      ),
+      false,
+    );
     await p.locator('.home-spotlight-slide .home-circuit .circuit-map-launcher').click();
     await p.locator('dialog[open] canvas').waitFor();
     assert.match(await p.locator('dialog[open] .circuit-archive').textContent(), /2025.*2027/);
@@ -46,6 +75,23 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright'),
     await p.keyboard.press('Escape');
     await p.locator('dialog[open]').waitFor({ state: 'detached' });
 
+    await p.goto('http://127.0.0.1:5198/season?year=2027&filter=all&round=1');
+    const calendar = p.locator('.calendar-track .track-route-border');
+    await calendar.waitFor();
+    const previous = await calendar.getAttribute('d');
+    await p.locator('button[aria-label*="Portuguese Grand Prix"][aria-pressed]').first().click();
+    await p.waitForFunction(
+      (old) => document.querySelector('.calendar-track .track-route-border')?.getAttribute('d') !== old,
+      previous,
+    );
+    await calendar.waitFor();
+    assert.ok(await calendar.evaluate((el) => el.getAnimations().length > 0));
+    assert.equal(await p.locator('.calendar-track canvas').count(), 0);
+    await p.locator('.calendar-track .circuit-map-launcher').click();
+    await p.locator('dialog[open] canvas').waitFor();
+    assert.equal(await p.locator('.tt-viewport span').count(), 16);
+    await p.keyboard.press('Escape');
+    await p.locator('dialog[open]').waitFor({ state: 'detached' });
     await p.goto('http://127.0.0.1:5198/circuit-preview.html');
     const cards = p.locator('.circuit-gallery-card');
     await cards.first().waitFor();
