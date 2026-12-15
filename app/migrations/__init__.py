@@ -4,7 +4,7 @@ import time
 
 from app.utils.process_lock import ProcessLock
 
-LATEST_VERSION = 13
+LATEST_VERSION = 12
 
 
 async def migrate(database):
@@ -39,11 +39,9 @@ async def migrate(database):
         from app.migrations.support import upgrade as support_upgrade
         from app.migrations.coins import upgrade as coins_upgrade
         from app.migrations.shop import upgrade as shop_upgrade
-        from app.migrations.telegram_blocks import upgrade as telegram_blocks_upgrade
         for version, upgrade in ((2, runtime_upgrade), (3, championship_upgrade), (4, home_favorites_upgrade),
                                  (5, language_upgrade), (6, race_recap_upgrade), (7, companion_upgrade),
-                                 (8, privacy_upgrade), (9, fan_upgrade), (10, support_upgrade), (11, coins_upgrade), (12, shop_upgrade),
-                                 (13, telegram_blocks_upgrade)):
+                                 (8, privacy_upgrade), (9, fan_upgrade), (10, support_upgrade), (11, coins_upgrade), (12, shop_upgrade)):
             if version in applied:
                 continue
             await conn.execute('BEGIN IMMEDIATE')
@@ -67,6 +65,9 @@ async def migrate(database):
             event_id TEXT PRIMARY KEY REFERENCES ui_events(event_id) ON DELETE CASCADE,
             device_type TEXT NOT NULL
         )""")
+        # Jenkins verifies that the preceding release can still open the migrated database.
+        from app.migrations.telegram_blocks import SCHEMA as telegram_blocks_schema
+        await conn.execute(telegram_blocks_schema)
         # Additive indexes are compatible with the previous schema reader.
         await conn.execute("""CREATE INDEX IF NOT EXISTS idx_telegram_cooldown
                               ON telegram_deliveries(next_attempt) WHERE error='rate_limited'""")
@@ -86,5 +87,8 @@ async def require_current(conn):
         version = (await (await conn.execute('SELECT MAX(version) FROM schema_migrations')).fetchone())[0]
     except Exception as exc:
         raise RuntimeError('Run python -m app.migrate before starting the application') from exc
-    if version != LATEST_VERSION:
+    blocks_table = await (await conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='telegram_blocks'"
+    )).fetchone()
+    if version != LATEST_VERSION or blocks_table is None:
         raise RuntimeError('Database migration required: python -m app.migrate')
