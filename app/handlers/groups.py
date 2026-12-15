@@ -24,6 +24,22 @@ def _is_group(chat_type: ChatType) -> bool:
     return chat_type in GROUP_TYPES
 
 
+async def restore_private_delivery(handler, message, data):
+    # A private message (including /start with a deep link) proves renewed access.
+    if message.chat.type == ChatType.PRIVATE and message.from_user and message.from_user.id == message.chat.id:
+        from app.services.telegram_outbox import set_private_block
+        await set_private_block(message.chat.id, False)
+    return await handler(message, data)
+
+
+@router.my_chat_member(F.chat.type == ChatType.PRIVATE)
+async def private_membership(event: ChatMemberUpdated):
+    from app.services.telegram_outbox import set_private_block
+    status = event.new_chat_member.status
+    if status in ('kicked', 'member'):
+        await set_private_block(event.chat.id, status == 'kicked')
+
+
 @router.my_chat_member(ChatMemberUpdatedFilter(member_status_changed=JOIN_TRANSITION))
 async def bot_added_to_group(event: ChatMemberUpdated, bot: Bot):
     """Бот добавлен в группу — сохраняем chat_id для рассылки уведомлений."""

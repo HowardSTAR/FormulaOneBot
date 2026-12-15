@@ -243,6 +243,29 @@ async def dispatch(bot, row):
     return ('sent' if step+1 == len(payload['actions']) else 'retry'),None,message_id,0
 
 
+def _push_error(name, exc):
+    """Keep provider diagnostics without storing request headers or subscription URLs."""
+    from app.services.error_alerts import redact
+    response = exc.response
+    if response is None:
+        detail = getattr(exc, 'message', '') or str(exc)
+    else:
+        body = getattr(response, 'text', '') or ''
+        try:
+            data = json.loads(body)
+        except (ValueError, TypeError):
+            data = {}
+        if isinstance(data, dict):
+            fields = [data.get(k) for k in ('reason', 'error', 'message', 'detail', 'errno')]
+            reason = ' '.join(str(v) for v in fields if isinstance(v, (str, int)))
+        else:
+            reason = ''
+        if not reason and body and not body.lstrip().startswith(('{', '[', '<')):
+            reason = body
+        detail = f"HTTP {response.status_code} {reason or getattr(response, 'reason', '')}"
+    return f"{name}: {redact(' '.join(str(detail).split()))[:300]}"
+
+
 async def dispatch_push(row, payload):
     from app.services.telegram_outbox import connection
     from app.services.web_notifications import validate_subscription, push_config, subscription_key
@@ -295,13 +318,13 @@ async def dispatch_push(row, payload):
                 await conn.execute('DELETE FROM web_push_subscriptions WHERE id=? AND user_id=? AND created_at=? AND subscription=?',
                                    (row['telegram_id'],sub['user_id'],sub['created_at'],sub['subscription']))
                 await conn.commit()
-            return 'blocked','subscription_expired',None,0
+            return 'blocked',_push_error('subscription_expired', exc),None,0
         if code == 429:
             try:
                 delay = max(60,float(exc.response.headers.get('Retry-After',60)))
             except (TypeError,ValueError):
                 delay = 60
-            return ('retry' if row['attempts'] < 7 else 'failed'),'push_rate_limited',None,time.time()+delay
-        return ('failed' if code and 400 <= code < 500 else 'unknown'),'push_request_failed',None,0
+            return ('retry' if row['attempts'] < 7 else 'failed'),_push_error('push_rate_limited', exc),None,time.time()+delay
+        return ('failed' if code and 400 <= code < 500 else 'unknown'),_push_error('push_request_failed', exc),None,0
     except ValueError:
         return 'failed','invalid_subscription',None,0

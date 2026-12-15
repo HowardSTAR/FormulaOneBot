@@ -101,6 +101,8 @@ async def main():
     dp.update.outer_middleware(ErrorLoggingMiddleware())
     dp.update.outer_middleware(LanguageMiddleware())
 
+    dp.message.outer_middleware(groups.restore_private_delivery)
+
     # 3. Регистрируем все роутеры
     dp.include_routers(
         telegram_features.router,

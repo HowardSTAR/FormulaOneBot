@@ -11,6 +11,7 @@ from aiogram.types import InlineKeyboardMarkup
 
 from app.config import season_review_chat_id
 from app.db import db
+from app.migrations.telegram_blocks import SCHEMA as blocks_schema
 from app.utils.safe_send import _apply_sound_preference
 from app.services.notification_clicks import SCHEMA as notification_clicks_schema, tracked_keyboard
 
@@ -41,7 +42,7 @@ CREATE TABLE IF NOT EXISTS delivery_progress (
 """
 from app.services.schedule_changes import SCHEMA as session_schedule_schema
 
-SCHEMA += notification_clicks_schema + session_schedule_schema
+SCHEMA += blocks_schema + notification_clicks_schema + session_schedule_schema
 
 
 @asynccontextmanager
@@ -50,6 +51,25 @@ async def connection():
         conn.row_factory = aiosqlite.Row
         await conn.execute('PRAGMA foreign_keys=ON')
         yield conn
+
+
+async def _block_private(conn, telegram_id):
+    await conn.execute('INSERT OR IGNORE INTO telegram_blocks VALUES(?)', (telegram_id,))
+    # Cancel queued jobs immediately, even if access returns before the next drain.
+    await conn.execute("""UPDATE telegram_deliveries SET status='cancelled',error='telegram_blocked',updated=?
+        WHERE telegram_id=? AND status IN ('pending','retry')
+        AND NOT EXISTS (SELECT 1 FROM delivery_payloads p
+                        WHERE p.event_key=telegram_deliveries.event_key AND p.channel='webpush')""",
+        (time.time(), telegram_id))
+
+
+async def set_private_block(telegram_id, blocked):
+    async with connection() as conn:
+        if blocked:
+            await _block_private(conn, telegram_id)
+        else:
+            await conn.execute('DELETE FROM telegram_blocks WHERE telegram_id=?', (telegram_id,))
+        await conn.commit()
 
 
 async def enqueue(event_key, text, keyboard, users, expires, *, payload=None, english=None,
@@ -71,10 +91,12 @@ async def enqueue(event_key, text, keyboard, users, expires, *, payload=None, en
             elif payload is not None:
                 await conn.execute('INSERT INTO delivery_payloads VALUES(?,?,?)', (event_key,channel,json.dumps(payload)))
             await conn.executemany(
-                '''INSERT OR IGNORE INTO telegram_deliveries
-                   (event_key,telegram_id,timezone,updated,status,next_attempt) VALUES(?,?,?,?,?,?)''',
+                """INSERT OR IGNORE INTO telegram_deliveries
+                   (event_key,telegram_id,timezone,updated,status,next_attempt)
+                   SELECT ?1,?2,?3,?4,?5,?6 WHERE ?7='webpush'
+                   OR NOT EXISTS (SELECT 1 FROM telegram_blocks WHERE telegram_id=?2)""",
                 [(event_key, int(user[0]), user[1] or 'Europe/Moscow', now, initial_status,
-                  send_at[int(user[0])] if send_at is not None else 0) for user in users])
+                  send_at[int(user[0])] if send_at is not None else 0, channel) for user in users])
         await conn.commit()
 
 
@@ -139,7 +161,7 @@ async def drain(bot=None, *, event_key=None, event_prefix=None, limit=50):
             cooldown = await (await conn.execute("SELECT MAX(next_attempt) FROM telegram_deliveries WHERE error='rate_limited'")).fetchone()
             telegram_ready = not cooldown[0] or cooldown[0] <= now
             row = await (await conn.execute(
-                "SELECT d.*,b.text,b.keyboard,b.expires,p.channel,p.payload, "
+                "SELECT d.*,b.text,b.keyboard,b.expires,p.channel,p.payload, EXISTS(SELECT 1 FROM telegram_blocks t WHERE t.telegram_id=d.telegram_id) AS blocked, "
                 "json_type(p.payload,'$.english_text')='text' AS has_english "
                 "FROM telegram_deliveries d JOIN telegram_delivery_batches b USING(event_key) LEFT JOIN delivery_payloads p USING(event_key) "
                 "WHERE d.status IN ('pending','retry') AND d.next_attempt<=? AND b.expires>? AND (? IS NULL OR d.event_key=?) "
@@ -147,6 +169,11 @@ async def drain(bot=None, *, event_key=None, event_prefix=None, limit=50):
                 "AND (p.channel='webpush' OR ?) ORDER BY d.next_attempt,d.updated LIMIT 1",
                 (now,now,event_key,event_key,event_prefix,event_prefix,event_prefix,
                  bool(bot is not None and telegram_ready)))).fetchone()
+            # Also cover jobs queued before a block and producers that insert directly.
+            if row and row['channel'] != 'webpush' and row['blocked']:
+                await _block_private(conn, row['telegram_id'])
+                await conn.commit()
+                continue
             language = None
             allowed = True
             guard = None
@@ -202,8 +229,12 @@ async def drain(bot=None, *, event_key=None, event_prefix=None, limit=50):
                 status = 'retry' if row['attempts'] < 7 else 'failed'
                 retry_at = time.time() + max(float(exc.retry_after), min(30 * 2**row['attempts'], 3600))
                 error = 'rate_limited'
-            except TelegramForbiddenError:
-                status, error = 'blocked', 'telegram_forbidden'
+            except TelegramForbiddenError as exc:
+                from app.services.error_alerts import redact
+                detail = redact(' '.join(str(exc.message or '').split()))[:300]
+                status, error = 'blocked', f'telegram_forbidden: {detail}' if detail else 'telegram_forbidden'
+                if row['telegram_id'] > 0 and row['channel'] != 'webpush':
+                    await _block_private(conn, row['telegram_id'])
             except TelegramBadRequest as exc:
                 # A bare error code makes a rejected photo impossible to diagnose
                 # after the request has finished. Telegram's description is the

@@ -369,3 +369,43 @@ async def test_saved_forecast_and_changed_preferences_cancel_queued_alerts(queue
     }
     assert await outbox.delivery_counts(event) == {'sent': 1, 'cancelled': 2}
     assert await outbox.delivery_counts(results) == {'sent': 1, 'cancelled': 1}
+
+
+async def test_private_block_skips_queued_and_new_jobs_until_unblock(queue):
+    from app.handlers.groups import private_membership
+    expires = time.time() + 600
+    for key in ('first', 'queued'):
+        await outbox.enqueue(key, 'text', None, [(1, 'UTC')], expires)
+    bot = SimpleNamespace(send_message=AsyncMock(side_effect=TelegramForbiddenError(
+        method=SendMessage(chat_id=1, text='text'), message='Forbidden: bot was blocked by the user')))
+    await outbox.drain(bot, event_key='first')
+    await outbox.drain(bot)
+    assert await outbox.delivery_counts('queued') == {'cancelled': 1}
+    row = await (await queue.conn.execute("SELECT error FROM telegram_deliveries WHERE event_key='first'")).fetchone()
+    assert row[0] == 'telegram_forbidden: Forbidden: bot was blocked by the user'
+    await outbox.enqueue('later', 'text', None, [(1, 'UTC'), (2, 'UTC')], expires)
+    assert await outbox.delivery_counts('later') == {'pending': 1}
+    bot.send_message.assert_awaited_once()
+    event = SimpleNamespace(chat=SimpleNamespace(id=1), new_chat_member=SimpleNamespace(status='member'))
+    await private_membership(event)
+    await outbox.enqueue('restored', 'text', None, [(1, 'UTC')], expires)
+    bot.send_message.side_effect = None
+    bot.send_message.return_value = SimpleNamespace(message_id=7)
+    await outbox.drain(bot)
+    assert await outbox.delivery_counts('restored') == {'sent': 1}
+    assert bot.send_message.await_count == 3
+
+
+async def test_private_message_restores_access_without_reviving_old_jobs(queue):
+    from app.handlers.groups import private_membership, restore_private_delivery
+    chat = SimpleNamespace(type='private', id=1)
+    expires = time.time() + 600
+    await outbox.enqueue('old', 'text', None, [(1, 'UTC')], expires)
+    await private_membership(SimpleNamespace(chat=chat, new_chat_member=SimpleNamespace(status='kicked')))
+    handler = AsyncMock()
+    message = SimpleNamespace(chat=chat, from_user=SimpleNamespace(id=1), text='/start')
+    await restore_private_delivery(handler, message, {})
+    handler.assert_awaited_once_with(message, {})
+    await outbox.enqueue('new', 'text', None, [(1, 'UTC')], expires)
+    assert await outbox.delivery_counts('old') == {'cancelled': 1}
+    assert await outbox.delivery_counts('new') == {'pending': 1}

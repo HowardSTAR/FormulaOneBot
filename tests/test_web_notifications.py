@@ -322,3 +322,29 @@ async def test_push_cannot_follow_reused_subscription_id(store, monkeypatch):
         await conn.commit()
     result = await dispatch_push({"telegram_id":1}, {"event_key":"old", "subscription_key":store.subscription_key(old)})
     assert result[:2] == ("cancelled","subscription_changed")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('code,status', [(403,'failed'), (410,'blocked'), (429,'retry'), (503,'unknown')])
+async def test_push_provider_error_is_redacted_and_independent_of_telegram(store, monkeypatch, code, status):
+    from app.services.telegram_outbox import set_private_block
+    await set_private_block(1, True)
+    for name in ('PUBLIC_KEY', 'PRIVATE_KEY', 'SUBJECT'):
+        monkeypatch.setenv('WEB_PUSH_' + name, 'test')
+
+    class PushError(Exception):
+        response = SimpleNamespace(status_code=code, headers={}, text=json.dumps({
+            'reason': 'InvalidKey https://example.com/private', 'endpoint': 'secret_value'}))
+
+    def reject(**kwargs):
+        raise PushError()
+
+    monkeypatch.setitem(sys.modules, 'pywebpush', SimpleNamespace(webpush=reject, WebPushException=PushError))
+    await store.publish('example', 'Title', 'Text', '/notifications', user_id=1)
+    await store.dispatch_push(not_before=0)
+    async with store.connection() as conn:
+        row = await (await conn.execute('SELECT status,error FROM telegram_deliveries')).fetchone()
+        assert row[0] == status
+        assert row[1].endswith(f'HTTP {code} InvalidKey [URL]')
+        assert 'secret_value' not in row[1]
+        assert (await (await conn.execute('SELECT COUNT(*) FROM web_push_subscriptions')).fetchone())[0] == int(code != 410)
