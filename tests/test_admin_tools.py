@@ -63,6 +63,10 @@ async def test_control_summary_filters_pagination_and_auth(workspace):
     await database.conn.execute("INSERT INTO telegram_deliveries(event_key,telegram_id,timezone,updated,status) VALUES('control-test',101,'UTC',0,'sent')")
     await database.conn.execute("INSERT INTO prediction_round_results(season,round,event_name,safety_car) VALUES(2026,14,'Test race',0)")
     await database.conn.commit()
+    await database.conn.execute("INSERT INTO telegram_deliveries(event_key,telegram_id,timezone,updated,status) VALUES('control-test',102,'UTC',0,'blocked')")
+    await database.conn.commit()
+    blocked = await client.get('/api/admin/tools/control/deliveries?status=blocked')
+    assert [row['recipient'] for row in blocked.json()['items']] == [102]
     summary = await client.get('/api/admin/tools/control')
     assert summary.status_code == 200
     assert summary.json()['counts'] == {'unknown':51,'pending':1}

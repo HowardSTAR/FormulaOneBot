@@ -144,7 +144,7 @@ async def control_deliveries(
     if channel != 'all':
         conditions.append("COALESCE(p.channel,'telegram')=?"); params.append(channel)
     if status == 'attention':
-        conditions.append("d.status IN ('unknown','failed','blocked','retry')")
+        conditions.append("d.status IN ('unknown','failed','retry')")
     elif status != 'all':
         conditions.append('d.status=?'); params.append(status)
     where = ' WHERE '+' AND '.join(conditions) if conditions else ''

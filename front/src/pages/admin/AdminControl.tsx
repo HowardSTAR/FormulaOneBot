@@ -18,6 +18,30 @@ const nextSteps: Record<string, string> = {
   blocked: 'Проверьте доступ к боту или подписку на push.',
   unknown: 'Сверьте отправку с сервисом перед повтором.',
 };
+function deliveryAdvice(row: Delivery) {
+  const error = row.error ?? '';
+  const code = error.split(':', 1)[0];
+  if (code === 'telegram_forbidden') return row.recipient > 0
+    ? 'Для новых рассылок пользователь может разблокировать бота и отправить /start.'
+    : 'Проверьте, что бот состоит в чате и может отправлять сообщения.';
+  if (code === 'telegram_bad_request') return 'Проверьте параметры сообщения и адресата в Telegram.';
+  if (code === 'subscription_expired') return 'Подписка истекла. Пользователь может снова включить уведомления в браузере.';
+  if (code === 'invalid_subscription') return 'Попросите пользователя заново включить уведомления в браузере.';
+  if (code === 'push_not_configured') return 'Проверьте настройки Web Push на сервере.';
+  if (row.status === 'retry' || row.status === 'unknown') return nextSteps[row.status];
+  if (code === 'push_rate_limited' || code === 'rate_limited') return 'Сервис ограничил частоту отправки. Проверьте лимиты рассылки.';
+  if (code === 'push_request_failed') {
+    switch (error.match(/^push_request_failed: HTTP (\d{3})/)?.[1]) {
+      case '401':
+      case '403': return 'Проверьте ключи VAPID и контактный адрес отправителя.';
+      case '413': return 'Сократите текст и размер данных уведомления.';
+      case '400': return 'Проверьте формат уведомления и ключи подписки.';
+      default: return 'Проверьте ответ push-сервиса и настройки подписки.';
+    }
+  }
+  return nextSteps[row.status];
+}
+
 const metrics = [
   ['failed', 'Ошибки', 'За 7 дней'],
   ['unknown', 'Не подтверждено', 'За 7 дней'],
@@ -64,15 +88,17 @@ export function AdminControl({ mode, target, locked, onNavigate, onBusy }: { mod
     </> : <>
       <h3 ref={deliveryHeading} className="control-queue-heading" tabIndex={-1}>{status === 'attention' ? translatePage("Требует внимания") : translatePage("Журнал доставки")}</h3>
       <div className="control-filters"><label>{translatePage("Канал")}<SelectField value={channel} onChange={e=>{setChannel(e);setOffset(0);}}><option value="all">{translatePage("Все каналы")}</option><option value="telegram">Telegram</option><option value="webpush">Web Push</option></SelectField></label><label>{translatePage("Статус")}<SelectField value={status} onChange={e=>{setStatus(e);setOffset(0);}}><option value="attention">{translatePage("Требуют внимания")}</option><option value="all">{translatePage("Все")}</option>{Object.entries(labels).map(([v,label])=><option key={v} value={v}>{translatePage(label)}</option>)}</SelectField></label></div>
-      <small>{translatePage("Журнал за всё время · фильтры действуют на этот список")}</small>
+      <small>{status === 'attention'
+        ? translatePage('Ошибки, повторы и неподтверждённые отправки за всё время. Для просмотра блокировок выберите статус «Получатель недоступен».')
+        : translatePage("Журнал за всё время · фильтры действуют на этот список")}</small>
       {!busy&&!error&&rows?.items.length===0&&<p>{translatePage("По выбранным фильтрам заданий нет.")}</p>}
       {!busy && !error && groups.map(group => {
         const first = group[0];
         const id = `${first.channel}:${first.event_key}:${first.status}`;
         const channelName = first.channel === 'webpush' ? 'Web Push' : 'Telegram';
         const cards = group.map(row => <article className={`control-job control-${row.status}`} key={row.recipient}>
-          <header><strong>{labels[row.status] || row.status} · {channelName}</strong><span>{translatePage("Статус от ")}{date(row.updated)}</span></header>
-          {nextSteps[row.status] && <p>{row.error && <>{translatePage("Код сбоя: ")}<code className="control-error-code">{row.error}</code>. </>}{nextSteps[row.status]} {row.status === 'retry' && row.next_attempt > 0 && <>{translatePage("Следующая попытка: ")}{date(row.next_attempt)}.</>}</p>}
+          <header className="control-delivery-heading"><strong>{translatePage(labels[row.status] || row.status)} · {channelName}</strong><span>{translatePage("Статус от ")}{date(row.updated)}</span></header>
+          {nextSteps[row.status] && <p>{row.error && <>{translatePage("Код сбоя: ")}<code className="control-error-code">{row.error}</code>. </>}{translatePage(deliveryAdvice(row))} {row.status === 'retry' && row.next_attempt > 0 && <>{translatePage("Следующая попытка: ")}{date(row.next_attempt)}.</>}</p>}
           <details><summary>{translatePage("Технические сведения")}</summary>
             <code>{row.event_key}</code>
             <p>{row.channel === 'webpush' ? translatePage("ID подписки") : translatePage("ID чата")}: {row.recipient}{translatePage(" · попыток: ")}{row.attempts}{translatePage(" · ID сообщения: ")}{row.message_id ?? '—'}</p>
@@ -81,7 +107,7 @@ export function AdminControl({ mode, target, locked, onNavigate, onBusy }: { mod
         </article>);
         return group.length === 1
           ? <div key={id}>{cards}</div>
-          : <details className="control-job-group" key={id}><summary>{labels[first.status]} · {channelName} · {group.length}{translatePage(" получателей на странице")}</summary><code>{first.event_key}</code>{cards}</details>;
+          : <details className="control-job-group" key={id}><summary>{translatePage(labels[first.status])} · {channelName} · {group.length}{translatePage(" получателей на странице")}</summary><code>{first.event_key}</code>{cards}</details>;
       })}
       <footer><button disabled={busy||offset===0} onClick={()=>setOffset(v=>Math.max(0,v-50))}>{translatePage("Назад")}</button><span>{translatePage("Страница ")}{offset/50+1}</span><button disabled={busy||!!error||!rows?.has_more} onClick={()=>setOffset(v=>v+50)}>{translatePage("Далее")}</button></footer>
       {summary && <details className="control-job">
