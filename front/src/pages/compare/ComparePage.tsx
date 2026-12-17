@@ -8,7 +8,10 @@ import {
   useSyncExternalStore,
   type CSSProperties,
 } from "react";
-import { Chart, type ChartConfiguration, registerables } from "chart.js";
+import { ComparisonChart } from "./ComparisonChart";
+import { SeasonComparison } from "./SeasonComparison";
+import { DriverTitles } from "../../components/DriverTitles";
+import { useDriverTitles } from "../../helpers/useDriverTitles";
 import { CompareParticipantPicker } from "./CompareParticipantPicker";
 import { TeamLogo } from "../../components/TeamLogo";
 import { HomeIcon } from "../index/HomeIcon";
@@ -26,13 +29,11 @@ import { hapticSelection } from "../../helpers/telegram";
 import {
   assignDriverColors,
   chartSeriesColor,
-  rgbaFromHex,
   type ColoredCompareSeries,
   type CompareSeries,
   type DriverOption,
 } from "./compareModel";
 
-Chart.register(...registerables);
 
 const currentRealYear = new Date().getFullYear();
 
@@ -66,8 +67,8 @@ function ComparePage() {
   const [teamResults, setTeamResults] = useState<MultiCompareResponse | null>(null);
   const [compareError, setCompareError] = useState<string | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
-  const chartRef = useRef<HTMLCanvasElement>(null);
-  const chartInstanceRef = useRef<Chart | null>(null);
+  const champions = useDriverTitles();
+  const [acrossYears, setAcrossYears] = useState(false);
   const selectionRef = useRef<HTMLElement>(null);
   const pickerButtonRef = useRef<HTMLButtonElement>(null);
   const requestSequenceRef = useRef(0);
@@ -128,7 +129,7 @@ function ComparePage() {
   }, [year, loadDriversList, loadTeamsList]);
 
   useEffect(() => {
-    if (tab !== "drivers" || loadingDrivers) return;
+    if (acrossYears || tab !== "drivers" || loadingDrivers) return;
     if (selectedDriverCodes.length === 0) {
       requestSequenceRef.current += 1;
       setDriverResults(null);
@@ -165,7 +166,7 @@ function ComparePage() {
     return () => {
       if (requestSequenceRef.current === requestId) requestSequenceRef.current += 1;
     };
-  }, [tab, year, loadingDrivers, selectedDriverCodes, retry]);
+  }, [acrossYears, tab, year, loadingDrivers, selectedDriverCodes, retry]);
 
   useEffect(() => {
     if (tab !== "teams" || loadingTeams) {
@@ -279,110 +280,6 @@ function ComparePage() {
     [visibleSeries]
   );
 
-  useEffect(() => {
-    if (!chartRef.current || visibleSeries.length === 0 || labels.length === 0) return;
-    const context = chartRef.current.getContext("2d");
-    if (!context) return;
-
-    chartInstanceRef.current?.destroy();
-    const tokens = getComputedStyle(document.documentElement);
-    const ink = tokens.getPropertyValue("--design-ink").trim();
-    const muted = tokens.getPropertyValue("--design-muted").trim();
-    const surface = tokens.getPropertyValue("--design-surface").trim();
-    const grid = tokens.getPropertyValue("--design-line").trim();
-    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const participantsCount = visibleSeries.length;
-    const lineWidth = participantsCount <= 4 ? 2.7 : participantsCount <= 10 ? 1.9 : 1.25;
-    const pointRadius = participantsCount <= 5 ? 2.6 : participantsCount <= 10 ? 1.5 : 0;
-
-    const config: ChartConfiguration<"line"> = {
-      type: "line",
-      data: {
-        labels,
-        datasets: visibleSeries.map((series, index) => ({
-          label: series.name,
-          data: series.history,
-          borderColor: series.color,
-          borderDash: index === 0 ? [] : index === 1 ? [8,4] : [2,4],
-          backgroundColor: rgbaFromHex(series.color, 0.16),
-          pointBackgroundColor: series.color,
-          pointBorderColor: surface,
-          pointBorderWidth: participantsCount <= 8 ? 1.5 : 0,
-          pointRadius,
-          pointHoverRadius: 4.5,
-          borderWidth: lineWidth,
-          tension: participantsCount <= 8 ? 0.28 : 0.18,
-          cubicInterpolationMode: "monotone",
-          fill: false,
-        })),
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        normalized: true,
-        animation: { duration: reduceMotion || participantsCount > 10 ? 0 : 260 },
-        interaction: { mode: "index", intersect: false },
-        layout: { padding: { top: 8, right: 8, bottom: 4, left: 2 } },
-        plugins: {
-          legend: { display: false },
-          tooltip: {
-            backgroundColor: surface,
-            borderColor: grid,
-            borderWidth: 1,
-            titleColor: ink,
-            bodyColor: ink,
-            padding: 12,
-            boxPadding: 5,
-            usePointStyle: true,
-            itemSort: (left, right) => (right.parsed.y ?? 0) - (left.parsed.y ?? 0),
-            callbacks: {
-              label: (item) => `${item.dataset.label}: ${item.parsed.y ?? 0} оч.`,
-              labelColor: (item) => {
-                const color = String(item.dataset.borderColor || "#ffffff");
-                return {
-                  borderColor: color,
-                  backgroundColor: color,
-                  borderWidth: 2,
-                  borderRadius: 4,
-                };
-              },
-            },
-          },
-        },
-        scales: {
-          y: {
-            beginAtZero: true,
-            grace: 1,
-            grid: { color: grid },
-            ticks: {
-              color: muted,
-              padding: 8,
-              precision: 0,
-            },
-            border: { color: grid },
-          },
-          x: {
-            grid: { color: grid },
-            ticks: {
-              color: muted,
-              autoSkip: true,
-              maxTicksLimit: 12,
-              maxRotation: 0,
-              minRotation: 0,
-            },
-            border: { color: grid },
-          },
-        },
-      },
-    };
-
-    chartInstanceRef.current = new Chart(context, config);
-    return () => {
-      chartInstanceRef.current?.destroy();
-      chartInstanceRef.current = null;
-    };
-  }, [labels, visibleSeries, theme]);
-
   const handleYearChange = (nextYear: number) => {
     if (nextYear === year || nextYear < 1950 || nextYear > currentRealYear + 1) return;
     requestSequenceRef.current += 1;
@@ -461,8 +358,8 @@ function ComparePage() {
   const optionsError = tab === "drivers" ? driverError : teamError;
   const error = optionsError || compareError;
   const participants = tab === "drivers"
-    ? selectedDrivers.map(driver => ({ code: driver.code, name: driver.name, team: driver.constructorName || "Команда не указана", color: driverColors[driver.code], src: driver.imageUrl }))
-    : selectedTeamOptions.map(team => ({ code: team.name, name: team.name, team: `Сезон ${year}`, color: teamColors[team.name], src: undefined }));
+    ? selectedDrivers.map(driver => ({ code: driver.code, years: champions.titles[driver.driverId || ""]?.years, name: driver.name, team: driver.constructorName || "Команда не указана", color: driverColors[driver.code], src: driver.imageUrl }))
+    : selectedTeamOptions.map(team => ({ code: team.name, years: undefined, name: team.name, team: `Сезон ${year}`, color: teamColors[team.name], src: undefined }));
   const availableCount = tab === "drivers" ? drivers.length - selectedCount : teams.length - selectedCount;
 
   return (
@@ -470,14 +367,18 @@ function ComparePage() {
       <header className="comparison-heading">
         <div>
           <h1>{tab === "drivers" ? translatePage("Сравнение пилотов") : translatePage("Сравнение команд")}</h1>
-          <p>{translatePage("Сопоставьте результаты за сезон: гонки, квалификации и очки.")}</p>
+          <p>{acrossYears ? translatePage("Выберите пилотов и сезоны или сравните их первые чемпионские сезоны.") : translatePage("Сопоставьте результаты за сезон: гонки, квалификации и очки.")}</p>
         </div>
         <div className="comparison-tools">
-          <YearSelect value={year} onChange={handleYearChange} minYear={1950} maxYear={currentRealYear + 1} showCurrentYearBtn={false} />
+          {tab === "drivers" && <button className="comparison-add" type="button" onClick={() => setAcrossYears(value => !value)}>
+            {acrossYears ? translatePage("Один сезон") : translatePage("Разные сезоны")}
+          </button>}
+          {!acrossYears && <YearSelect value={year} onChange={handleYearChange} minYear={1950} maxYear={currentRealYear + 1} showCurrentYearBtn={false} />}
           <Link to="/history" className="comparison-history">{translatePage("История сезонов")}<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M8 5h11v11M19 5 5 19" /></svg></Link>
         </div>
       </header>
 
+      {acrossYears ? <SeasonComparison initialYear={year} champions={champions} /> : <>
       <section ref={selectionRef} tabIndex={-1} className="comparison-controls" aria-labelledby="comparison-selection-title">
         <div className="comparison-section-top">
           <div className="comparison-selection-heading"><h2 id="comparison-selection-title">{translatePage("Участники")}</h2><span>{isLoadingOptions ? translatePage("Загрузка…") : translatePage("{{0}} из {{1}}", [(selectedCount), (tab === "drivers" ? drivers.length : teams.length)])}</span></div>
@@ -492,7 +393,7 @@ function ComparePage() {
           {isLoadingOptions && [0,1].map(index => <div className="comparison-skeleton comparison-participant" key={index} />)}
           {!isLoadingOptions && participants.map(person => <article className="comparison-participant entrant-highlight" key={person.code} data-team={homeTeamIdentity("", tab === "drivers" ? person.team : person.name)}>
             {tab === "drivers" ? <DriverPortrait key={`${year}-${person.code}`} code={person.code} name={person.name} season={year} src={person.src} /> : <TeamLogo key={`${year}:${person.name}`} name={person.name} season={year} />}
-            <div className="comparison-person-copy"><span className="comparison-code"><i style={{ background: person.color }} aria-hidden="true" />{tab === "drivers" ? person.code : translatePage("Команда")}</span><h3>{person.name}</h3><p>{person.team}</p></div>
+            <div className="comparison-person-copy"><span className="comparison-code"><i style={{ background: person.color }} aria-hidden="true" />{tab === "drivers" ? person.code : translatePage("Команда")}</span><h3>{person.name}</h3><DriverTitles years={person.years} season={year} /><p>{person.team}</p></div>
             <button type="button" className="comparison-remove" onClick={() => tab === "drivers" ? removeDriver(person.code) : removeTeam(person.code)} aria-label={translatePage("Удалить {{0}} из сравнения", [(person.name)])}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6" /></svg></button>
           </article>)}
         </div>
@@ -501,7 +402,7 @@ function ComparePage() {
           {pickerOpen && <CompareParticipantPicker
             season={year} teamMode={tab === "teams"}
             options={tab === "drivers"
-              ? drivers.filter(driver => !selectedDriverCodes.includes(driver.code)).map(driver => ({ ...driver, team: driver.constructorName }))
+              ? drivers.filter(driver => !selectedDriverCodes.includes(driver.code)).map(driver => ({ ...driver, years: champions.titles[driver.driverId || ""]?.years, team: driver.constructorName }))
               : teams.filter(team => !selectedTeams.includes(team.name)).map(team => ({ code: team.name, name: team.name }))}
             onAdd={addParticipants} onClose={closePicker}
           />}
@@ -527,15 +428,14 @@ function ComparePage() {
               </table>
             </div>
           </section>
-          <section className="comparison-chart" aria-labelledby="comparison-chart-title">
-            <h2 id="comparison-chart-title">{translatePage("Очки по этапам")}</h2><p className="comparison-note">{translatePage("Основные гонки сезона ")}{year}{translatePage(", без спринтов.")}</p>
-            <div className="comparison-chart-canvas"><canvas ref={chartRef} role="img" aria-label={translatePage("Очки участников по Гран-при. Точные значения доступны в раскрывающейся таблице ниже.")} /></div>
-            <div className="comparison-legend" aria-label={translatePage("Легенда графика")}>{visibleSeries.map((series,index) => <span key={series.code}><svg width="24" height="12" viewBox="0 0 24 12" aria-hidden="true"><path d="M0 6h24" stroke={series.color} strokeWidth="3" strokeDasharray={index === 0 ? undefined : index === 1 ? "8 4" : "2 4"} /></svg><strong>{series.name}</strong></span>)}</div>
+          <section className="comparison-chart" aria-label={translatePage("Очки по этапам")}>
+            <ComparisonChart heading={translatePage("Очки по этапам")} note={translatePage("Основные гонки сезона ")+year+translatePage(", без спринтов.")} labels={labels} visibleSeries={visibleSeries} description={translatePage("Очки участников по Гран-при. Точные значения доступны в раскрывающейся таблице ниже.")} />
             <details className="comparison-exact"><summary>{translatePage("Точные очки по этапам")}</summary><div className="comparison-table-scroll" role="region" aria-label={translatePage("Очки по этапам")} tabIndex={0}><table><caption>{translatePage("Основные гонки сезона ")}{year}{translatePage(", без спринтов")}</caption><thead><tr><th scope="col">{translatePage("Этап")}</th>{visibleSeries.map(series => <th scope="col" key={series.code}>{series.name}</th>)}</tr></thead><tbody>{labels.map((label, index) => <tr key={`${index}-${label}`}><th scope="row">{translatePage(label)}</th>{visibleSeries.map(series => <td key={series.code}>{series.history[index] ?? "—"}</td>)}</tr>)}</tbody></table></div></details>
           </section>
         </>}
         {!isLoadingOptions && !comparing && !hasResults && !error && <div className="comparison-empty"><svg width="64" height="64" viewBox="0 0 48 48" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M7 10v28h34M12 31l8-8 7 5 12-15M12 21l8 5 7-9 12 6" /></svg><h2>{selectedCount ? translatePage("Пока нет результатов") : (tab === "drivers" ? drivers.length : teams.length) ? translatePage("Добавьте участника") : translatePage("В этом сезоне пока нет участников")}</h2><p>{selectedCount ? translatePage("Сравнение появится после публикации результатов гонок.") : (tab === "drivers" ? drivers.length : teams.length) ? translatePage("Выберите пилотов или команды выше — сравнение появится автоматически.") : translatePage("Выберите другой сезон.")}</p></div>}
       </section>
+      </>}
     </div>
   );
 }

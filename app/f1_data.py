@@ -2622,30 +2622,11 @@ async def get_driver_details_async(driver_id: str, season: int, code: str | None
 
 
 # Фоллбэк: известные чемпионы мира (driverId -> кол-во титулов), когда API не возвращает данные
-DRIVER_CHAMPIONSHIPS_FALLBACK: dict[str, int] = {
-    "hamilton": 7,
-    "schumacher": 7,
-    "fangio": 5,
-    "prost": 4,
-    "vettel": 4,
-    "piquet": 3,
-    "senna": 3,
-    "lauda": 3,
-    "brabham": 3,
-    "stewart": 3,
-    "fittipaldi": 2,
-    "hakkinen": 2,
-    "alonso": 2,
-    "raikkonen": 1,
-    "button": 1,
-    "rosberg": 1,
-    "verstappen": 4,  # по состоянию на 2024
-}
-
-
 async def _count_driver_championships(driver_id: str, seasons: list[str]) -> int:
+    from app.services.driver_champions import DRIVER_TITLES
     from app.services.standings_history import count_titles
-    return await count_titles("drivers", driver_id, seasons, DRIVER_CHAMPIONSHIPS_FALLBACK)
+    fallback = {key: len(years) for key, (_, _, years) in DRIVER_TITLES.items()}
+    return await count_titles("drivers", driver_id, seasons, fallback)
 
 
 def _highest_finish(results: list) -> dict:

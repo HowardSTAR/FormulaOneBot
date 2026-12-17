@@ -1,3 +1,5 @@
+import { DriverTitles } from '../../components/DriverTitles';
+import { useDriverTitles } from '../../helpers/useDriverTitles';
 import { useLanguage as usePageLanguage } from '../../helpers/language';
 import { ChampionshipBackdrop } from '../../components/ChampionshipBackdrop';
 import { useChampionshipTitle } from '../../helpers/useChampionshipTitle';
@@ -50,6 +52,7 @@ function gapToLeader(driver: Driver, leader: Driver | null) {
 }
 
 function DriversPage() {
+  const { titles } = useDriverTitles();
   const { t: translatePage } = usePageLanguage();
   const [searchParams, setSearchParams] = useSearchParams();
   const requestedYear = Number(searchParams.get('year'));
@@ -205,7 +208,7 @@ function DriversPage() {
                     <div className="drivers-name-team">
                       <span className="drivers-name">{driver.name}{driver.is_favorite && <svg className="drivers-favorite" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" role="img" aria-label={translatePage("Избранный пилот")}><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9Z" /></svg>}</span>
                       <span className="drivers-team">{driver.constructorName || translatePage("Команда не указана")}</span>
-                      <span className="drivers-number-code">{driver.number && <span>#{driver.number}</span>}{driver.code && <span>{driver.code}</span>}</span>
+                      <span className="drivers-number-code"><DriverTitles compact years={titles[driver.driverId || ""]?.years} season={year} />{driver.number && <span>#{driver.number}</span>}{driver.code && <span>{driver.code}</span>}</span>
                     </div>
                   </div>
                   <span className="drivers-comparison">

@@ -265,3 +265,51 @@ async def test_career_pagination_does_not_skip_records(monkeypatch, loader, iden
     assert len(result) == 3
     assert [int(url.rsplit("offset=", 1)[1]) for url in urls] == [0, 1, 2]
     assert all("limit=100&" in url for url in urls)
+
+
+def test_driver_season_preserves_missed_rounds_and_retirements():
+    result = {"Driver": {"driverId": "hill"}, "position": "12", "positionText": "R", "points": "0"}
+    table = {"season": "1962", "driverId": "hill", "Races": [
+        {"season": "1962", "round": "2", "raceName": "Test GP", "Results": [result]},
+    ]}
+    data = {"MRData": {"total": "1", "RaceTable": table}}
+    assert history.parse_driver_races(data, 1962, "hill", 2) == [None, {"race": "Test GP", "finish": None, "points": 0, "started": True}]
+    result.update(positionText="W", laps="0")
+    assert history.parse_driver_races(data, 1962, "hill", 2)[1]["started"] is False
+    result.update(positionText="R", status="Accident")
+    assert history.parse_driver_races(data, 1962, "hill", 2)[1]["started"] is True
+    with pytest.raises(ValueError):
+        history.parse_driver_races(data, 1962, "phil_hill", 2)
+    with pytest.raises(ValueError):
+        history.parse_driver_races(data, 1963, "hill", 2)
+    data["MRData"]["total"] = "2"
+    with pytest.raises(ValueError):
+        history.parse_driver_races(data, 1962, "hill", 2)
+
+
+@pytest.mark.asyncio
+async def test_first_titles_use_archive_ids_not_display_codes(monkeypatch):
+    monkeypatch.setattr(history, "_read_titles", lambda: {})
+    champions = {item["driverId"]: item["years"] for item in await history.driver_champions()}
+    assert champions["hill"] == [1962, 1968]
+    assert champions["phil_hill"] == [1961]
+    assert champions["hamilton"][0] == 2008
+    assert len(champions["michael_schumacher"]) == 7
+    assert sorted(year for years in champions.values() for year in years) == list(range(1950, 2026))
+
+
+@pytest.mark.asyncio
+async def test_driver_season_api_rejects_bad_ids_and_handles_failure(monkeypatch):
+    app = FastAPI()
+    app.include_router(router)
+    load = AsyncMock(side_effect=ValueError("incomplete"))
+    monkeypatch.setattr(history, "driver_season", load)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        for query in ("season=2008&driverId=../test", "season=1949&driverId=hill", "season=2099&driverId=hill"):
+            assert (await client.get("/api/driver-season?" + query)).status_code == 422
+        load.assert_not_called()
+        assert (await client.get("/api/driver-season?season=2008&driverId=hamilton")).status_code == 503
+        load.assert_awaited_once_with(2008, "hamilton")
+        from aiohttp import ClientResponseError
+        load.side_effect = ClientResponseError(None, (), status=429)
+        assert (await client.get("/api/driver-season?season=2008&driverId=hamilton")).status_code == 429

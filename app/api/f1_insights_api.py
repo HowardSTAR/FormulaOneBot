@@ -1,6 +1,7 @@
 from datetime import datetime, timezone
 import re
 
+from aiohttp import ClientResponseError
 from fastapi import APIRouter, HTTPException, Query, Response
 from typing import Literal
 from app.services.driver_guides import get_driver_guide
@@ -43,3 +44,21 @@ async def race_recap(response: Response, season: int = Query(ge=1950), round_num
         raise HTTPException(422, "Сезон ещё не начался")
     response.headers["Cache-Control"] = "no-store"
     return await get_race_recap(season, round_num)
+
+
+@router.get("/driver-season")
+async def compare_driver_season(season: int = Query(ge=1950), driverId: str = Query(pattern=r"^[a-z0-9_-]{1,60}$")):
+    from app.services.standings_history import driver_season
+    if season > datetime.now(timezone.utc).year:
+        raise HTTPException(422, "Сезон ещё не начался")
+    try:
+        return await driver_season(season, driverId)
+    except Exception as exc:
+        status = 429 if isinstance(exc, ClientResponseError) and exc.status == 429 else 503
+        raise HTTPException(status, "Результаты пилота временно недоступны") from exc
+
+
+@router.get("/driver-champions")
+async def driver_championships():
+    from app.services.standings_history import driver_champions
+    return {"champions": await driver_champions()}

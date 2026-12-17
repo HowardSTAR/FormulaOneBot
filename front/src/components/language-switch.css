@@ -22,6 +22,3 @@
   }
   .home-toolbar-actions { margin-inline-start: auto; }
 }
-@media (max-width: 379px) {
-  .design-shell .home-toolbar-brand { display: none; }
-}

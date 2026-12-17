@@ -11,6 +11,7 @@ import { useVisitReminder } from './useVisitReminder';
 import { useDockRating } from './useDockRating';
 import { AnimatedTrackMap } from './AnimatedTrackMap';
 import { InstallHint } from './InstallHint';
+import '../pages/index/home-controls.css';
 import './home-dock.css';
 
 const destinations = [

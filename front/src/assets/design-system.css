@@ -7,7 +7,7 @@
   --design-control: #85868e;
   --design-accent: #b92b25;
   --design-tint: #faeeec;
-  --design-focus: #245bc2;
+  --design-focus: var(--design-accent);
   --design-event-bg: #b92b25;
   --design-event-ink: #ffffff;
   --design-profile-red: #ff6859;
@@ -46,7 +46,7 @@
   --design-control: #85868e;
   --design-accent: #ff9b92;
   --design-tint: #382522;
-  --design-focus: #98bdff;
+  --design-focus: var(--design-accent);
   --design-rating-outline: #f5ce73;
   --design-scale-low: #ff837b;
   --design-scale-medium: #f5ce73;
@@ -207,3 +207,25 @@ body:has(.design-shell) .root { max-width: none; margin: 0; padding: 0; }
   --design-accent: color-mix(in srgb,var(--tt-paint) 47%,white);
   --design-event-ink: #101116;
 }
+
+/* Programmatic reading targets announce navigation without a browser outline. */
+#root :is(h1,h2,h3,section,aside,details)[tabindex="-1"]:focus,
+:is(h1,h2,h3)[tabindex="-1"]:focus {
+  outline: none !important;
+}
+.design-shell { -webkit-tap-highlight-color: transparent; }
+
+.driver-titles {
+  display: inline-flex;
+  flex-wrap: wrap;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  align-items: center;
+  gap: .25em;
+  color: var(--design-accent);
+  font-size: .8125rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  vertical-align: middle;
+}
+.driver-titles svg { flex: none; }

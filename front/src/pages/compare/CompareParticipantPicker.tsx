@@ -1,3 +1,4 @@
+import { DriverTitles } from '../../components/DriverTitles';
 import { useLanguage as usePageLanguage } from '../../helpers/language';
 import { useEffect, useId, useRef, useState } from 'react';
 import { DriverPortrait } from '../../components/DriverPortrait';
@@ -6,7 +7,7 @@ import { homeTeamIdentity } from '../index/team-identity';
 import { hapticSelection } from '../../helpers/telegram';
 import './participant-picker.css';
 
-export type ComparisonOption = { code: string; name: string; team?: string; imageUrl?: string; portraitCode?: string };
+export type ComparisonOption = { code: string; name: string; team?: string; imageUrl?: string; portraitCode?: string; season?: number; years?: number[] };
 
 export function CompareParticipantPicker({ options, season, teamMode, onAdd, onClose, maxSelection }: {
   options: ComparisonOption[]; season: number; teamMode: boolean; maxSelection?: number;
@@ -18,7 +19,7 @@ export function CompareParticipantPicker({ options, season, teamMode, onAdd, onC
   const searchId = useId();
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState<string[]>([]);
-  const filtered = options.filter(option => `${option.name} ${option.code} ${option.portraitCode || ''} ${option.team || ''}`.toLocaleLowerCase('ru').includes(search.trim().toLocaleLowerCase('ru')));
+  const filtered = options.filter(option => `${option.name} ${option.code} ${option.portraitCode || ''} ${option.team || ''} ${option.season || ''}`.toLocaleLowerCase('ru').includes(search.trim().toLocaleLowerCase('ru')));
   const selectedSet = new Set(selected);
   const allVisibleSelected = filtered.length > 0 && filtered.every(option => selectedSet.has(option.code));
 
@@ -63,9 +64,9 @@ export function CompareParticipantPicker({ options, season, teamMode, onAdd, onC
     <div className="comparison-choice-list" role="group" aria-label={teamMode ? translatePage("Доступные команды") : translatePage("Доступные пилоты")}>
       {!filtered.length && <p className="comparison-choice-empty" role="status">{translatePage("Ничего не найдено. Измените поисковый запрос.")}</p>}
       {filtered.map(option => <label key={option.code} className="comparison-choice-option entrant-highlight" data-team={homeTeamIdentity('', teamMode ? option.name : option.team || '')} data-selected={selectedSet.has(option.code) || undefined}>
-        {teamMode ? <TeamLogo key={`${season}:${option.code}`} name={option.name} season={season} /> : <DriverPortrait key={`${season}:${option.code}`} code={option.portraitCode || option.code} name={option.name} src={option.imageUrl} season={season} />}
-        <span className="comparison-choice-name"><strong>{option.name}</strong><small>{teamMode ? translatePage("Сезон {{0}}", [(season)]) : option.team || option.code}</small></span>
-        <input type="checkbox" aria-label={option.name} checked={selectedSet.has(option.code)} disabled={maxSelection !== undefined && selected.length >= maxSelection && !selectedSet.has(option.code)} onChange={() => toggle(option.code)} />
+        {teamMode ? <TeamLogo key={`${season}:${option.code}`} name={option.name} season={season} /> : <DriverPortrait key={`${season}:${option.code}`} code={option.portraitCode || option.code} name={option.name} src={option.imageUrl} season={option.season ?? season} />}
+        <span className="comparison-choice-name"><strong>{option.name}{option.season && ` · ${option.season}`}</strong><DriverTitles compact years={option.years} season={option.season ?? season} />{(!option.season || option.team) && <small>{teamMode ? translatePage("Сезон {{0}}", [(season)]) : option.team || option.portraitCode || option.code}</small>}</span>
+        <input type="checkbox" checked={selectedSet.has(option.code)} disabled={maxSelection !== undefined && selected.length >= maxSelection && !selectedSet.has(option.code)} onChange={() => toggle(option.code)} />
         <span className="comparison-choice-check" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="m5 12 4 4L19 6" /></svg></span>
       </label>)}
     </div>

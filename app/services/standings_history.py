@@ -140,3 +140,80 @@ async def count_titles(kind, identifier, seasons, fallback):
     if not winners or None in winners:
         return max(count, fallback.get(identifier, 0))
     return count
+
+
+def parse_driver_races(payload: dict, season: int, driver_id: str, rounds: int) -> list[dict | None]:
+    """Keep gaps for missed rounds. A shared drive may have multiple results."""
+    data = payload["MRData"]
+    table = data["RaceTable"]
+    if int(table["season"]) != season or table["driverId"] != driver_id:
+        raise ValueError("Unexpected driver or season")
+    races: list[dict | None] = [None] * rounds
+    entries = 0
+    for race in table["Races"]:
+        index = int(race["round"]) - 1
+        if int(race["season"]) != season or not 0 <= index < rounds or races[index] is not None:
+            raise ValueError("Unexpected round")
+        results = race["Results"]
+        if not results or any(row["Driver"]["driverId"] != driver_id for row in results):
+            raise ValueError("Unexpected race classification")
+        entries += len(results)
+        points = sum(float(row["points"]) for row in results)
+        if not math.isfinite(points):
+            raise ValueError("Invalid points")
+        # Zero completed laps can still mean a first-lap retirement.
+        started = any(
+            row["positionText"] not in {"W", "F", "N", "E", "DNS", "DNQ", "DNPQ"}
+            and str(row.get("status", "")).lower() not in {
+                "did not start", "did not qualify", "did not prequalify", "withdrawn", "withdrew", "excluded",
+            }
+            for row in results
+        )
+        races[index] = {
+            "started": started,
+            "race": race["raceName"], "points": points,
+            "finish": min((int(row["position"]) for row in results if str(row["positionText"]).isdigit()), default=None),
+        }
+    if entries != int(data["total"]) or not entries:
+        raise ValueError("Incomplete results")
+    return races
+
+
+@cache_result(ttl=3600, key_prefix="driver_season_v2")
+async def driver_season(season: int, driver_id: str) -> dict:
+    rows = await load_history_year("drivers", season)
+    standing = next((row for row in rows if row["id"] == driver_id), None)
+    if not standing:
+        raise ValueError("Missing driver standing")
+    async with _profile_http_session() as session:
+        async with session.get(f"{BASE}/{season}/drivers/{driver_id}/results.json",
+                               params={"limit": 100}, timeout=15) as response:
+            response.raise_for_status()
+            races = parse_driver_races(await response.json(), season, driver_id, standing["round"])
+    return {"season": season, "standing": standing, "races": races}
+
+
+async def driver_champions() -> list[dict]:
+    from app.services.driver_champions import DRIVER_TITLES
+
+    year = datetime.now(timezone.utc).year
+    champions = {
+        identifier: {"driverId": identifier, "name": name, "code": code,
+                     "years": [season for season in years if season < year]}
+        for identifier, (name, code, years) in DRIVER_TITLES.items()
+        if years[0] < year
+    }
+    # The worker publishes completed championships only. Never infer a title
+    # from a provisional first place in the current season.
+    titles = await asyncio.to_thread(_read_titles)
+    for season in range(2026, year):
+        identifier = titles.get(f"drivers:{season}")
+        if not identifier:
+            continue
+        if identifier not in champions:
+            rows = await load_history_year("drivers", season)
+            winner = next(row for row in rows if row["id"] == identifier)
+            champions[identifier] = {"driverId": identifier, "name": winner["name"],
+                                     "code": winner["name"].split()[-1][:3].upper(), "years": []}
+        champions[identifier]["years"].append(season)
+    return list(champions.values())

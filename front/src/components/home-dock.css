@@ -37,7 +37,6 @@
   html:has(.home-dock) button.scroll-to-top.scroll-to-top { bottom: calc(var(--home-dock-space, 200px) + var(--app-safe-bottom, 0px) + 12px); }
   .app-shell:has(.home-dock) .settings-save-bar { bottom: calc(var(--home-dock-space, 200px) + var(--app-safe-bottom, 0px)); }
   .app-shell:has(.home-dock) .menu-shortcut { display: none; }
-  .app-shell.design-shell:not(.glass-home):has(.home-dock) .app-header { position: sticky !important; top: var(--app-safe-top, 0px); z-index: 110; }
 }
 @keyframes dock-star-pop { 0% { transform: scale(.75) rotate(-12deg); } 50% { transform: scale(1.18) rotate(6deg); } 100% { transform: scale(1) rotate(0); } }
 @keyframes dock-star-spark { 0% { opacity: 0; transform: translateY(5px) scale(.5); } 30% { opacity: 1; } 100% { opacity: 0; transform: translateY(-24px) scale(1.2); } }

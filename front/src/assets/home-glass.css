@@ -7,7 +7,7 @@ html:has(.glass-home) { scroll-padding-top: 0; }
 .app-shell.design-shell.glass-home .app-content { padding-top: 20px !important; }
 .design-shell .home-toolbar {
   position: sticky; top: calc(16px + var(--app-safe-top, 0px)); z-index: 110;
-  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 12px;
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 12px;
   margin-bottom: 28px; min-height: 64px; border-radius: 24px;
   color: var(--design-ink); font-size: .875rem;
 }
@@ -40,10 +40,10 @@ html:has(.glass-home) { scroll-padding-top: 0; }
   #root .root:has(.glass-home) { padding: 0; }
   .app-shell.design-shell.glass-home .app-header { display: none !important; }
   .app-shell.design-shell.glass-home .app-content { padding-top: calc(12px + var(--app-safe-top, 0px)) !important; padding-left: calc(16px + var(--app-safe-left, 0px)) !important; padding-right: calc(16px + var(--app-safe-right, 0px)) !important; }
-  .design-shell .home-toolbar { gap: 8px; top: calc(8px + var(--app-safe-top, 0px)); margin-bottom: 24px; border-radius: 22px; }
+  .design-shell .home-toolbar { gap: 4px; padding-inline: 8px; container-type: inline-size; top: calc(8px + var(--app-safe-top, 0px)); margin-bottom: 24px; border-radius: 22px; }
   .home-toolbar-brand { display: flex; align-items: center; min-width: 0; min-height: 44px; line-height: 1.25; }
   .home-toolbar-actions { flex-shrink: 0; gap: 4px; }
-  .design-shell .home-toolbar .account-shortcut { padding: 10px; min-width: 44px; }
+  .design-shell .home-toolbar .account-shortcut { padding: 8px; min-width: 44px; }
   .design-shell .home-toolbar .account-shortcut span { display: none; }
 }
 @media (max-width: 439px) {
@@ -61,9 +61,18 @@ html:has(.glass-home) { scroll-padding-top: 0; }
   .design-shell .home-toolbar { background: Canvas !important; border-color: CanvasText !important; }
 }
 
-@media (max-width: 359px) {
-  .design-shell .home-toolbar { padding-inline: 8px; }
-  .home-toolbar-brand { font-size: 1rem; }
+@media (max-width: 399px) {
+  .design-shell .home-toolbar { padding-inline: 4px; }
+  .design-shell .home-toolbar-actions { gap: 0; }
+}
+@container (max-width: 480px) {
+  .home-toolbar-brand { font-size: min(1rem, 4.8cqi); }
+}
+@container (max-width: 319px) {
+  .home-toolbar-brand { flex-direction: column; justify-content: center; line-height: 1; }
+}
+@container (max-width: 265px) {
+  .home-toolbar-brand { display: none; }
 }
 
 /* Icon controls free the toolbar for profile and an always-visible inbox. */

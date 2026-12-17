@@ -1,4 +1,5 @@
 export type DriverOption = {
+  driverId?: string;
   imageUrl?: string;
   code: string;
   name: string;
@@ -145,4 +146,23 @@ export function chartSeriesColor(hex: string, dark: boolean): string {
     rgb = rgb.map(channel => Math.round(dark ? channel + (255 - channel) * .08 : channel * .92)) as [number, number, number];
   }
   return `#${rgb.map(channel => channel.toString(16).padStart(2, '0')).join('')}`;
+}
+
+export type SeasonRace = { race: string; finish: number | null; points: number; started: boolean } | null;
+export type SeasonMetric = 'wins' | 'podiums' | 'points';
+
+export function seasonProgress(races: SeasonRace[], metric: SeasonMetric, percent: boolean) {
+  let total = 0;
+  let starts = 0;
+  return races.map(race => {
+    if (metric === 'points') {
+      total += race?.points ?? 0;
+      return total;
+    }
+    if (race?.started) {
+      starts++;
+      if (race.finish !== null && race.finish <= (metric === 'wins' ? 1 : 3)) total++;
+    }
+    return percent ? (starts ? Math.round(total * 1000 / starts) / 10 : null) : total;
+  });
 }

@@ -90,21 +90,14 @@ export function SwipeBackLayout() {
           .toLowerCase() || "page";
 
   const mobile = useMediaQuery('(max-width: 899px)');
-  const overview = routeKey === 'home' || routeKey === 'menu';
-  const weekend = routeKey === 'next-race';
-  const calendar = routeKey === 'season';
-  const results = ['practice-results', 'sprint-quali-results', 'sprint-results', 'quali-results', 'race-results'].includes(routeKey);
-  const profile = /^profile(?:-\d+)?$/.test(routeKey);
-  const games = ['reaction-game', 'reflex-grid-game'].includes(routeKey);
-  const entrant = ['driver-details', 'constructor-details'].includes(routeKey);
-  const notifications = routeKey === 'notifications';
-  const voting = routeKey === 'voting';
-  const community = routeKey === 'community';
-  const admin = routeKey === 'admin';
-  const resetPassword = routeKey === 'reset-password';
-  const homeFrame = routeKey === 'favorites' || routeKey === 'prediction-analytics' || admin || community || notifications || voting || entrant || games || routeKey === 'contact-admin' || overview || weekend || calendar || results || profile || routeKey === 'account' || resetPassword || routeKey === 'settings' || routeKey === 'drivers' || routeKey === 'constructors' || routeKey === 'predictions' || routeKey === 'compare' || routeKey === 'history';
+  const showFooter = ![
+    'home', 'menu', 'season', 'next-race', 'practice-results', 'sprint-quali-results',
+    'sprint-results', 'quali-results', 'race-results', 'reaction-game', 'reflex-grid-game',
+    'driver-details', 'constructor-details', 'admin', 'prediction-analytics', 'contact-admin',
+    'account', 'settings', 'drivers', 'constructors', 'predictions', 'compare', 'history',
+  ].includes(routeKey) && !/^profile(?:-\d+)?$/.test(routeKey);
   return (
-    <div onTouchStart={handleTouchStart} onTouchMove={handleTouchMove} onTouchEnd={handleTouchEnd} className={`app-shell design-shell${homeFrame ? ' glass-home' : ''}`}>
+    <div onTouchStart={handleTouchStart} onTouchMove={handleTouchMove} onTouchEnd={handleTouchEnd} className="app-shell design-shell glass-home">
       <EngagementEntry />
       <NotificationEntry />
       <RouteContext />
@@ -121,7 +114,7 @@ export function SwipeBackLayout() {
           <DataReceipt />
           {['season', 'predictions', 'next-race', 'menu'].includes(routeKey) && <AnalyticsChoice />}
         </section>
-        {(!homeFrame || resetPassword || routeKey === 'favorites' || notifications || voting || community) && <LegalFooter />}
+        {showFooter && <LegalFooter />}
         <HomeDock />
       </div>
       <FirstVisitGuide />
