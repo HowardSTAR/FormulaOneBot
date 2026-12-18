@@ -189,7 +189,7 @@ async def test_link_email_multiple_methods_without_duplicate_or_session_swap(con
         stats = await report(configured.database.conn, 0, time.time())
         assert stats['linked'] == stats['settings'] == 1
         assert sum(item['linked_settings'] for item in stats['items']) == 3
-        assert sum(item['settings'] for item in stats['items']) == 0
+        assert sum(item['settings'] for item in stats['items']) == 3
         methods = (await client.get('/api/auth/oauth/methods')).json()
         assert set(methods['connected']) == {'google', 'yandex', 'telegram'}
         assert methods['email'] and methods['verified']
@@ -243,7 +243,9 @@ async def test_mini_app_pairing_external_browser(configured, monkeypatch):
         assert (await external.get(response.json()['url'])).status_code == 403
         path = '/api/auth/oauth/google/confirm'
         assert (await mini.post(path, json={'code': code}, headers={'X-Telegram-Init-Data': 'second'})).status_code == 400
-        assert (await report(configured.database.conn, 0, time.time()))['linked'] == 0
+        stats = await report(configured.database.conn, 0, time.time())
+        assert stats['linked'] == 0
+        assert next(i for i in stats['items'] if i['provider'] == 'google')['settings'] == 1
         assert (await mini.post(path, json={'code': code})).status_code == 200
         assert (await report(configured.database.conn, 0, time.time()))['settings'] == 1
         assert (await mini.post(path, json={'code': code})).status_code == 400
@@ -287,7 +289,7 @@ async def test_pairing_expires_and_new_attempt_replaces_previous(configured):
 
 
 @pytest.mark.asyncio
-async def test_button_clicks_are_optional_and_independent_of_outcomes(configured, monkeypatch):
+async def test_auth_request_totals_are_anonymous_and_independent_of_optional_analytics(configured, monkeypatch):
     monkeypatch.setattr(social_login, 'exchange', fake_exchange)
     monkeypatch.setenv('ANALYTICS_ENABLED', 'true')
     async with browser('8.8.8.8') as client:
@@ -299,12 +301,35 @@ async def test_button_clicks_are_optional_and_independent_of_outcomes(configured
             result = await client.post(path + '?source=' + source)
             callback = callback_url('yandex', result.json()['url'])
             assert 'success' in (await client.get(callback)).headers['location']
+        client.cookies.set('f1hub_stats', 'v1-no')
         monkeypatch.setenv('ANALYTICS_ENABLED', 'false')
-        await client.post(path)
+        result = await client.post(path)
+        assert 'success' in (await client.get(callback_url('yandex', result.json()['url']))).headers['location']
     stats = await report(configured.database.conn, 0, time.time())
     item = next(i for i in stats['items'] if i['provider'] == 'yandex')
-    assert item['login'] == 1 and item['register'] == 2
-    assert item['registrations'] == item['returning'] == 1
+    assert item['login'] == 3 and item['register'] == 2
+    assert item['registrations'] == 1 and item['returning'] == 2
     assert stats['linked'] == 0
-    future = await report(configured.database.conn, time.time() + 1, time.time() + 10)
+    future = await report(configured.database.conn, time.time() + 301, time.time() + 610)
     assert not any(i['login'] or i['registrations'] for i in future['items'])
+
+
+@pytest.mark.asyncio
+async def test_auth_request_totals_keep_legacy_counts_and_exclude_denied_providers(configured, monkeypatch):
+    monkeypatch.setenv('ANALYTICS_ENABLED', 'false')
+    now = time.time()
+    async with configured.database.transaction() as conn:
+        await conn.execute("INSERT INTO oauth_counts VALUES(?,?,?,?)", (int(now) - 60, 'google', 'login', 4))
+    async with browser('8.8.8.8') as client:
+        for provider in ['yandex', 'google', 'telegram']:
+            assert (await client.post(f'/api/auth/oauth/{provider}/start')).status_code == 200
+    async with browser('77.88.8.8') as client:
+        assert (await client.post('/api/auth/oauth/google/start')).status_code == 403
+    stats = await report(configured.database.conn, 0, time.time())
+    rows = {item['provider']: item for item in stats['items']}
+    assert rows['google']['login'] == 5
+    assert rows['yandex']['login'] == rows['telegram']['login'] == 1
+    assert not any(item['registrations'] or item['linked_settings'] for item in rows.values())
+    async with configured.database.conn.execute("SELECT * FROM oauth_request_totals") as cursor:
+        assert [x[0] for x in cursor.description] == ['bucket', 'provider', 'action', 'n']
+        assert sum(row['n'] for row in await cursor.fetchall()) == 3

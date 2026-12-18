@@ -96,7 +96,7 @@ async def require_current(conn):
     social_login = await (await conn.execute(
         "SELECT 1 FROM pragma_table_info('users') WHERE name='oauth_key' "
         "AND (SELECT COUNT(*) FROM sqlite_master WHERE type='table' "
-        "AND name IN ('oauth_identities','oauth_pairings','oauth_connections','oauth_counts','oauth_tracking'))=5"
+        "AND name IN ('oauth_identities','oauth_pairings','oauth_connections','oauth_counts','oauth_tracking','oauth_request_totals','oauth_request_tracking'))=7"
     )).fetchone()
     if version != LATEST_VERSION or blocks_table is None or social_login is None:
         raise RuntimeError('Database migration required: python -m app.migrate')

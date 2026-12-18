@@ -15,7 +15,7 @@ const clicks = { login: 'Вход', register: 'Регистрация', settings
 const outcomes = { registrations: 'Новые профили', returning: 'Повторные входы', linked_settings: 'Через настройки', linked_account: 'Через аккаунт' };
 type OAuthRow = { provider: string } & Record<keyof typeof clicks | keyof typeof outcomes, number>;
 type Data = {
-  oauth?: { started: number; linked: number; settings: number; items: OAuthRow[] };
+  oauth?: { started: number; complete_since?: number; linked: number; settings: number; items: OAuthRow[] };
   period?: { start: number; end: number };
   traffic?: Traffic;
   prediction_first?: number | null;
@@ -168,7 +168,8 @@ function SignInReport({ report }: { report: Data['oauth'] }) {
       <h3>{t('Регистрации, входы и подключения')}</h3>
       {table(outcomes)}
       <p>{t('Добавили способ входа в настройках или аккаунте')} — <strong>{numbers.format(report.linked)}</strong> {t('уникальных профилей. Каждый профиль учитывается один раз, даже если подключено несколько сервисов.')}</p>
-      <p>{t('Нажатия и повторные входы видны только при согласии на аналитику. Регистрации и подключения считаем после подтверждения. Начало сбора')} — {date(report.started)} UTC.</p>
+      <p>{t('Запросы входа и подключения считаем обезличенно, в интервалах по 5 минут. Регистрации и подключения считаем после подтверждения. Начало сбора')} — {date(report.started)} UTC.</p>
+      {report.complete_since && <p>{t('Все принятые запросы учитываются с')} {date(report.complete_since)} UTC. {t('За более ранний период доступны только события с согласием на аналитику.')}</p>}
     </section>
   </>;
 }
@@ -263,6 +264,7 @@ export function AnalyticsDashboard() {
       ['Период', 'Конец (UTC)', data.period ? date(data.period.end) : ''],
       ...(data.oauth ? [
         ['Способы входа', 'Начало сбора UTC', date(data.oauth.started)],
+        ['Способы входа', 'Полный учёт запросов UTC', date(data.oauth.complete_since)],
         ['Подключили', 'Уникальные профили', data.oauth.linked],
         ['Подключили в настройках', 'Уникальные профили', data.oauth.settings],
         ...data.oauth.items.flatMap(row => Object.entries({ ...clicks, ...outcomes }).map(([key, label]) =>
@@ -307,6 +309,7 @@ export function AnalyticsDashboard() {
         <option value={30}>{translatePage("Последние 30 дней")}</option>
         <option value={90}>{translatePage("Последние 90 дней")}</option>
       </SelectField></label>
+      <button type="button" disabled={!current} onClick={() => setAttempt(v => v + 1)}>{translatePage("Обновить")}</button>
       <button type="button" disabled={!data || !insights} onClick={exportCsv}>{translatePage("Скачать CSV")}</button>
       {data?.period && <p>{date(data.period.start)} — {date(data.period.end)} UTC</p>}
     </header>

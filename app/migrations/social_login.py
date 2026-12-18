@@ -79,4 +79,13 @@ async def install_links(conn):
     await conn.execute("""CREATE TABLE IF NOT EXISTS oauth_tracking(
         id INTEGER PRIMARY KEY CHECK(id=1), started INTEGER NOT NULL
     )""")
-    await conn.execute("INSERT OR IGNORE INTO oauth_tracking VALUES(1, strftime('%s','now'))")
+    await conn.execute("INSERT OR IGNORE INTO oauth_tracking(id, started) VALUES(1, strftime('%s','now'))")
+    # Operational totals are separate from the historical opt-in click counts.
+    await conn.execute("""CREATE TABLE IF NOT EXISTS oauth_request_totals(
+        bucket INTEGER NOT NULL, provider TEXT NOT NULL, action TEXT NOT NULL, n INTEGER NOT NULL,
+        PRIMARY KEY(bucket, provider, action)
+    ) WITHOUT ROWID""")
+    await conn.execute("""CREATE TABLE IF NOT EXISTS oauth_request_tracking(
+        id INTEGER PRIMARY KEY CHECK(id=1), started INTEGER NOT NULL
+    )""")
+    await conn.execute("INSERT OR IGNORE INTO oauth_request_tracking VALUES(1, strftime('%s','now'))")

@@ -14,6 +14,7 @@ This checklist separates completed code changes from external actions that canno
 - Public profiles require an active, unrevoked profile publication. They exclude favourites and all prediction answers; revoking the last link closes public profile access.
 - Account deletion also removes linked visits, Telegram delivery recipients/progress, reply-button mappings and contact messages matched to the account's supplied contact identifiers. Copies at external providers and backups still need an operator procedure.
 - Optional browser analytics is off by default. Both `ANALYTICS_ENABLED=true` and `POSTHOG_ENABLED=true` are needed for PostHog forwarding; existing project keys do not opt a deployment in. These deployment switches are separate from the per-browser choice. Collection additionally requires a positive choice in the f1hub_stats cookie. Visitors can change it on /privacy. Do not enable collection before establishing its legal basis and any required consent.
+- Authentication request totals are operational server counters grouped by provider, action and five-minute interval. They carry no identifiers, browser data, IP addresses, cookies or provider tokens, are never forwarded externally, and are pruned after 366 days. Optional browser analytics remains opt-in.
 - Fonts are served locally; removed the obsolete claim about runtime Google Fonts requests.
 
 ### Release and external work still required

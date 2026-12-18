@@ -18,7 +18,6 @@ from typing import Annotated, Literal
 import httpx
 import jwt
 from fastapi.responses import HTMLResponse, RedirectResponse
-from app.privacy import analytics_allowed
 from app.services import oauth_stats
 from fastapi import APIRouter, BackgroundTasks, Cookie, Depends, Header, HTTPException, Request, Response
 from pydantic import BaseModel, Field
@@ -618,7 +617,7 @@ async def oauth_start(provider: str, request: Request, response: Response):
     if provider not in await _providers(request):
         raise HTTPException(403, "Provider unavailable")
     source = "register" if request.query_params.get("source") == "register" else "login"
-    await oauth_stats.click(get_auth_service(), request, provider, source)
+    await oauth_stats.click(get_auth_service(), provider, source)
     return {"url": _oauth_redirect(response, provider)}
 
 
@@ -638,12 +637,12 @@ async def oauth_link(provider: str, request: Request, response: Response, uid: i
         raise HTTPException(409, "Already connected")
     if request.headers.get("x-telegram-init-data"):
         ticket = await social_links.begin_pairing(service, uid, provider, source)
-        await oauth_stats.click(service, request, provider, source)
+        await oauth_stats.click(service, provider, source)
         return {"external": True, "url": f"{social_login.origin()}/api/auth/oauth/{provider}/pair?ticket={ticket}"}
     token = request.cookies.get(COOKIE_NAME)
     if not token or request.headers.get("authorization"):
         raise HTTPException(401, "Browser session required")
-    await oauth_stats.click(service, request, provider, source)
+    await oauth_stats.click(service, provider, source)
     mode = "settings" if source == "settings" else "web"
     return {"external": False, "url": _oauth_redirect(response, provider, mode, service._token_hash(token))}
 
@@ -733,7 +732,7 @@ async def oauth_callback(provider: str, request: Request):
         else:
             session = await service.social_session(
                 provider, subject, request.headers.get("user-agent"), _client_ip(request),
-                track_login=analytics_allowed(request),
+                track_login=True,
             )
             response = RedirectResponse("/account?oauth=success", status_code=303)
             _set_session_cookie(response, session.token, session.csrf_token, int(service.session_ttl.total_seconds()))
