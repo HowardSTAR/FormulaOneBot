@@ -44,7 +44,7 @@ function OperatorDetails() {
 }
 
 export function PrivacyPage() {
-  const { t: translatePage } = usePageLanguage();
+  const { t: translatePage, locale } = usePageLanguage();
   return <LegalPage title={translatePage("Обработка персональных данных")}
     summary={translatePage("Какие данные нужны сайту, боту и Mini App TurboTears и как управлять их использованием.")}>
     <section>
@@ -55,6 +55,9 @@ export function PrivacyPage() {
       <h2>{translatePage("Данные и цели обработки")}</h2>
       <ul>
         <li>{translatePage("Email, его подтверждение и хэш пароля — для регистрации, входа и восстановления доступа.")}</li>
+        <li>{locale === 'en-GB'
+          ? 'We look up the country of your IP address locally to offer sign-in options. Selecting Yandex, VK ID, Telegram, Apple or Google opens that service. We store the provider name and a hash of the account identifier or the Telegram ID for future sign-ins. We do not store provider tokens.'
+          : 'Мы определяем страну по IP локально для выбора способов входа. При выборе Яндекса, VK ID, Telegram, Apple или Google вы переходите на сайт сервиса. Для повторного входа мы храним название сервиса и хэш идентификатора либо Telegram ID. Токены этих сервисов не сохраняем.'}</li>
         <li>{translatePage("Telegram ID, имя и username — для работы бота, привязки аккаунта и выбранных уведомлений.")}</li>
         <li>{translatePage("Ник, аватар, избранное, часовой пояс, настройки, голоса, прогнозы и игровые результаты — для функций профиля и соревнований.")}</li>
         <li>{translatePage("Подтверждённый email сопоставляется с данными подписчиков Boosty. Идентификатор подписчика, уровень, активность и срок подписки используются для проверки преимуществ.")}</li>

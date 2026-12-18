@@ -21,6 +21,9 @@ import SupporterBadge from '../../components/SupporterBadge';
 import { HomeIcon } from '../index/HomeIcon';
 import '../index/home-controls.css';
 
+const providerNames = { yandex: 'Яндекс', vk: 'VK ID', telegram: 'Telegram', apple: 'Apple', google: 'Google' };
+type Provider = keyof typeof providerNames;
+
 type User = {
   id: number;
   email: string | null;
@@ -136,6 +139,52 @@ export default function AccountPage({ embedded = false }: { embedded?: boolean }
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const english = interfaceLocale === 'en-GB';
+  const [providers, setProviders] = useState<Provider[]>([]);
+  useEffect(() => {
+    if (user) return;
+    const controller = new AbortController();
+    const refresh = () => {
+      void authFetch<{ providers: Provider[] }>('/api/auth/oauth/providers', {
+        signal: controller.signal, cache: 'no-store',
+      }).then(result => {
+        if (!controller.signal.aborted) setProviders(result.providers.filter(id => Object.hasOwn(providerNames, id)));
+      }).catch(() => { if (!controller.signal.aborted) setProviders([]); });
+    };
+    refresh();
+    window.addEventListener('pageshow', refresh);
+    return () => { controller.abort(); window.removeEventListener('pageshow', refresh); };
+  }, [user]);
+
+  useEffect(() => {
+    const status = returnParams.get('oauth');
+    if (!status || accountLoading) return;
+    let destination = '/account';
+    try {
+      const previous = sessionStorage.getItem('oauthReturn');
+      if (previous?.startsWith('/account?')) destination = previous;
+      sessionStorage.removeItem('oauthReturn');
+    } catch { /* Storage is optional. */ }
+    if (status === 'success' && user) {
+      notifyAuthChanged();
+      navigate(destination === '/account' ? '/profile' : destination, { replace: true });
+    } else {
+      setError(english ? 'Sign-in failed or was cancelled. Try again.' : 'Вход отменён или не удался. Попробуйте ещё раз.');
+      navigate(destination, { replace: true });
+    }
+  }, [accountLoading, user, returnParams, navigate, english]);
+
+  async function startLogin(provider: Provider) {
+    setBusy(true);
+    setError('');
+    try {
+      const { url } = await authFetch<{ url: string }>('/api/auth/oauth/' + provider + '/start', { method: 'POST' });
+      try { sessionStorage.setItem('oauthReturn', '/account' + location.search + location.hash); } catch { /* Optional. */ }
+      window.location.assign(url);
+    } catch {
+      setError(english ? 'This sign-in method is unavailable. Try another one.' : 'Этот способ входа недоступен. Выберите другой.');
+    } finally { setBusy(false); }
+  }
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [passwordConfirmation, setPasswordConfirmation] = useState("");
@@ -360,6 +409,20 @@ export default function AccountPage({ embedded = false }: { embedded?: boolean }
             <button disabled={busy} aria-pressed={mode === "register"} className={mode === "register" ? "active" : ""} onClick={() => { setMode("register"); setError(''); setMessage(''); setPasswordError(''); }}>{translatePage("Регистрация")}</button>
           </div>
           {mode === 'forgot' && <div className="account-form-intro"><h2>{translatePage("Восстановить пароль")}</h2><p>{translatePage("Отправим ссылку для сброса на ваш email.")}</p></div>}
+          {mode !== 'forgot' && providers.length > 0 && <>
+            <div className="account-providers" role="group" aria-label={english ? 'Continue with' : 'Продолжить через'}>
+              {providers.map(id => {
+                const name = english && id === 'yandex' ? 'Yandex' : providerNames[id];
+                return <button key={id} type="button" className="account-secondary" disabled={busy}
+                  aria-label={(english ? 'Continue with ' : 'Продолжить через ') + name}
+                  onClick={() => void startLogin(id)}>{name}</button>;
+              })}
+            </div>
+            <p className="account-hint">{english ? 'Your first sign-in creates a profile. Use the same service next time.' : 'При первом входе создадим профиль. В следующий раз выберите тот же сервис.'}</p>
+            <RegistrationLegalNotice />
+            <p className="account-hint"><a href="https://db-ip.com/" target="_blank" rel="noreferrer">IP Geolocation by DB-IP</a></p>
+            <div className="account-email-divider">{english ? 'or use email' : 'или через email'}</div>
+          </>}
           <form onSubmit={submitAuth}>
             <label>Email<input name="email" type="email" autoComplete="email" autoCapitalize="none" spellCheck={false} disabled={busy} required value={email} onChange={e => setEmail(e.target.value)} /></label>
             {mode !== "forgot" && (
@@ -376,7 +439,7 @@ export default function AccountPage({ embedded = false }: { embedded?: boolean }
             {mode === 'register' && <>
               {passwordError && <p id="registration-password-error" className="account-password-error" role="alert">{passwordError}</p>}
               <p id="registration-password-hint" className="account-hint">{translatePage("Пароль: от 15 до 128 символов. Используйте уникальную длинную фразу; можно с пробелами и кириллицей.")}</p><p className="account-hint">{translatePage("Далее — ник, аватар, любимые пилоты и команды. Каждый шаг откроется в отдельном окне.")}</p></>}
-            {mode === 'register' && <RegistrationLegalNotice />}
+            {mode === 'register' && !providers.length && <RegistrationLegalNotice />}
             {mode === "login" && (
               <button type="button" className="account-text-button" onClick={() => { setMode("forgot"); setError(""); setMessage(""); }}>{translatePage("Забыли пароль?")}</button>
             )}
