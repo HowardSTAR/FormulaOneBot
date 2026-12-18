@@ -206,7 +206,7 @@ function SettingsPage({ embedded = false }: { embedded?: boolean }) {
         <LanguageSwitch />
       </section>
 
-      {auth.signedIn && <SignInMethods dirty={dirty} />}
+      {auth.signedIn && <SignInMethods source="settings" dirty={dirty} />}
       {auth.signedIn&&<FanSettings/>}
       <section className="settings-panel settings-home" aria-labelledby="settings-home-heading">
         <h2 id="settings-home-heading">{t('Кто на главной')}</h2>

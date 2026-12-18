@@ -10,7 +10,12 @@ type Traffic = {
   start: number; end: number; previous_start: number; first_visit: number | null;
   current: TrafficPeriod; previous: TrafficPeriod | null;
 };
+const providerNames: Record<string, string> = { yandex: 'Яндекс', google: 'Google', telegram: 'Telegram', vk: 'VK', apple: 'Apple' };
+const clicks = { login: 'Вход', register: 'Регистрация', settings: 'Настройки', account: 'Аккаунт' };
+const outcomes = { registrations: 'Новые профили', returning: 'Повторные входы', linked_settings: 'Через настройки', linked_account: 'Через аккаунт' };
+type OAuthRow = { provider: string } & Record<keyof typeof clicks | keyof typeof outcomes, number>;
 type Data = {
+  oauth?: { started: number; linked: number; settings: number; items: OAuthRow[] };
   period?: { start: number; end: number };
   traffic?: Traffic;
   prediction_first?: number | null;
@@ -42,6 +47,7 @@ const date = (value?: number | null) => value ? timestamps.format(value * 1000) 
 const percent = (n: number, d: number) => d > 0 ? percentages.format(n / d) : '—';
 const tabs = [
   ['overview', 'Сводка'],
+  ['oauth', 'Способы входа'],
   ['usage', 'Сайт'],
   ['broadcasts', 'Кнопки бота'],
   ['return', 'Прогнозы'],
@@ -124,6 +130,46 @@ function SiteUsage({ data }: { data: Data }) {
         <tbody>{data.actions.map(a => <tr key={`${a.path}:${a.action}:${a.destination}`}><th scope="row">{actions[a.action] || a.action}{a.destination && <small>→ {name(a.destination)}</small>}</th><td data-label="Экран">{name(a.path)}</td><td data-label="Нажатия">{numbers.format(a.clicks)}</td><td data-label="Браузеры">{numbers.format(a.browsers)}</td></tr>)}</tbody>
       </table></div> : translatePage(empty)}
     </details>
+  </>;
+}
+
+function SignInReport({ report }: { report: Data['oauth'] }) {
+  const { t } = usePageLanguage();
+  if (!report?.items.length) return <p>{t('Нет данных о способах входа.')}</p>;
+  const total = (row: OAuthRow) => row.login + row.register + row.settings + row.account;
+  const items = [...report.items].sort((a, b) => total(b) - total(a));
+  function table(columns: typeof clicks | typeof outcomes, showTotal = false) {
+    const keys = Object.keys(columns) as (keyof typeof clicks | keyof typeof outcomes)[];
+    const labels = { ...clicks, ...outcomes };
+    return <div className="pa-table"><table>
+      <thead><tr><th scope="col">{t('Сервис')}</th>
+        {showTotal && <th scope="col">{t('Всего')}</th>}
+        {keys.map(key => <th scope="col" key={key}>{t(labels[key])}</th>)}
+      </tr></thead>
+      <tbody>{items.map(row => <tr key={row.provider}>
+        <th scope="row">{t(providerNames[row.provider] || row.provider)}</th>
+        {showTotal && <td data-label={t('Всего')}><strong>{numbers.format(total(row))}</strong></td>}
+        {keys.map(key => <td key={key} data-label={t(labels[key])}>{numbers.format(row[key])}</td>)}
+      </tr>)}</tbody>
+    </table></div>;
+  }
+  return <>
+    <section className="pa-card">
+      <h3>{t('Какие кнопки нажимали')}</h3>
+      <dl className="pa-overview-metrics">
+        <Metric label={t('Нажатия')} value={numbers.format(items.reduce((n, row) => n + total(row), 0))} note={t('На всех экранах')} />
+        <Metric label={t('Новые профили')} value={numbers.format(items.reduce((n, row) => n + row.registrations, 0))} note={t('Через сервисы входа')} />
+        <Metric label={t('Подключили в настройках')} value={numbers.format(report.settings)} note={t('Уникальные профили')} />
+      </dl>
+      {table(clicks, true)}
+      <p>{t('Столбцы показывают, где нажали кнопку. Учитываем каждый запрос, принятый сервером, даже если пользователь отменил вход.')}</p>
+    </section>
+    <section className="pa-card">
+      <h3>{t('Регистрации, входы и подключения')}</h3>
+      {table(outcomes)}
+      <p>{t('Добавили способ входа в настройках или аккаунте')} — <strong>{numbers.format(report.linked)}</strong> {t('уникальных профилей. Каждый профиль учитывается один раз, даже если подключено несколько сервисов.')}</p>
+      <p>{t('Нажатия и повторные входы видны только при согласии на аналитику. Регистрации и подключения считаем после подтверждения. Начало сбора')} — {date(report.started)} UTC.</p>
+    </section>
   </>;
 }
 
@@ -215,6 +261,13 @@ export function AnalyticsDashboard() {
       ['Период', 'Дней', days],
       ['Период', 'Начало (UTC)', data.period ? date(data.period.start) : ''],
       ['Период', 'Конец (UTC)', data.period ? date(data.period.end) : ''],
+      ...(data.oauth ? [
+        ['Способы входа', 'Начало сбора UTC', date(data.oauth.started)],
+        ['Подключили', 'Уникальные профили', data.oauth.linked],
+        ['Подключили в настройках', 'Уникальные профили', data.oauth.settings],
+        ...data.oauth.items.flatMap(row => Object.entries({ ...clicks, ...outcomes }).map(([key, label]) =>
+          [providerNames[row.provider] || row.provider, (key in clicks ? 'Нажатия · ' : 'Результат · ') + label, row[key as keyof OAuthRow]])),
+      ] : []),
       ['Аудитория', 'Браузеры', traffic?.current.browsers ?? insights.visitors.unique_browsers],
       ['Аудитория', 'Вернувшиеся браузеры', traffic?.current.returning ?? insights.visitors.returning_browsers],
       ['Аудитория', 'Браузеры за предыдущий период', traffic?.previous?.browsers ?? 'Нет сравнения'],
@@ -263,6 +316,7 @@ export function AnalyticsDashboard() {
       <p role="alert">{translatePage("Не удалось загрузить аналитику.")}</p><button type="button" onClick={() => setAttempt(v => v + 1)}>{translatePage("Повторить загрузку")}</button>
     </section> : !data || !insights ? <p role="status">{translatePage("Загружаем показатели…")}</p> : <>
       {tab === 'overview' && <Summary data={data} insights={insights} />}
+      {tab === 'oauth' && <SignInReport report={data.oauth} />}
       {tab === 'usage' && <SiteUsage data={data} />}
       {tab === 'broadcasts' && <BotButtons data={data} />}
       {tab === 'return' && <section className="pa-card"><h3>{translatePage("Возвращаются ли на следующий этап?")}</h3>

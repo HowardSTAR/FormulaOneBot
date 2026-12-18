@@ -20,7 +20,7 @@ from app import passwords
 from app.security import auth_secret, is_production, url_origin
 from app.emailer import EmailDeliveryError, VerificationMailer
 from app.services.activity_service import is_primary_admin
-from app.services import profile_avatar
+from app.services import profile_avatar, oauth_stats
 
 EMAIL_RE = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
 
@@ -719,7 +719,7 @@ class AuthService:
         return self._hmac("oauth-state", f"{provider}:{timestamp}:{verifier}")
 
     async def social_session(self, provider: str, subject: str, user_agent: str | None,
-                             ip_address: str | None) -> AuthenticatedSession:
+                             ip_address: str | None, *, track_login=False) -> AuthenticatedSession:
         # Only Telegram's signed profile ID is also an existing bot identity.
         telegram_id = int(subject) if provider == "telegram" else None
         key = None if telegram_id else provider + ":" + self._token_hash(subject)
@@ -741,6 +741,9 @@ class AuthService:
                     (key, telegram_id),
                 )
                 user_id = cursor.lastrowid
+                await oauth_stats.connected(conn, user_id, provider, "registration")
+            if row and track_login:
+                await oauth_stats.count(conn, provider, "returning")
             return await self._create_session_locked(conn, user_id, user_agent, ip_address)
 
     async def _create_session_locked(

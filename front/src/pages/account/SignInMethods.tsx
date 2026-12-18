@@ -17,7 +17,7 @@ type Methods = {
   pending: Provider | null;
 };
 
-export default function SignInMethods({ dirty = false }: { dirty?: boolean }) {
+export default function SignInMethods({ dirty = false, source = 'account' }: { dirty?: boolean; source?: 'account' | 'settings' }) {
   const { language } = useLanguage();
   const en = language === 'en';
   const mini = hasTelegramAuth();
@@ -57,7 +57,7 @@ export default function SignInMethods({ dirty = false }: { dirty?: boolean }) {
     setResult(null);
     setError('');
     try {
-      const flow = await apiRequest<{ external: boolean; url: string }>('/api/auth/oauth/' + id + '/link', {}, 'POST');
+      const flow = await apiRequest<{ external: boolean; url: string }>('/api/auth/oauth/' + id + '/link?source=' + source, {}, 'POST');
       if (flow.external) {
         setMethods(current => current && { ...current, pending: id });
         setCode('');

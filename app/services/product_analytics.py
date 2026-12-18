@@ -110,8 +110,9 @@ async def report(conn, since, until=None):
     from app.services.posthog_bridge import status
     posthog = await status(conn)
     from app.services.notification_clicks import report as notification_report
+    from app.services.oauth_stats import report as oauth_report
     notification_buttons = await notification_report(conn, since)
     return {'audience':audience,'visits':visits,'funnel':funnel,'retention':retention,'errors':errors,'delivery':delivery,'quality':forecast_quality(source),'first_event':first,'reach':reach,'sharing':sharing,'referrals':referrals,
         'period': {'start': since, 'end': until}, 'traffic': comparison, 'prediction_first': prediction_first, 'first_saves': first_saves,
         'screens':screens,'actions':actions,'interaction_first':interaction_first,'posthog':posthog,
-        'notification_buttons':notification_buttons}
+        'oauth': await oauth_report(conn, since, until), 'notification_buttons':notification_buttons}

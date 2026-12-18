@@ -1,4 +1,7 @@
 import gzip
+import time
+
+from app.services.oauth_stats import report
 from urllib.parse import urlparse, parse_qs
 
 import httpx
@@ -171,7 +174,7 @@ async def test_link_email_multiple_methods_without_duplicate_or_session_swap(con
         client.cookies.set(auth_api.COOKIE_NAME, account.token)
         assert (await client.post('/api/auth/oauth/google/link')).status_code == 403
         for provider in ['yandex', 'google', 'telegram']:
-            path = f'/api/auth/oauth/{provider}/link'
+            path = f'/api/auth/oauth/{provider}/link?source=settings'
             result = await client.post(path, headers=headers)
             assert result.status_code == 200 and not result.json()['external']
             callback = callback_url(provider, result.json()['url'])
@@ -183,6 +186,10 @@ async def test_link_email_multiple_methods_without_duplicate_or_session_swap(con
             assert (await client.post(path, headers=headers)).status_code == 409
             login = await configured.social_session(provider, '987654321', None, None)
             assert login.user['id'] == account.user['id']
+        stats = await report(configured.database.conn, 0, time.time())
+        assert stats['linked'] == stats['settings'] == 1
+        assert sum(item['linked_settings'] for item in stats['items']) == 3
+        assert sum(item['settings'] for item in stats['items']) == 0
         methods = (await client.get('/api/auth/oauth/methods')).json()
         assert set(methods['connected']) == {'google', 'yandex', 'telegram'}
         assert methods['email'] and methods['verified']
@@ -225,7 +232,7 @@ async def test_mini_app_pairing_external_browser(configured, monkeypatch):
     async with browser('8.8.8.8') as mini, browser('8.8.8.8') as external:
         mini.headers['X-Telegram-Init-Data'] = 'first'
         mini.cookies.set(auth_api.COOKIE_NAME, second.token)
-        response = await mini.post('/api/auth/oauth/google/link')
+        response = await mini.post('/api/auth/oauth/google/link?source=settings')
         assert response.json()['external']
         assert (await mini.get('/api/auth/oauth/methods')).json()['pending'] == 'google'
         jump = await external.get(response.json()['url'])
@@ -236,7 +243,9 @@ async def test_mini_app_pairing_external_browser(configured, monkeypatch):
         assert (await external.get(response.json()['url'])).status_code == 403
         path = '/api/auth/oauth/google/confirm'
         assert (await mini.post(path, json={'code': code}, headers={'X-Telegram-Init-Data': 'second'})).status_code == 400
+        assert (await report(configured.database.conn, 0, time.time()))['linked'] == 0
         assert (await mini.post(path, json={'code': code})).status_code == 200
+        assert (await report(configured.database.conn, 0, time.time()))['settings'] == 1
         assert (await mini.post(path, json={'code': code})).status_code == 400
         assert (await mini.get('/api/auth/oauth/methods')).json()['pending'] is None
         assert (await configured.social_session('google', '987654321', None, None)).user['id'] == first.user['id']
@@ -275,3 +284,27 @@ async def test_pairing_expires_and_new_attempt_replaces_previous(configured):
         await conn.execute('UPDATE oauth_pairings SET expires=0 WHERE user_id=?', (uid,))
     with pytest.raises(InvalidCredentials):
         await social_links.confirm_pairing(configured, uid, 'yandex', code)
+
+
+@pytest.mark.asyncio
+async def test_button_clicks_are_optional_and_independent_of_outcomes(configured, monkeypatch):
+    monkeypatch.setattr(social_login, 'exchange', fake_exchange)
+    monkeypatch.setenv('ANALYTICS_ENABLED', 'true')
+    async with browser('8.8.8.8') as client:
+        path = '/api/auth/oauth/yandex/start'
+        await client.post(path)
+        client.cookies.set('f1hub_stats', 'v1-yes')
+        await client.post(path + '?source=register')
+        for source in ['login', 'register']:
+            result = await client.post(path + '?source=' + source)
+            callback = callback_url('yandex', result.json()['url'])
+            assert 'success' in (await client.get(callback)).headers['location']
+        monkeypatch.setenv('ANALYTICS_ENABLED', 'false')
+        await client.post(path)
+    stats = await report(configured.database.conn, 0, time.time())
+    item = next(i for i in stats['items'] if i['provider'] == 'yandex')
+    assert item['login'] == 1 and item['register'] == 2
+    assert item['registrations'] == item['returning'] == 1
+    assert stats['linked'] == 0
+    future = await report(configured.database.conn, time.time() + 1, time.time() + 10)
+    assert not any(i['login'] or i['registrations'] for i in future['items'])

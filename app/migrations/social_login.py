@@ -63,3 +63,20 @@ async def install_links(conn):
         provider TEXT NOT NULL, ticket_hash TEXT NOT NULL UNIQUE,
         expires INTEGER NOT NULL, oauth_key TEXT, code_hash TEXT
     )""")
+    columns = await (await conn.execute('PRAGMA table_info(oauth_pairings)')).fetchall()
+    if not any(row[1] == 'source' for row in columns):
+        await conn.execute("ALTER TABLE oauth_pairings ADD COLUMN source TEXT NOT NULL DEFAULT 'account'")
+    await conn.execute("""CREATE TABLE IF NOT EXISTS oauth_counts(
+        at INTEGER NOT NULL, provider TEXT NOT NULL, action TEXT NOT NULL, n INTEGER NOT NULL,
+        PRIMARY KEY(at, provider, action)
+    ) WITHOUT ROWID""")
+    await conn.execute("""CREATE TABLE IF NOT EXISTS oauth_connections(
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        provider TEXT NOT NULL, source TEXT NOT NULL, at REAL NOT NULL,
+        PRIMARY KEY(user_id, provider)
+    )""")
+    await conn.execute("CREATE INDEX IF NOT EXISTS oauth_connections_at ON oauth_connections(at)")
+    await conn.execute("""CREATE TABLE IF NOT EXISTS oauth_tracking(
+        id INTEGER PRIMARY KEY CHECK(id=1), started INTEGER NOT NULL
+    )""")
+    await conn.execute("INSERT OR IGNORE INTO oauth_tracking VALUES(1, strftime('%s','now'))")

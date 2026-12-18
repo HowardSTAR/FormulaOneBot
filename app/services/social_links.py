@@ -3,6 +3,7 @@ from datetime import timedelta
 import secrets
 import time
 
+from app.services import oauth_stats
 from app.services.activity_service import is_primary_admin
 from app.services.auth_service import AuthError, InvalidCredentials, iso, utc_now
 
@@ -61,7 +62,7 @@ async def _attach(conn, uid, provider, key):
                        (uid, provider, key))
 
 
-async def attach_web(service, raw_token, provider, subject):
+async def attach_web(service, raw_token, provider, subject, source='account'):
     session = await service.authenticate_session(raw_token)
     key = subject if provider == 'telegram' else provider + ':' + service._token_hash(subject)
     async with service.database.transaction() as conn:
@@ -72,9 +73,10 @@ async def attach_web(service, raw_token, provider, subject):
         )).fetchone():
             raise InvalidCredentials()
         await _attach(conn, session['id'], provider, key)
+        await oauth_stats.connected(conn, session['id'], provider, source)
 
 
-async def begin_pairing(service, uid, provider):
+async def begin_pairing(service, uid, provider, source='account'):
     # The browser opened from Telegram does not have the Mini App's credentials.
     ticket = secrets.token_urlsafe(32)
     async with service.database.transaction() as conn:
@@ -83,8 +85,8 @@ async def begin_pairing(service, uid, provider):
             raise InvalidCredentials()
         await conn.execute('DELETE FROM oauth_pairings WHERE user_id=?', (uid,))
         await conn.execute(
-            'INSERT INTO oauth_pairings(user_id,provider,ticket_hash,expires) VALUES(?,?,?,?)',
-            (uid, provider, service._token_hash(ticket), int(time.time()) + 600),
+            'INSERT INTO oauth_pairings(user_id,provider,ticket_hash,expires,source) VALUES(?,?,?,?,?)',
+            (uid, provider, service._token_hash(ticket), int(time.time()) + 600, source),
         )
     return ticket
 
@@ -115,11 +117,12 @@ async def confirm_pairing(service, uid, provider, code):
     await service.reserve_attempt('oauth-pair', str(uid), 8, timedelta(minutes=10))
     async with service.database.transaction() as conn:
         row = await (await conn.execute(
-            """SELECT oauth_key FROM oauth_pairings WHERE user_id=? AND provider=?
+            """SELECT oauth_key,source FROM oauth_pairings WHERE user_id=? AND provider=?
                AND code_hash=? AND expires>?""",
             (uid, provider, service._hmac('pairing', code), int(time.time())),
         )).fetchone()
         if not row:
             raise InvalidCredentials()
         await _attach(conn, uid, provider, row[0])
+        await oauth_stats.connected(conn, uid, provider, row[1])
         await conn.execute('DELETE FROM oauth_pairings WHERE user_id=?', (uid,))

@@ -385,6 +385,10 @@ class AccountLinkService:
         )
 
         await conn.execute("DELETE FROM oauth_pairings WHERE user_id IN (?,?)", (source_id, target_id))
+        await conn.execute(
+            "UPDATE oauth_connections SET user_id=? WHERE user_id=? AND source!='registration'",
+            (target_id, source_id),
+        )
         if strategy == "keep_telegram":
             await conn.execute("UPDATE oauth_identities SET user_id=? WHERE user_id=?", (target_id, source_id))
             await conn.execute("UPDATE auth_sessions SET user_id = ? WHERE user_id = ?", (target_id, source_id))

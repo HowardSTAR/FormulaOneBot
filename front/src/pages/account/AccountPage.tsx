@@ -178,7 +178,7 @@ export default function AccountPage({ embedded = false }: { embedded?: boolean }
     setBusy(true);
     setError('');
     try {
-      const { url } = await authFetch<{ url: string }>('/api/auth/oauth/' + provider + '/start', { method: 'POST' });
+      const { url } = await authFetch<{ url: string }>('/api/auth/oauth/' + provider + '/start?source=' + mode, { method: 'POST' });
       try { sessionStorage.setItem('oauthReturn', '/account' + location.search + location.hash); } catch { /* Optional. */ }
       window.location.assign(url);
     } catch {

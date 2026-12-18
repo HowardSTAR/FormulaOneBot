@@ -18,6 +18,8 @@ from typing import Annotated, Literal
 import httpx
 import jwt
 from fastapi.responses import HTMLResponse, RedirectResponse
+from app.privacy import analytics_allowed
+from app.services import oauth_stats
 from fastapi import APIRouter, BackgroundTasks, Cookie, Depends, Header, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
@@ -615,6 +617,8 @@ def _oauth_redirect(response, provider, mode="login", binding=""):
 async def oauth_start(provider: str, request: Request, response: Response):
     if provider not in await _providers(request):
         raise HTTPException(403, "Provider unavailable")
+    source = "register" if request.query_params.get("source") == "register" else "login"
+    await oauth_stats.click(get_auth_service(), request, provider, source)
     return {"url": _oauth_redirect(response, provider)}
 
 
@@ -629,15 +633,19 @@ async def oauth_link(provider: str, request: Request, response: Response, uid: i
     methods = await social_links.methods(service, uid, await _providers(request))
     if provider not in methods["providers"] or (methods["email"] and not methods["verified"]):
         raise HTTPException(403, "Provider unavailable")
+    source = "settings" if request.query_params.get("source") == "settings" else "account"
     if provider in methods["connected"]:
         raise HTTPException(409, "Already connected")
     if request.headers.get("x-telegram-init-data"):
-        ticket = await social_links.begin_pairing(service, uid, provider)
+        ticket = await social_links.begin_pairing(service, uid, provider, source)
+        await oauth_stats.click(service, request, provider, source)
         return {"external": True, "url": f"{social_login.origin()}/api/auth/oauth/{provider}/pair?ticket={ticket}"}
     token = request.cookies.get(COOKIE_NAME)
     if not token or request.headers.get("authorization"):
         raise HTTPException(401, "Browser session required")
-    return {"external": False, "url": _oauth_redirect(response, provider, "web", service._token_hash(token))}
+    await oauth_stats.click(service, request, provider, source)
+    mode = "settings" if source == "settings" else "web"
+    return {"external": False, "url": _oauth_redirect(response, provider, mode, service._token_hash(token))}
 
 
 @router.get("/oauth/{provider}/pair")
@@ -693,15 +701,16 @@ async def oauth_callback(provider: str, request: Request):
     service = get_auth_service()
     query = request.query_params
     state = query.get("state", "")
-    match = re.fullmatch(r"([0-9]{10})\.([a-zA-Z0-9_-]{64})\.(login|web|mini)\.([a-zA-Z0-9_-]{0,43})",
+    match = re.fullmatch(r"([0-9]{10})\.([a-zA-Z0-9_-]{64})\.(login|web|settings|mini)\.([a-zA-Z0-9_-]{0,43})",
                          request.cookies.get("__Host-f1oauth", ""))
     failed = RedirectResponse("/account?oauth=failed", status_code=303)
     if not match or not re.fullmatch("[0-9a-f]{64}", state):
         return failed
     timestamp, verifier, mode, ticket = match.groups()
     token = request.cookies.get(COOKIE_NAME, "")
-    binding = service._token_hash(token) if mode == "web" else ticket
-    if mode == "web":
+    web_link = mode in ("web", "settings")
+    binding = service._token_hash(token) if web_link else ticket
+    if web_link:
         failed = RedirectResponse("/settings?link=failed", status_code=303)
     elif mode == "mini":
         failed = _pair_page(request)
@@ -715,13 +724,17 @@ async def oauth_callback(provider: str, request: Request):
         if not query.get("code") or query.get("error"):
             return failed
         subject = await social_login.exchange(provider, query["code"], state, verifier, query.get("device_id"))
-        if mode == "web":
-            await social_links.attach_web(service, token, provider, subject)
+        if web_link:
+            source = "settings" if mode == "settings" else "account"
+            await social_links.attach_web(service, token, provider, subject, source)
             response = RedirectResponse("/settings?link=success", status_code=303)
         elif mode == "mini":
             response = _pair_page(request, await social_links.issue_code(service, provider, ticket, subject))
         else:
-            session = await service.social_session(provider, subject, request.headers.get("user-agent"), _client_ip(request))
+            session = await service.social_session(
+                provider, subject, request.headers.get("user-agent"), _client_ip(request),
+                track_login=analytics_allowed(request),
+            )
             response = RedirectResponse("/account?oauth=success", status_code=303)
             _set_session_cookie(response, session.token, session.csrf_token, int(service.session_ttl.total_seconds()))
     except social_links.IdentityConflict:
