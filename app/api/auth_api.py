@@ -1,23 +1,31 @@
-"""FastAPI routes for email authentication and Telegram account linking."""
+"""Email and external sign-in, session management and Telegram account linking."""
 
 from __future__ import annotations
 
+import asyncio
 import io
 import logging
 import os
 import re
+import secrets
 import sqlite3
+import time
 from dataclasses import dataclass
 from datetime import timedelta
 from functools import lru_cache
 from typing import Annotated, Literal
 
+import httpx
+import jwt
+from fastapi.responses import RedirectResponse
 from fastapi import APIRouter, BackgroundTasks, Cookie, Depends, Header, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
 from app.auth import get_current_user_id as get_telegram_user_id
 from app.db import db, get_or_create_user
 from app.emailer import EmailDeliveryError, EnvironmentMailer
+from app.services import social_login
+from app.services.login_region import foreign_ip
 from app.services.account_link_service import (
     AccountLinkService,
     LinkAlreadyUsed,
@@ -62,7 +70,8 @@ async def auth_request_guard(request: Request):
     }
     limit, window = limits.get(request.url.path, (30, timedelta(minutes=15)))
     try:
-        await get_auth_service().reserve_attempt("auth-ip:" + request.url.path, ip_address, limit, window)
+        path = "/oauth" if request.url.path.startswith("/api/auth/oauth/") else request.url.path
+        await get_auth_service().reserve_attempt("auth-ip:" + path, ip_address, limit, window)
     except AuthError as exc:
         raise _auth_http_error(exc) from exc
 
@@ -578,3 +587,58 @@ async def telegram_link_by_code(
         )
     except LinkError as exc:
         raise _link_http_error(exc) from exc
+
+
+async def _providers(request: Request):
+    foreign = await asyncio.to_thread(foreign_ip, _client_ip(request))
+    return social_login.enabled(foreign)
+
+
+@router.get("/oauth/providers")
+async def oauth_providers(request: Request, response: Response):
+    response.headers["Cache-Control"] = "private, no-store"
+    return {"providers": await _providers(request)}
+
+
+@router.post("/oauth/{provider}/start")
+async def oauth_start(provider: str, request: Request, response: Response):
+    if provider not in await _providers(request):
+        raise HTTPException(403, "Provider unavailable")
+    verifier = secrets.token_urlsafe(48)
+    timestamp = int(time.time())
+    state = get_auth_service().oauth_state(provider, verifier, timestamp)
+    response.set_cookie("__Host-f1oauth", f"{timestamp}.{verifier}", max_age=600, secure=True,
+                        httponly=True, samesite="lax", path="/")
+    return {"url": social_login.authorization_url(provider, state, verifier)}
+
+
+@router.get("/oauth/{provider}/callback")
+async def oauth_callback(provider: str, request: Request):
+    if provider not in await _providers(request):
+        raise HTTPException(403, "Provider unavailable")
+    service = get_auth_service()
+    query = request.query_params
+    state = query.get("state", "")
+    match = re.fullmatch(r"([0-9]{10})\.([a-zA-Z0-9_-]{64})", request.cookies.get("__Host-f1oauth", ""))
+    failed = RedirectResponse("/account?oauth=failed", status_code=303)
+    if not match or not re.fullmatch("[0-9a-f]{64}", state):
+        return failed
+    timestamp, verifier = match.groups()
+    if not 0 <= time.time() - int(timestamp) <= 600 or not secrets.compare_digest(
+        state, service.oauth_state(provider, verifier, int(timestamp))
+    ):
+        return failed
+    failed.delete_cookie("__Host-f1oauth", secure=True, httponly=True)
+    try:
+        await service.reserve_attempt("oauth-state", state, 1, timedelta(minutes=11))
+        if not query.get("code") or query.get("error"):
+            return failed
+        subject = await social_login.exchange(provider, query["code"], state, verifier, query.get("device_id"))
+        session = await service.social_session(provider, subject, request.headers.get("user-agent"), _client_ip(request))
+    except (AuthError, httpx.HTTPError, jwt.PyJWTError, KeyError, ValueError, TypeError, AttributeError) as exc:
+        logger.warning("OAuth %s failed (%s)", provider, type(exc).__name__)
+        return failed
+    response = RedirectResponse("/account?oauth=success", status_code=303)
+    response.delete_cookie("__Host-f1oauth", secure=True, httponly=True)
+    _set_session_cookie(response, session.token, session.csrf_token, int(service.session_ttl.total_seconds()))
+    return response

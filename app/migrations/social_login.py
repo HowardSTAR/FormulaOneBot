@@ -1,0 +1,44 @@
+"""Allow a provider identity instead of an email, preserving existing user IDs."""
+import re
+
+
+async def install(conn):
+    columns = await (await conn.execute('PRAGMA table_info(users)')).fetchall()
+    if any(row[1] == 'oauth_key' for row in columns):
+        return
+    await conn.commit()
+    await conn.execute('PRAGMA foreign_keys=OFF')
+    try:
+        await conn.execute('BEGIN IMMEDIATE')
+        ddl = (await (await conn.execute(
+            "SELECT sql FROM sqlite_master WHERE name='users' AND type='table'"
+        )).fetchone())[0]
+        # Preserve columns added by later releases and custom indexes.
+        ddl = 'CREATE TABLE users_social ' + ddl[ddl.index('('):]
+        ddl, count = re.subn(
+            r'CHECK\s*\(email IS NOT NULL OR telegram_id IS NOT NULL\)',
+            'oauth_key TEXT UNIQUE, CHECK (email IS NOT NULL OR telegram_id IS NOT NULL OR oauth_key IS NOT NULL)',
+            ddl, flags=re.I)
+        if count != 1:
+            raise RuntimeError('Unexpected users identity constraint')
+        extras = await (await conn.execute(
+            "SELECT sql FROM sqlite_master WHERE tbl_name='users' AND type IN ('index','trigger') AND sql IS NOT NULL"
+        )).fetchall()
+        seq = await (await conn.execute("SELECT seq FROM sqlite_sequence WHERE name='users'")).fetchone()
+        await conn.execute(ddl)
+        names = ','.join('"' + row[1].replace('"', '""') + '"' for row in columns)
+        await conn.execute(f'INSERT INTO users_social ({names}) SELECT {names} FROM users')
+        await conn.execute('DROP TABLE users')
+        await conn.execute('ALTER TABLE users_social RENAME TO users')
+        if seq:
+            await conn.execute("UPDATE sqlite_sequence SET seq=max(seq,?) WHERE name='users'", (seq[0],))
+        for row in extras:
+            await conn.execute(row[0])
+        if await (await conn.execute('PRAGMA foreign_key_check')).fetchone():
+            raise RuntimeError('Foreign key check failed after users migration')
+        await conn.commit()
+    except BaseException:
+        await conn.rollback()
+        raise
+    finally:
+        await conn.execute('PRAGMA foreign_keys=ON')

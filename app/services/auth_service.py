@@ -715,6 +715,31 @@ class AuthService:
                 await conn.rollback()
                 raise
 
+    def oauth_state(self, provider: str, verifier: str, timestamp: int) -> str:
+        return self._hmac("oauth-state", f"{provider}:{timestamp}:{verifier}")
+
+    async def social_session(self, provider: str, subject: str, user_agent: str | None,
+                             ip_address: str | None) -> AuthenticatedSession:
+        # Only Telegram's signed profile ID is also an existing bot identity.
+        telegram_id = int(subject) if provider == "telegram" else None
+        key = None if telegram_id else provider + ":" + self._token_hash(subject)
+        async with self.database.transaction() as conn:
+            row = await (await conn.execute(
+                "SELECT id, archived_at FROM users WHERE oauth_key=? OR telegram_id=?", (key, telegram_id)
+            )).fetchone()
+            if row:
+                if row["archived_at"]:
+                    raise InvalidCredentials()
+                user_id = row["id"]
+            else:
+                cursor = await conn.execute(
+                    """INSERT INTO users(oauth_key, telegram_id, reminder_sessions,
+                       notification_topics, notification_channel) VALUES (?, ?, 0, 0, 'inbox')""",
+                    (key, telegram_id),
+                )
+                user_id = cursor.lastrowid
+            return await self._create_session_locked(conn, user_id, user_agent, ip_address)
+
     async def _create_session_locked(
         self, conn, user_id: int, user_agent: str | None, ip_address: str | None
     ) -> AuthenticatedSession:

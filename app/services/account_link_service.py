@@ -104,7 +104,7 @@ class AccountLinkService:
         expires_at = utc_now() + self.link_ttl
         async with self.database.transaction() as conn:
             async with conn.execute(
-                "SELECT * FROM users WHERE id = ? AND email_verified = 1 AND archived_at IS NULL",
+                "SELECT * FROM users WHERE id = ? AND (email_verified = 1 OR oauth_key IS NOT NULL) AND archived_at IS NULL",
                 (web_user_id,),
             ) as cursor:
                 user = await cursor.fetchone()
@@ -341,7 +341,7 @@ class AccountLinkService:
             "SELECT * FROM users WHERE id = ? AND archived_at IS NULL", (int(web_user_id),)
         ) as cursor:
             web_user = await cursor.fetchone()
-        if not web_user or not web_user["email"] or not web_user["email_verified"]:
+        if not web_user or not (web_user["oauth_key"] or (web_user["email"] and web_user["email_verified"])):
             raise LinkError("Сначала подтвердите email в профиле")
         if web_user["telegram_id"] is not None:
             if int(web_user["telegram_id"]) != int(telegram_id):
@@ -356,7 +356,7 @@ class AccountLinkService:
         if (web_user["role"] != "user" or is_primary_admin(web_user["email"], telegram_id)
                 or (telegram_user and telegram_user["role"] != "user")):
             raise LinkConflict("Привязка административных аккаунтов через этот интерфейс запрещена")
-        if telegram_user and (telegram_user["email"] or telegram_user["password_hash"]):
+        if telegram_user and (telegram_user["email"] or telegram_user["password_hash"] or telegram_user["oauth_key"]):
             raise LinkConflict("Этот Telegram уже связан с другим аккаунтом сайта")
         if not telegram_user:
             await conn.execute(
@@ -401,12 +401,12 @@ class AccountLinkService:
         else:
             await conn.execute(
                 """
-                UPDATE users SET email = ?, password_hash = ?, email_verified = ?,
+                UPDATE users SET email = ?, password_hash = ?, email_verified = ?, oauth_key = ?,
                     updated_at = ?
                 WHERE id = ?
                 """,
                 (
-                    web_user["email"], web_user["password_hash"], web_user["email_verified"],
+                    web_user["email"], web_user["password_hash"], web_user["email_verified"], web_user["oauth_key"],
                     iso(utc_now()), target_id,
                 ),
             )
