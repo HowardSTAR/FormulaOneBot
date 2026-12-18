@@ -17,14 +17,14 @@ from typing import Annotated, Literal
 
 import httpx
 import jwt
-from fastapi.responses import RedirectResponse
+from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi import APIRouter, BackgroundTasks, Cookie, Depends, Header, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
 from app.auth import get_current_user_id as get_telegram_user_id
 from app.db import db, get_or_create_user
 from app.emailer import EmailDeliveryError, EnvironmentMailer
-from app.services import social_login
+from app.services import social_login, social_links
 from app.services.login_region import foreign_ip
 from app.services.account_link_service import (
     AccountLinkService,
@@ -600,16 +600,90 @@ async def oauth_providers(request: Request, response: Response):
     return {"providers": await _providers(request)}
 
 
+def _oauth_redirect(response, provider, mode="login", binding=""):
+    verifier = secrets.token_urlsafe(48)
+    timestamp = int(time.time())
+    context = f"{mode}:{provider}:{binding}"
+    state = get_auth_service().oauth_state(context, verifier, timestamp)
+    ticket = binding if mode == "mini" else ""
+    response.set_cookie("__Host-f1oauth", f"{timestamp}.{verifier}.{mode}.{ticket}", max_age=600,
+                        secure=True, httponly=True, samesite="lax", path="/")
+    return social_login.authorization_url(provider, state, verifier)
+
+
 @router.post("/oauth/{provider}/start")
 async def oauth_start(provider: str, request: Request, response: Response):
     if provider not in await _providers(request):
         raise HTTPException(403, "Provider unavailable")
-    verifier = secrets.token_urlsafe(48)
-    timestamp = int(time.time())
-    state = get_auth_service().oauth_state(provider, verifier, timestamp)
-    response.set_cookie("__Host-f1oauth", f"{timestamp}.{verifier}", max_age=600, secure=True,
-                        httponly=True, samesite="lax", path="/")
-    return {"url": social_login.authorization_url(provider, state, verifier)}
+    return {"url": _oauth_redirect(response, provider)}
+
+
+@router.get("/oauth/methods")
+async def oauth_methods(request: Request, uid: int = Depends(require_hybrid_user_id)):
+    return await social_links.methods(get_auth_service(), uid, await _providers(request))
+
+
+@router.post("/oauth/{provider}/link")
+async def oauth_link(provider: str, request: Request, response: Response, uid: int = Depends(require_hybrid_user_id)):
+    service = get_auth_service()
+    methods = await social_links.methods(service, uid, await _providers(request))
+    if provider not in methods["providers"] or (methods["email"] and not methods["verified"]):
+        raise HTTPException(403, "Provider unavailable")
+    if provider in methods["connected"]:
+        raise HTTPException(409, "Already connected")
+    if request.headers.get("x-telegram-init-data"):
+        ticket = await social_links.begin_pairing(service, uid, provider)
+        return {"external": True, "url": f"{social_login.origin()}/api/auth/oauth/{provider}/pair?ticket={ticket}"}
+    token = request.cookies.get(COOKIE_NAME)
+    if not token or request.headers.get("authorization"):
+        raise HTTPException(401, "Browser session required")
+    return {"external": False, "url": _oauth_redirect(response, provider, "web", service._token_hash(token))}
+
+
+@router.get("/oauth/{provider}/pair")
+async def oauth_pair(provider: str, request: Request, ticket: str):
+    if provider not in await _providers(request) or not await social_links.pairing_valid(
+        get_auth_service(), provider, ticket
+    ):
+        raise HTTPException(403, "Link expired or unavailable")
+    response = Response(status_code=303)
+    response.headers["Location"] = _oauth_redirect(response, provider, "mini", ticket)
+    return response
+
+
+class PairCode(BaseModel):
+    code: str = Field(pattern=r"^[0-9]{8}$")
+
+
+@router.post("/oauth/{provider}/confirm")
+async def oauth_confirm(provider: str, data: PairCode, request: Request, uid: int = Depends(require_hybrid_user_id)):
+    if not request.headers.get("x-telegram-init-data") or provider not in await _providers(request):
+        raise HTTPException(403, "Unavailable")
+    try:
+        await social_links.confirm_pairing(get_auth_service(), uid, provider, data.code)
+    except social_links.IdentityConflict as exc:
+        raise HTTPException(409, "Account already connected") from exc
+    except RateLimitExceeded as exc:
+        raise _auth_http_error(exc) from exc
+    except AuthError as exc:
+        raise HTTPException(400, "Invalid or expired code") from exc
+    return {"connected": True}
+
+
+def _pair_page(request, code=None):
+    english = not request.headers.get("accept-language", "ru").lower().startswith("ru")
+    title = "Connect to F1Hub" if english else "Подключение к F1Hub"
+    if code:
+        message = ("Enter this code in your Telegram Mini App settings. Never share it with anyone."
+                   if english else "Введите код в настройках Mini App в Telegram. Никому его не сообщайте.")
+    else:
+        message = ("Return to Telegram and try again." if english else "Вернитесь в Telegram и повторите попытку.")
+    return HTMLResponse(f"""<!doctype html><html lang="{'en' if english else 'ru'}"><meta charset="utf-8">
+        <meta name="viewport" content="width=device-width,initial-scale=1"><title>{title}</title>
+        <style>body{{color-scheme:light dark;background:Canvas;color:CanvasText;font:1rem/1.6 system-ui;
+        max-width:30rem;padding:1.5rem;margin:10vh auto}}h1{{font-size:1.5rem}}
+        strong{{font-size:clamp(1.5rem,9vw,2.4rem);letter-spacing:.1em;user-select:all}}</style>
+        <main><h1>{title}</h1><p>{message}</p><strong>{code or ''}</strong></main></html>""")
 
 
 @router.get("/oauth/{provider}/callback")
@@ -619,13 +693,20 @@ async def oauth_callback(provider: str, request: Request):
     service = get_auth_service()
     query = request.query_params
     state = query.get("state", "")
-    match = re.fullmatch(r"([0-9]{10})\.([a-zA-Z0-9_-]{64})", request.cookies.get("__Host-f1oauth", ""))
+    match = re.fullmatch(r"([0-9]{10})\.([a-zA-Z0-9_-]{64})\.(login|web|mini)\.([a-zA-Z0-9_-]{0,43})",
+                         request.cookies.get("__Host-f1oauth", ""))
     failed = RedirectResponse("/account?oauth=failed", status_code=303)
     if not match or not re.fullmatch("[0-9a-f]{64}", state):
         return failed
-    timestamp, verifier = match.groups()
+    timestamp, verifier, mode, ticket = match.groups()
+    token = request.cookies.get(COOKIE_NAME, "")
+    binding = service._token_hash(token) if mode == "web" else ticket
+    if mode == "web":
+        failed = RedirectResponse("/settings?link=failed", status_code=303)
+    elif mode == "mini":
+        failed = _pair_page(request)
     if not 0 <= time.time() - int(timestamp) <= 600 or not secrets.compare_digest(
-        state, service.oauth_state(provider, verifier, int(timestamp))
+        state, service.oauth_state(f"{mode}:{provider}:{binding}", verifier, int(timestamp))
     ):
         return failed
     failed.delete_cookie("__Host-f1oauth", secure=True, httponly=True)
@@ -634,11 +715,19 @@ async def oauth_callback(provider: str, request: Request):
         if not query.get("code") or query.get("error"):
             return failed
         subject = await social_login.exchange(provider, query["code"], state, verifier, query.get("device_id"))
-        session = await service.social_session(provider, subject, request.headers.get("user-agent"), _client_ip(request))
+        if mode == "web":
+            await social_links.attach_web(service, token, provider, subject)
+            response = RedirectResponse("/settings?link=success", status_code=303)
+        elif mode == "mini":
+            response = _pair_page(request, await social_links.issue_code(service, provider, ticket, subject))
+        else:
+            session = await service.social_session(provider, subject, request.headers.get("user-agent"), _client_ip(request))
+            response = RedirectResponse("/account?oauth=success", status_code=303)
+            _set_session_cookie(response, session.token, session.csrf_token, int(service.session_ttl.total_seconds()))
+    except social_links.IdentityConflict:
+        response = RedirectResponse("/settings?link=conflict", status_code=303)
     except (AuthError, httpx.HTTPError, jwt.PyJWTError, KeyError, ValueError, TypeError, AttributeError) as exc:
         logger.warning("OAuth %s failed (%s)", provider, type(exc).__name__)
         return failed
-    response = RedirectResponse("/account?oauth=success", status_code=303)
     response.delete_cookie("__Host-f1oauth", secure=True, httponly=True)
-    _set_session_cookie(response, session.token, session.csrf_token, int(service.session_ttl.total_seconds()))
     return response

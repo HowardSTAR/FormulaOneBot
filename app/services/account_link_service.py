@@ -358,6 +358,10 @@ class AccountLinkService:
             raise LinkConflict("Привязка административных аккаунтов через этот интерфейс запрещена")
         if telegram_user and (telegram_user["email"] or telegram_user["password_hash"] or telegram_user["oauth_key"]):
             raise LinkConflict("Этот Telegram уже связан с другим аккаунтом сайта")
+        if telegram_user and await (await conn.execute(
+            "SELECT 1 FROM oauth_identities WHERE user_id=?", (telegram_user["id"],)
+        )).fetchone():
+            raise LinkConflict("Этот Telegram уже связан с другим способом входа")
         if not telegram_user:
             await conn.execute(
                 "UPDATE users SET telegram_id = ?, updated_at = ? WHERE id = ?",
@@ -380,7 +384,9 @@ class AccountLinkService:
             (target_id, source_id),
         )
 
+        await conn.execute("DELETE FROM oauth_pairings WHERE user_id IN (?,?)", (source_id, target_id))
         if strategy == "keep_telegram":
+            await conn.execute("UPDATE oauth_identities SET user_id=? WHERE user_id=?", (target_id, source_id))
             await conn.execute("UPDATE auth_sessions SET user_id = ? WHERE user_id = ?", (target_id, source_id))
             await conn.execute("UPDATE verification_codes SET user_id = ? WHERE user_id = ?", (target_id, source_id))
             await conn.execute(

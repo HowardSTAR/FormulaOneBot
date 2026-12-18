@@ -150,3 +150,128 @@ def test_packaged_database_and_override(tmp_path, monkeypatch):
     assert not foreign_ip('2a02:6b8::feed:0ff')
     monkeypatch.setenv('AUTH_COUNTRY_DB', str(tmp_path / 'missing.gz'))
     assert not foreign_ip('8.8.8.8')
+
+
+def callback_url(provider, url):
+    state = parse_qs(urlparse(url).query)['state'][0]
+    return f'/api/auth/oauth/{provider}/callback?code=approved&state={state}'
+
+
+async def fake_exchange(provider, code, state, verifier, device):
+    return '987654321'
+
+
+@pytest.mark.asyncio
+async def test_link_email_multiple_methods_without_duplicate_or_session_swap(configured, monkeypatch):
+    monkeypatch.setattr(social_login, 'exchange', fake_exchange)
+    await configured.register('linked@example.org', 'Example passphrase 3210')
+    account = await configured.verify_email('linked@example.org', str(configured.mailer.messages[-1]['code']))
+    headers = {'X-CSRF-Token': account.csrf_token}
+    async with browser('8.8.8.8') as client:
+        client.cookies.set(auth_api.COOKIE_NAME, account.token)
+        assert (await client.post('/api/auth/oauth/google/link')).status_code == 403
+        for provider in ['yandex', 'google', 'telegram']:
+            path = f'/api/auth/oauth/{provider}/link'
+            result = await client.post(path, headers=headers)
+            assert result.status_code == 200 and not result.json()['external']
+            callback = callback_url(provider, result.json()['url'])
+            async with browser('8.8.8.8') as other:
+                other.cookies.set('__Host-f1oauth', client.cookies['__Host-f1oauth'])
+                assert (await other.get(callback)).headers['location'] == '/settings?link=failed'
+            assert (await client.get(callback)).headers['location'] == '/settings?link=success'
+            assert client.cookies[auth_api.COOKIE_NAME] == account.token
+            assert (await client.post(path, headers=headers)).status_code == 409
+            login = await configured.social_session(provider, '987654321', None, None)
+            assert login.user['id'] == account.user['id']
+        methods = (await client.get('/api/auth/oauth/methods')).json()
+        assert set(methods['connected']) == {'google', 'yandex', 'telegram'}
+        assert methods['email'] and methods['verified']
+    async with browser('77.88.8.8') as client:
+        client.cookies.set(auth_api.COOKIE_NAME, account.token)
+        assert (await client.get('/api/auth/oauth/methods')).json()['connected'] == ['yandex']
+        assert (await client.post('/api/auth/oauth/google/link', headers=headers)).status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_account_conflict_does_not_transfer_login(configured, monkeypatch):
+    monkeypatch.setattr(social_login, 'exchange', fake_exchange)
+    original = await configured.social_session('google', '987654321', None, None)
+    other = await configured.social_session('yandex', '987654321', None, None)
+    async with browser('8.8.8.8') as client:
+        client.cookies.set(auth_api.COOKIE_NAME, other.token)
+        result = await client.post('/api/auth/oauth/google/link', headers={'X-CSRF-Token': other.csrf_token})
+        callback = callback_url('google', result.json()['url'])
+        assert (await client.get(callback)).headers['location'] == '/settings?link=conflict'
+        assert (await client.get('/api/auth/me')).json()['id'] == other.user['id']
+        assert (await configured.social_session('google', '987654321', None, None)).user == original.user
+
+
+@pytest.mark.asyncio
+async def test_mini_app_pairing_external_browser(configured, monkeypatch):
+    import re
+    from app.services.account_link_service import AccountLinkService, LinkConflict
+    monkeypatch.setattr(social_login, 'exchange', fake_exchange)
+    first = await configured.social_session('telegram', '12345678', None, None)
+    second = await configured.social_session('telegram', '12345679', None, None)
+
+    async def verify(data):
+        return {'first': 12345678, 'second': 12345679}[data]
+
+    async def lookup(tid):
+        return (first if tid == 12345678 else second).user['id']
+
+    monkeypatch.setattr(auth_api, 'get_telegram_user_id', verify)
+    monkeypatch.setattr(auth_api, 'get_or_create_user', lookup)
+    async with browser('8.8.8.8') as mini, browser('8.8.8.8') as external:
+        mini.headers['X-Telegram-Init-Data'] = 'first'
+        mini.cookies.set(auth_api.COOKIE_NAME, second.token)
+        response = await mini.post('/api/auth/oauth/google/link')
+        assert response.json()['external']
+        assert (await mini.get('/api/auth/oauth/methods')).json()['pending'] == 'google'
+        jump = await external.get(response.json()['url'])
+        callback = callback_url('google', jump.headers['location'])
+        page = await external.get(callback)
+        code = re.search(r'<strong>([0-9]{8})</strong>', page.text)[1]
+        assert auth_api.COOKIE_NAME not in external.cookies
+        assert (await external.get(response.json()['url'])).status_code == 403
+        path = '/api/auth/oauth/google/confirm'
+        assert (await mini.post(path, json={'code': code}, headers={'X-Telegram-Init-Data': 'second'})).status_code == 400
+        assert (await mini.post(path, json={'code': code})).status_code == 200
+        assert (await mini.post(path, json={'code': code})).status_code == 400
+        assert (await mini.get('/api/auth/oauth/methods')).json()['pending'] is None
+        assert (await configured.social_session('google', '987654321', None, None)).user['id'] == first.user['id']
+        other = await configured.social_session('yandex', '987654321', None, None)
+        with pytest.raises(LinkConflict):
+            await AccountLinkService(configured.database).merge_accounts(other.user['id'], 12345678, 'keep_web')
+
+
+@pytest.mark.asyncio
+async def test_unverified_email_and_revoked_session_cannot_link(configured, monkeypatch):
+    monkeypatch.setattr(social_login, 'exchange', fake_exchange)
+    signup = await configured.register('unverified@example.org', 'Example passphrase 3210')
+    async with browser('8.8.8.8') as client:
+        client.cookies.set(auth_api.COOKIE_NAME, signup['access_token'])
+        path = '/api/auth/oauth/google/link'
+        assert (await client.post(path, headers={'X-CSRF-Token': signup['csrf_token']})).status_code == 403
+        user = await configured.verify_email('unverified@example.org', str(configured.mailer.messages[-1]['code']))
+        client.cookies.set(auth_api.COOKIE_NAME, user.token)
+        result = await client.post(path, headers={'X-CSRF-Token': user.csrf_token})
+        callback = callback_url('google', result.json()['url'])
+        await configured.logout(user.token)
+        assert (await client.get(callback)).headers['location'] == '/settings?link=failed'
+        assert (await configured.social_session('google', '987654321', None, None)).user['id'] != user.user['id']
+
+
+@pytest.mark.asyncio
+async def test_pairing_expires_and_new_attempt_replaces_previous(configured):
+    from app.services import social_links
+    from app.services.auth_service import InvalidCredentials
+    uid = (await configured.social_session('telegram', '767676', None, None)).user['id']
+    old = await social_links.begin_pairing(configured, uid, 'google')
+    current = await social_links.begin_pairing(configured, uid, 'yandex')
+    assert not await social_links.pairing_valid(configured, 'google', old)
+    code = await social_links.issue_code(configured, 'yandex', current, '82145')
+    async with configured.database.transaction() as conn:
+        await conn.execute('UPDATE oauth_pairings SET expires=0 WHERE user_id=?', (uid,))
+    with pytest.raises(InvalidCredentials):
+        await social_links.confirm_pairing(configured, uid, 'yandex', code)

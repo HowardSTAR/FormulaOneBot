@@ -725,7 +725,10 @@ class AuthService:
         key = None if telegram_id else provider + ":" + self._token_hash(subject)
         async with self.database.transaction() as conn:
             row = await (await conn.execute(
-                "SELECT id, archived_at FROM users WHERE oauth_key=? OR telegram_id=?", (key, telegram_id)
+                """SELECT id, archived_at FROM users
+                   WHERE oauth_key=? OR telegram_id=?
+                      OR id=(SELECT user_id FROM oauth_identities WHERE oauth_key=?)""",
+                (key, telegram_id, key)
             )).fetchone()
             if row:
                 if row["archived_at"]:
@@ -923,5 +926,6 @@ class AuthService:
             await conn.execute("DELETE FROM auth_sessions WHERE expires_at <= ? OR revoked_at IS NOT NULL", (now,))
             await conn.execute("DELETE FROM verification_codes WHERE expires_at <= ?", (now,))
             await conn.execute("DELETE FROM password_reset_tokens WHERE expires_at <= ? OR consumed_at IS NOT NULL", (now,))
+            await conn.execute("DELETE FROM oauth_pairings WHERE expires <= unixepoch()")
             await conn.execute("DELETE FROM auth_rate_limits WHERE window_expires_at <= ?", (now,))
             await conn.commit()

@@ -42,3 +42,17 @@ async def install(conn):
         raise
     finally:
         await conn.execute('PRAGMA foreign_keys=ON')
+
+
+async def install_links(conn):
+    # users.oauth_key remains the original identity for social-only accounts.
+    await conn.execute("""CREATE TABLE IF NOT EXISTS oauth_identities(
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        provider TEXT NOT NULL, oauth_key TEXT NOT NULL UNIQUE,
+        PRIMARY KEY(user_id, provider)
+    )""")
+    await conn.execute("""CREATE TABLE IF NOT EXISTS oauth_pairings(
+        user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+        provider TEXT NOT NULL, ticket_hash TEXT NOT NULL UNIQUE,
+        expires INTEGER NOT NULL, oauth_key TEXT, code_hash TEXT
+    )""")
