@@ -1,3 +1,4 @@
+import SignInMethods from '../account/SignInMethods';
 import { useLanguage as usePageLanguage } from '../../helpers/language';
 import { useState, useEffect, useMemo } from "react";
 import { LanguageSwitch } from '../../components/LanguageSwitch';
@@ -205,6 +206,7 @@ function SettingsPage({ embedded = false }: { embedded?: boolean }) {
         <LanguageSwitch />
       </section>
 
+      {auth.signedIn && <SignInMethods dirty={dirty} />}
       {auth.signedIn&&<FanSettings/>}
       <section className="settings-panel settings-home" aria-labelledby="settings-home-heading">
         <h2 id="settings-home-heading">{t('Кто на главной')}</h2>

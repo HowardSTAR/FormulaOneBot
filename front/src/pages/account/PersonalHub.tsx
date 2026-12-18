@@ -1,3 +1,5 @@
+import { hasTelegramAuth } from '../../helpers/auth';
+import SignInMethods from './SignInMethods';
 import { useLanguage as usePageLanguage } from '../../helpers/language';
 import { lazy, Suspense } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
@@ -23,7 +25,7 @@ export default function PersonalHub() {
       items={[{ id: 'profile', label: 'Профиль', to: '/profile' }, { id: 'account', label: 'Аккаунт', to: '/account' }]} />
       <NavLink className="personal-hub-settings" to="/settings">{translatePage("Настройки")}</NavLink></header>
     <Suspense fallback={<p role="status">{translatePage("Загружаем личный раздел…")}</p>}>
-      {account ? <Account embedded /> : settings ? <Settings embedded /> : favorites ? <Favorites embedded /> : <Profile embedded />}
+      {account && hasTelegramAuth() ? <SignInMethods /> : account ? <Account embedded /> : settings ? <Settings embedded /> : favorites ? <Favorites embedded /> : <Profile embedded />}
     </Suspense>
   </div>;
 }

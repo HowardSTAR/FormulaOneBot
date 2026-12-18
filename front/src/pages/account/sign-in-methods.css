@@ -1,0 +1,24 @@
+.signin-methods {
+  background: var(--design-surface); color: var(--design-ink); padding: clamp(16px, 3vw, 24px);
+  margin: 0 0 16px; border-radius: 16px; min-width: 0; overflow-wrap: anywhere;
+}
+#root .signin-methods h2 { font-size: 1.25rem; line-height: 1.3; margin: 0 0 8px; }
+.signin-methods p, .signin-methods span { font-size: .9rem; line-height: 1.55; color: var(--design-muted); }
+.signin-methods p { margin: 0 0 12px; }
+.signin-methods [role] { color: var(--design-ink); font-weight: 600; }
+.signin-methods .signin-row {
+  border-top: 1px solid var(--design-control); display: flex; flex-wrap: wrap;
+  justify-content: space-between; align-items: center; gap: 8px; min-height: 44px; padding: 8px 0;
+}
+#root .signin-methods :is(button,input,.signin-open) {
+  display: inline-flex; align-items: center; justify-content: center; min-height: 44px;
+  max-width: 100%; padding: 9px 14px; border: 1px solid var(--design-control); border-radius: 12px;
+  box-sizing: border-box; background: var(--design-tint); color: var(--design-ink);
+  font: inherit; font-size: .9rem; line-height: 1.5; font-weight: 600; cursor: pointer;
+}
+#root .signin-methods button:disabled { opacity: .6; cursor: default; }
+#root .signin-methods input { width: 100%; font-size: 1rem; letter-spacing: .16em; margin-top: 6px; cursor: text; }
+.signin-methods form { display: grid; gap: 12px; margin-block: 12px; }
+.signin-methods a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+.signin-methods small { display: block; margin-top: 8px; color: var(--design-muted); }
+.signin-methods :focus-visible { outline: 3px solid var(--design-focus); outline-offset: 2px; }

@@ -14,6 +14,12 @@ export function accountPreview(query: URLSearchParams) {
     checked_at: null, expires_at: null, check_failed: false, check_unavailable_reason: null };
   return async (url: URL, init?: RequestInit): Promise<Response | null> => {
     const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } });
+    const providers = query.get('region') === 'ru' ? ['yandex'] : ['yandex', 'telegram', 'google'];
+    if (url.pathname === '/api/auth/oauth/providers') return json({ providers });
+    if (url.pathname === '/api/auth/oauth/methods') return json({
+      providers, connected: linked ? providers.filter(id => id === 'telegram') : [],
+      email: Boolean(user().email), verified: user().email_verified, telegram: linked, pending: null,
+    });
     if (url.pathname === '/api/auth/me') {
       if (init?.signal && state === 'account-loading') return new Promise<Response>(() => {});
       if (init?.signal && accountFailures-- > 0) return json({ detail: 'Не удалось загрузить аккаунт. Попробуйте ещё раз.' }, 503);

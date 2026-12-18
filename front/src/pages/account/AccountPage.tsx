@@ -21,8 +21,8 @@ import SupporterBadge from '../../components/SupporterBadge';
 import { HomeIcon } from '../index/HomeIcon';
 import '../index/home-controls.css';
 
-const providerNames = { yandex: 'Яндекс', vk: 'VK ID', telegram: 'Telegram', apple: 'Apple', google: 'Google' };
-type Provider = keyof typeof providerNames;
+import SignInMethods from './SignInMethods';
+import { providerNames, type Provider } from './providers';
 
 type User = {
   id: number;
@@ -461,6 +461,7 @@ export default function AccountPage({ embedded = false }: { embedded?: boolean }
             {user.email && !user.email_verified && <p><Link to="/profile">{translatePage("Ввести код из письма в профиле →")}</Link></p>}
             <button className="account-secondary" disabled={busy} onClick={logout}>{translatePage("Выйти из аккаунта")}</button>
           </section>
+          <SignInMethods />
           {user.telegram_id ? (
             <section className="account-card account-personal-card">
               <h2>{translatePage("Ваш TurboTears")}</h2>
