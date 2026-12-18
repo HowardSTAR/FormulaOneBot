@@ -187,6 +187,11 @@ async def test_admin_users_supports_server_side_sorting(temp_db_path, monkeypatc
         client.cookies.set("turbotears_session", primary.token)
         client.cookies.set("turbotears_csrf", primary.csrf_token)
 
+        await database.conn.execute("INSERT INTO prediction_profiles(user_id, display_name) VALUES(?,?)",
+                                    (regular.user["id"], "PitLane77"))
+        await database.conn.commit()
+        found = (await client.get("/api/admin/users", params={"search": "pitlane77"})).json()
+        assert found["total"] == 1 and found["items"][0]["nickname"] == "PitLane77"
         created = await client.get(
             "/api/admin/users",
             params={"sortBy": "created_at", "sortOrder": "asc", "page_size": 10},

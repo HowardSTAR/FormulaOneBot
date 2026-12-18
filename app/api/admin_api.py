@@ -387,15 +387,15 @@ async def admin_users(
         like = f"%{query}%"
         clauses.append(
             "(u.email LIKE ? OR CAST(u.telegram_id AS TEXT) LIKE ? "
-            "OR u.display_name LIKE ? OR u.telegram_username LIKE ?)"
+            "OR u.display_name LIKE ? OR u.telegram_username LIKE ? OR p.display_name LIKE ?)"
         )
-        params.extend([like, like, like, like])
+        params.extend([like] * 5)
     if role != "all":
         clauses.append("u.role = ?")
         params.append(role)
     where = " AND ".join(clauses)
     async with db.conn.execute(
-        f"SELECT COUNT(*) AS total FROM users u WHERE {where}",
+        f"SELECT COUNT(*) AS total FROM users u LEFT JOIN prediction_profiles p ON p.user_id=u.id WHERE {where}",
         params,
     ) as cursor:
         count_row = await cursor.fetchone()
@@ -411,10 +411,11 @@ async def admin_users(
     async with db.conn.execute(
         f"""
         SELECT
-            u.id, u.email, u.telegram_id, u.telegram_username, u.display_name,
+            u.id, u.email, u.telegram_id, u.telegram_username, u.display_name, p.display_name AS nickname,
             u.created_at, u.role, u.email_verified,
             MAX(a.occurred_at) AS last_activity
         FROM users u
+        LEFT JOIN prediction_profiles p ON p.user_id = u.id
         LEFT JOIN user_activity_events a ON a.user_id = u.id
         WHERE {where}
         GROUP BY u.id

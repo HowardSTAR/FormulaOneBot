@@ -20,7 +20,7 @@ const allSections = [
   { id: 'recovery', label: 'Результаты прогнозов', hint: 'Проверка и пересчёт', description: 'Выберите этап или весь сезон. Сначала проверьте изменения, затем подтвердите применение.' },
   { id: 'notifications', label: 'Рассылки сайта', hint: 'Аудитория и предпросмотр', description: 'Подготовьте сообщение, проверьте получателей и подтвердите отправку. Telegram-рассылки здесь не запускаются.' },
   { id: 'recap-news', label: 'Новости рекапа', hint: 'Источники и публикации', description: 'Подключите разрешённые ленты. Скрывайте неподходящие публикации без изменения результатов гонки и прогнозов.' },
-  { id: 'users', label: 'Пользователи', hint: 'Поиск и доступ', description: 'Найдите аккаунт по имени, email или Telegram. Управление ролями доступно супер-администратору.' },
+  { id: 'users', label: 'Пользователи', hint: 'Поиск и доступ', description: 'Найдите аккаунт по имени, нику, email или Telegram. Управление ролями доступно супер-администратору.' },
   { id: 'overview', label: 'Аналитика', hint: 'Аудитория и сценарии', description: '' },
   { id: 'games', label: 'Игры', hint: 'Рекорды и модерация', description: 'Статистика игровых результатов. Удаление рекордов требует отдельного подтверждения.' },
   { id: 'economy', label: 'TT Coins', hint: 'Магазин', description: '' },
@@ -40,6 +40,7 @@ type ManagedUser = {
   telegram_id: number | null;
   telegram_username: string | null;
   display_name: string | null;
+  nickname: string | null;
   created_at: string;
   last_activity: string | null;
   role: Role;
@@ -186,7 +187,7 @@ export default function AdminPage() {
   };
 
   const deleteUserGameRecords = (user: ManagedUser) => {
-    const label = user.display_name || user.email || `#${user.id}`;
+    const label = user.nickname || user.display_name || user.email || `#${user.id}`;
     if (!window.confirm(translatePage("Удалить все игровые результаты пользователя «{{0}}»? Это действие нельзя отменить.", [(label)]))) return;
     void runAction(
       () => apiRequest(`/api/admin/users/${user.id}/game-records/all`, {}, "DELETE"),
@@ -280,7 +281,7 @@ export default function AdminPage() {
                 type="search" name="user-search" autoComplete="off"
                 value={searchInput}
                 onChange={(event) => setSearchInput(event.target.value)}
-                placeholder={translatePage("Email, Telegram ID, имя…")}
+                placeholder={translatePage("Email, Telegram ID, имя или ник…")}
                 aria-label={translatePage("Поиск пользователей")}
               />
               <button type="submit">{translatePage("Найти")}</button>
@@ -330,7 +331,8 @@ export default function AdminPage() {
                       {(userPage.page - 1) * userPage.page_size + index + 1}
                     </td>
                     <td data-label="Пользователь">
-                      <strong>{user.display_name || user.email || translatePage("Без имени")}</strong>
+                      <strong>{user.nickname || user.display_name || translatePage("Без имени")}</strong>
+                      {user.nickname && user.display_name && user.nickname !== user.display_name && <small>{user.display_name}</small>}
                       <small>{user.email || translatePage("Email не указан")}</small>
                       <details className="admin-user-actions" open={historyUser === user.id}>
                         <summary onClick={event => { event.preventDefault(); setHistoryUser(historyUser === user.id ? undefined : user.id); }}>{translatePage("Карточка аккаунта")}</summary>
@@ -344,7 +346,7 @@ export default function AdminPage() {
                     <td data-label="Активность">{formatDate(user.last_activity)}</td>
                     <td data-label="Роль"><span className={`admin-role role-${user.role}`}>{user.role==='superadmin'?translatePage("Супер-администратор"):user.role==='admin'?translatePage("Администратор"):translatePage("Участник")}</span></td>
                     <td data-label="Действия">
-                      <details className="admin-user-actions"><summary>{translatePage("Действия")}<span className="admin-action-user"> · {user.display_name || translatePage("участник")}</span></summary><div className="admin-actions">
+                      <details className="admin-user-actions"><summary>{translatePage("Действия")}<span className="admin-action-user"> · {user.nickname || user.display_name || translatePage("участник")}</span></summary><div className="admin-actions">
                         <button disabled={busy || user.protected} onClick={() => { setEmailError(''); setEditingUser(user); setEmailDraft(user.email || ""); }}>Email</button>
                         <button disabled={busy || user.protected || !user.telegram_id} onClick={() => unlinkTelegram(user)}>{translatePage("Отвязать Telegram")}</button>
                         <button disabled={busy || user.protected || !user.email} onClick={() => sendReset(user)}>{translatePage("Сброс пароля")}</button>
