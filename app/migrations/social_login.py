@@ -19,6 +19,13 @@ async def install(conn):
             r'CHECK\s*\(email IS NOT NULL OR telegram_id IS NOT NULL\)',
             'oauth_key TEXT UNIQUE, CHECK (email IS NOT NULL OR telegram_id IS NOT NULL OR oauth_key IS NOT NULL)',
             ddl, flags=re.I)
+        if count == 0 and not re.search(r'CHECK\s*\([^)]*(?:email|telegram_id)', ddl, re.I):
+            # Early database versions have no identity constraint to relax.
+            # ALTER preserves their rows, indexes and all referencing tables.
+            await conn.execute('ALTER TABLE users ADD COLUMN oauth_key TEXT')
+            await conn.execute('CREATE UNIQUE INDEX users_oauth_key ON users(oauth_key)')
+            await conn.commit()
+            return
         if count != 1:
             raise RuntimeError('Unexpected users identity constraint')
         extras = await (await conn.execute(
