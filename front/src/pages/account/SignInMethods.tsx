@@ -6,6 +6,7 @@ import { useLanguage } from '../../helpers/language';
 import { openExternalLink } from '../../helpers/telegram';
 import './sign-in-methods.css';
 
+import ProviderButton, { ProviderMark } from './ProviderButton';
 import { providerNames, type Provider } from './providers';
 
 type Methods = {
@@ -105,10 +106,13 @@ export default function SignInMethods({ dirty = false, source = 'account' }: { d
       {mini && methods.telegram && !methods.providers.includes('telegram') && <p>{en ? 'Signed in through Telegram Mini App.' : 'Вы вошли через Telegram Mini App.'}</p>}
       {methods.email && <div className="signin-row"><strong>Email</strong><span>{verify ? (en ? 'Unverified' : 'Не подтверждён') : (en ? 'Connected' : 'Подключён')}</span></div>}
       {methods.providers.map(id => <div key={id} className="signin-row">
-        <strong>{name(id)}</strong>
-        {methods.connected.includes(id) ? <span>{en ? 'Connected' : 'Подключён'}</span> :
-          <button type="button" disabled={busy || dirty || verify} aria-label={(en ? 'Connect ' : 'Подключить ') + name(id)}
-            onClick={() => void connect(id)}>{pending === id ? (en ? 'Restart' : 'Начать заново') : (en ? 'Connect' : 'Подключить')}</button>}
+        {methods.connected.includes(id) ? <>
+          <strong className="signin-provider-name"><ProviderMark provider={id} />{name(id)}</strong>
+          <span>{en ? 'Connected' : 'Подключён'}</span>
+        </> : <ProviderButton provider={id} disabled={busy || dirty || verify}
+          onClick={() => void connect(id)}>
+          {(pending === id ? (en ? 'Reconnect ' : 'Повторить подключение ') : (en ? 'Connect ' : 'Подключить ')) + name(id)}
+        </ProviderButton>}
       </div>)}
       {!methods.providers.length && <p>{en ? 'No additional services available right now.' : 'Сейчас нет доступных сервисов для подключения.'}</p>}
       {pending && <form onSubmit={event => { event.preventDefault(); void confirm(); }}>

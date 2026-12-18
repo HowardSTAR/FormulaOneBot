@@ -72,6 +72,7 @@ art/password-racer/*.webp
 front/src/assets/**/*.png
 front/src/assets/**/*.webp
 !front/src/assets/illustrations/community-preview-car.webp
+!front/src/assets/auth-providers/*.png
 front/public/**/*.png
 !front/public/pwa-icon-*.png
 front/public/**/*.webp

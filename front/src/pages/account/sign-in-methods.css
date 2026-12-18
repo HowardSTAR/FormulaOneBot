@@ -10,7 +10,7 @@
   border-top: 1px solid var(--design-control); display: flex; flex-wrap: wrap;
   justify-content: space-between; align-items: center; gap: 8px; min-height: 44px; padding: 8px 0;
 }
-#root .signin-methods :is(button,input,.signin-open) {
+#root .signin-methods :is(button:not(.provider-button),input,.signin-open) {
   display: inline-flex; align-items: center; justify-content: center; min-height: 44px;
   max-width: 100%; padding: 9px 14px; border: 1px solid var(--design-control); border-radius: 12px;
   box-sizing: border-box; background: var(--design-tint); color: var(--design-ink);
@@ -22,3 +22,6 @@
 .signin-methods a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
 .signin-methods small { display: block; margin-top: 8px; color: var(--design-muted); }
 .signin-methods :focus-visible { outline: 3px solid var(--design-focus); outline-offset: 2px; }
+
+.signin-provider-name { display: flex; align-items: center; gap: 10px; min-width: 0; white-space: nowrap; }
+.signin-row > .provider-button { max-width: 440px; }

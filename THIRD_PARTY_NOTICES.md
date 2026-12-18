@@ -50,3 +50,12 @@ The entrant design preview includes short Russian adaptations of the Wikipedia a
 ## Circuit centerlines
 
 The optional 3D viewer uses normalized extracts of [f1-circuits](https://github.com/bacinger/f1-circuits), copyright © 2019–2025 Tomislav Bacinger, distributed under the [MIT license](/static/circuit/outlines.LICENSE.txt). A copy accompanies the generated outlines.
+
+## Sign-in provider marks
+
+The Google, Yandex and Telegram marks identify their respective authentication services. They remain the property of their respective owners and do not imply endorsement of F1Hub.
+
+- Google G icon — Google Identity branding guidelines: <https://developers.google.com/identity/branding-guidelines>
+- Yandex mark — OAuth for Yandex ID authorization page design example (cropped to the mark): <https://yandex.ru/dev/id/doc/ru/codes/buttons-design>
+- Telegram mark — official Telegram press logo bundle: <https://telegram.org/press>
+- Google Sans (Medium, Latin and Cyrillic subsets) — SIL Open Font License 1.1 — <https://github.com/googlefonts/googlesans>; license in `front/src/assets/auth-providers/GoogleSans-OFL.txt`. Fonts are served locally.

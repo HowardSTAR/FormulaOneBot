@@ -143,10 +143,7 @@
 #root .account-page .account-danger-card .ui-action-link { border: 0; padding: 8px 0; background: transparent; color: var(--design-accent); font-weight: 550; }
 .account-boosty-card .account-notice > p { margin: 0 0 12px; }
 
-.account-providers { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
-.account-providers .account-secondary { flex: 1 1 26%; padding-inline: 8px; }
-.account-providers .account-secondary:nth-child(-n+2) { flex-basis: 44%; }
-.account-providers button:focus-visible { outline: 3px solid var(--design-focus); outline-offset: 2px; }
+.account-providers { display: grid; gap: 8px; margin-bottom: 12px; }
 .account-email-divider {
   display: flex; align-items: center; gap: 12px; margin: 20px 0;
   color: var(--design-muted); font-size: .875rem;

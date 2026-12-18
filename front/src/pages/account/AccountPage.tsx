@@ -22,6 +22,7 @@ import { HomeIcon } from '../index/HomeIcon';
 import '../index/home-controls.css';
 
 import SignInMethods from './SignInMethods';
+import ProviderButton from './ProviderButton';
 import { providerNames, type Provider } from './providers';
 
 type User = {
@@ -413,9 +414,11 @@ export default function AccountPage({ embedded = false }: { embedded?: boolean }
             <div className="account-providers" role="group" aria-label={english ? 'Continue with' : 'Продолжить через'}>
               {providers.map(id => {
                 const name = english && id === 'yandex' ? 'Yandex' : providerNames[id];
-                return <button key={id} type="button" className="account-secondary" disabled={busy}
-                  aria-label={(english ? 'Continue with ' : 'Продолжить через ') + name}
-                  onClick={() => void startLogin(id)}>{name}</button>;
+                const label = (mode === 'register'
+                  ? (english ? 'Sign up with ' : 'Регистрация через ')
+                  : (english ? 'Sign in with ' : 'Войти через ')) + name;
+                return <ProviderButton key={id} provider={id} disabled={busy}
+                  onClick={() => void startLogin(id)}>{label}</ProviderButton>;
               })}
             </div>
             <p className="account-hint">{english ? 'Your first sign-in creates a profile. Use the same service next time.' : 'При первом входе создадим профиль. В следующий раз выберите тот же сервис.'}</p>
