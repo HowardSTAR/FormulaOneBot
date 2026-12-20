@@ -9,7 +9,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from io import BytesIO
 
-from aiogram.types import BufferedInputFile, InlineKeyboardMarkup, InputMediaPhoto
+from aiogram.types import BufferedInputFile, InlineKeyboardMarkup, InputMediaPhoto, InputMediaVideo
 from aiogram.exceptions import TelegramBadRequest
 
 _capture = ContextVar('notification_capture', default=None)
@@ -23,6 +23,9 @@ def encode(value):
         return {'_file': base64.b64encode(value.data).decode(), 'filename': value.filename}
     if isinstance(value, (bytes, bytearray)):
         return {'_file': base64.b64encode(value).decode(), 'filename': 'results.png'}
+    if isinstance(value, (InputMediaPhoto, InputMediaVideo)):
+        # Album type is a model default, but required to restore mixed albums.
+        return encode({**value.model_dump(exclude_none=True, exclude_defaults=True), "type": value.type})
     if hasattr(value, 'model_dump'):
         return encode(value.model_dump(exclude_none=True, exclude_defaults=True))
     if isinstance(value, dict):
@@ -196,8 +199,9 @@ async def dispatch(bot, row):
                 )
             kwargs["text"] += "\n\n" + forecast_note(owner["language"])
     if action['method'] == 'send_media_group':
-        kwargs['media'] = [InputMediaPhoto.model_validate(item) for item in kwargs['media']]
-    if action['method'] not in {'send_message','send_photo','send_media_group','send_rich_message'}:
+        models = {"photo": InputMediaPhoto, "video": InputMediaVideo}
+        kwargs["media"] = [models[item.get("type", "photo")].model_validate(item) for item in kwargs["media"]]
+    if action['method'] not in {'send_message','send_photo','send_video','send_media_group','send_rich_message'}:
         return 'failed','unsupported_method',None,0
     await _apply_sound_preference(row['telegram_id'],kwargs)
     if action['method'] == 'send_rich_message':

@@ -5,7 +5,7 @@ from typing import Sequence
 
 from aiogram import Bot
 from aiogram.exceptions import TelegramNetworkError, TelegramForbiddenError, TelegramRetryAfter, TelegramBadRequest
-from aiogram.types import BufferedInputFile, Message, CallbackQuery, InputMediaPhoto
+from aiogram.types import BufferedInputFile, Message, CallbackQuery, InputMediaPhoto, InputMediaVideo
 
 
 logger = logging.getLogger(__name__)
@@ -105,10 +105,20 @@ async def safe_send_photo(bot: Bot, chat_id: int, photo, caption: str = "", **kw
         return False
 
 
+async def safe_send_video(bot: Bot, chat_id: int, video: str, **kwargs) -> bool:
+    """Reuse a Telegram video file ID for a preview, channel post or queued delivery."""
+    from app.services.delivery_adapters import captured
+    if captured("send_video", dict(video=video, **kwargs)):
+        return True
+    await _apply_sound_preference(chat_id, kwargs)
+    await bot.send_video(chat_id=chat_id, video=video, **kwargs)
+    return True
+
+
 async def safe_send_media_group(
     bot: Bot,
     chat_id: int,
-    media: Sequence[InputMediaPhoto],
+    media: Sequence[InputMediaPhoto | InputMediaVideo],
     retries: int = 3,
     **kwargs,
 ) -> bool:
