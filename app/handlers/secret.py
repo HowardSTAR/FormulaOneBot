@@ -66,6 +66,11 @@ def _broadcast_payload(value: str | None) -> str:
     ).strip()
 
 
+def _broadcast_html_payload(message: Message) -> str:
+    """Strip the command while preserving Telegram formatting in text and captions."""
+    return _broadcast_payload(message.html_text)
+
+
 async def _send_broadcast_text(
     bot,
     chat_id: int,
@@ -678,7 +683,7 @@ async def admin_silent_broadcast(message: Message, command: CommandObject):
         return
 
     channel = command.command == "post"
-    text_to_send = _broadcast_payload(message.html_text)
+    text_to_send = _broadcast_html_payload(message)
     plain_text_to_send = _broadcast_payload(message.caption or message.text)
     attachment = _attachment(message)
     media = [attachment] if attachment else []
