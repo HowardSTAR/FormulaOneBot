@@ -4,7 +4,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
-from aiogram.types import InlineKeyboardMarkup
+from aiogram.types import InlineKeyboardMarkup, InputMediaPhoto
 
 from app.handlers import secret
 from app.handlers.secret import _deliver_broadcast
@@ -125,7 +125,7 @@ def test_unrecognized_bot_actions_reject_the_draft(destination):
 async def test_profile_post_preview_opens_telegram_feedback(mock_broadcast):
     msg, deliver = mock_broadcast
     msg.text = msg.html_text = '/broadcast Новости\n' + PROFILE_BUTTONS
-    await secret.admin_silent_broadcast(msg, SimpleNamespace(args=''))
+    await secret.admin_silent_broadcast(msg, SimpleNamespace(command='broadcast'))
     deliver.assert_awaited_once()
     draft = next(iter(secret._broadcast_drafts.values()))
     assert draft['plain'] == 'Новости'
@@ -142,7 +142,7 @@ async def test_external_link_preview_needs_no_miniapp_config(mock_broadcast, mon
         monkeypatch.delenv(key, raising=False)
     msg, deliver = mock_broadcast
     msg.text = msg.html_text = '/broadcast Hello\n/button Канал | https://t.me/example'
-    await secret.admin_silent_broadcast(msg, SimpleNamespace(args=''))
+    await secret.admin_silent_broadcast(msg, SimpleNamespace(command='broadcast'))
     assert deliver.await_count == 1
     draft = next(iter(secret._broadcast_drafts.values()))
     button = draft['keyboard'].inline_keyboard[0][0]
@@ -161,7 +161,7 @@ def mock_broadcast(monkeypatch):
     text = '/broadcast Hello\n/button Open | /predictions?tab=leaderboard'
     msg = SimpleNamespace(from_user=SimpleNamespace(id=1),chat=SimpleNamespace(id=1,type='private'),
                           bot=object(),text=text,caption=None,html_text=text,media_group_id=None,
-                          photo=None,reply_to_message=None,answer=AsyncMock(),edit_text=AsyncMock(),edit_reply_markup=AsyncMock())
+                          photo=None,video=None,reply_to_message=None,answer=AsyncMock(),edit_text=AsyncMock(),edit_reply_markup=AsyncMock())
     yield msg, deliver
     secret._broadcast_drafts.clear()
 
@@ -176,7 +176,7 @@ async def test_preview_only_then_double_click_sends_once(mock_broadcast, monkeyp
     queue = AsyncMock()
     monkeypatch.setattr('app.services.delivery_adapters.queue_actions', queue)
     msg, deliver = mock_broadcast
-    await secret.admin_silent_broadcast(msg,SimpleNamespace(args=''))
+    await secret.admin_silent_broadcast(msg,SimpleNamespace(command='broadcast'))
     assert deliver.await_count == 1 and deliver.call_args.args[1] == 1
     token = next(iter(secret._broadcast_drafts))
     draft = secret._broadcast_drafts[token]
@@ -191,15 +191,15 @@ async def test_preview_only_then_double_click_sends_once(mock_broadcast, monkeyp
 @pytest.mark.asyncio
 async def test_owner_cancel_expiry_and_replacement(mock_broadcast):
     msg, deliver = mock_broadcast
-    await secret.admin_silent_broadcast(msg,SimpleNamespace(args=''))
+    await secret.admin_silent_broadcast(msg,SimpleNamespace(command='broadcast'))
     token = next(iter(secret._broadcast_drafts))
     await secret.confirm_broadcast(callback(msg,token,owner=2))
     assert token in secret._broadcast_drafts
     await secret.confirm_broadcast(callback(msg,token,'cancel'))
     assert not secret._broadcast_drafts and deliver.await_count == 1
-    await secret.admin_silent_broadcast(msg,SimpleNamespace(args=''))
+    await secret.admin_silent_broadcast(msg,SimpleNamespace(command='broadcast'))
     old = next(iter(secret._broadcast_drafts))
-    await secret.admin_silent_broadcast(msg,SimpleNamespace(args=''))
+    await secret.admin_silent_broadcast(msg,SimpleNamespace(command='broadcast'))
     assert old not in secret._broadcast_drafts
     token = next(iter(secret._broadcast_drafts))
     secret._broadcast_drafts[token]['expires'] = 0
@@ -211,7 +211,7 @@ async def test_owner_cancel_expiry_and_replacement(mock_broadcast):
 async def test_missing_configuration_no_confirmation(mock_broadcast, monkeypatch):
     msg, deliver = mock_broadcast
     monkeypatch.setattr(secret,'destination_buttons',AsyncMock(return_value=None))
-    await secret.admin_silent_broadcast(msg,SimpleNamespace(args=''))
+    await secret.admin_silent_broadcast(msg,SimpleNamespace(command='broadcast'))
     assert not secret._broadcast_drafts and deliver.await_count == 0
 
 
@@ -221,7 +221,7 @@ async def test_album_uses_separate_button_message(monkeypatch):
     monkeypatch.setattr(secret,'safe_send_media_group',media)
     monkeypatch.setattr(secret,'_send_broadcast_text',text)
     keyboard = object()
-    result = await secret._deliver_broadcast(object(),1,dict(photos=['a','b'],text='Hello',plain='Hello',keyboard=keyboard),quiet=True)
+    result = await secret._deliver_broadcast(object(),1,dict(media=[InputMediaPhoto(media=p) for p in ('a', 'b')],text='Hello',plain='Hello',keyboard=keyboard),quiet=True)
     assert result
     assert media.call_args.args[2][0].caption is None
     assert text.call_args.kwargs['reply_markup'] is keyboard
@@ -232,7 +232,7 @@ async def test_three_buttons_preview_is_private_and_footer_is_removed(mock_broad
     msg, deliver = mock_broadcast
     msg.text = '/broadcast Новости ❤️\n\n' + RELEASE_BUTTONS
     msg.html_text = '/broadcast <b>Новости ❤️</b>\n\n' + RELEASE_BUTTONS
-    await secret.admin_silent_broadcast(msg, SimpleNamespace(args=''))
+    await secret.admin_silent_broadcast(msg, SimpleNamespace(command='broadcast'))
     assert deliver.await_count == 1 and deliver.call_args.args[1] == msg.chat.id
     draft = next(iter(secret._broadcast_drafts.values()))
     assert draft['text'] == '<b>Новости ❤️</b>' and draft['plain'] == 'Новости ❤️'
@@ -249,7 +249,7 @@ async def test_three_buttons_preview_is_private_and_footer_is_removed(mock_broad
 async def test_invalid_third_button_has_no_preview_or_draft(mock_broadcast):
     msg, deliver = mock_broadcast
     msg.text = msg.html_text = '/broadcast Hello\n' + RELEASE_BUTTONS.replace('/race-results', 'javascript:alert(1)')
-    await secret.admin_silent_broadcast(msg, SimpleNamespace(args=''))
+    await secret.admin_silent_broadcast(msg, SimpleNamespace(command='broadcast'))
     assert not secret._broadcast_drafts and deliver.await_count == 0
     secret.get_users_with_settings.assert_not_awaited()
 
@@ -260,7 +260,7 @@ async def test_confirmation_captures_all_three_buttons(mock_broadcast, monkeypat
     queue = AsyncMock()
     monkeypatch.setattr('app.services.delivery_adapters.queue_actions', queue)
     msg.text = msg.html_text = '/broadcast Hello\n' + RELEASE_BUTTONS
-    await secret.admin_silent_broadcast(msg, SimpleNamespace(args=''))
+    await secret.admin_silent_broadcast(msg, SimpleNamespace(command='broadcast'))
     token = next(iter(secret._broadcast_drafts))
     expected = secret._broadcast_drafts[token]['keyboard']
     monkeypatch.setattr(secret, '_deliver_broadcast', _deliver_broadcast)
@@ -288,9 +288,63 @@ async def test_delivery_serialization_preserves_three_buttons(monkeypatch, photo
     markup = await destination_buttons(object(), buttons)
     with capture() as actions:
         assert await secret._deliver_broadcast(object(), 1, dict(
-            text='Hello', plain='Hello', photos=photos, keyboard=markup,
+            text='Hello', plain='Hello', media=[InputMediaPhoto(media=p) for p in photos], keyboard=markup,
         ), quiet=True)
     assert len(actions) == (2 if len(photos) > 1 else 1)
     restored = InlineKeyboardMarkup.model_validate(actions[-1]['kwargs']['reply_markup'])
     assert restored == markup
     assert '/button' not in actions[-1]['kwargs'].get('text', actions[-1]['kwargs'].get('caption', ''))
+
+
+@pytest.mark.asyncio
+async def test_channel_video_preview_then_publish_once(mock_broadcast, monkeypatch):
+    msg, _ = mock_broadcast
+    monkeypatch.setenv("PUBLIC_WEB_URL", "https://site.test/")
+    monkeypatch.setattr(secret, "_deliver_broadcast", _deliver_broadcast)
+    msg.bot = SimpleNamespace(
+        get_chat=AsyncMock(return_value=SimpleNamespace(type="channel", id=-10042)),
+        me=AsyncMock(return_value=SimpleNamespace(username="DemoBot")),
+        send_video=AsyncMock(),
+    )
+    msg.text = None
+    msg.video = SimpleNamespace(file_id="clip")
+    msg.caption = "/post Новости"
+    msg.html_text = "/post <b>Новости</b>"
+    await secret.admin_silent_broadcast(msg, SimpleNamespace(command="post"))
+    msg.bot.get_chat.assert_awaited_once_with("@turbotears")
+    preview = msg.bot.send_video.await_args.kwargs
+    assert preview["chat_id"] == 1 and preview["disable_notification"]
+    assert preview["caption"] == "<b>Новости</b>" and preview["video"] == "clip"
+    assert [row[0].url for row in preview["reply_markup"].inline_keyboard] == [
+        "https://t.me/DemoBot", "https://site.test", "https://t.me/DemoBot?startapp",
+    ]
+    token = next(iter(secret._broadcast_drafts))
+    await asyncio.gather(secret.confirm_broadcast(callback(msg, token)),
+                         secret.confirm_broadcast(callback(msg, token)))
+    assert msg.bot.send_video.await_count == 2
+    assert msg.bot.send_video.await_args.kwargs == {**preview, "chat_id": -10042, "disable_notification": False}
+    secret.get_users_with_settings.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_broadcast_reply_reuses_video_caption(mock_broadcast):
+    msg, preview = mock_broadcast
+    msg.text = msg.html_text = "/broadcast"
+    msg.reply_to_message = SimpleNamespace(photo=None, video=SimpleNamespace(file_id="clip"),
+                                           caption="Hello", html_text="<b>Hello</b>")
+    await secret.admin_silent_broadcast(msg, SimpleNamespace(command="broadcast"))
+    draft = preview.await_args.args[2]
+    assert draft["media"][0].media == "clip"
+    assert draft["text"] == "<b>Hello</b>"
+    assert draft["targets"] == {2, 3}
+
+
+@pytest.mark.asyncio
+async def test_channel_rejects_private_buttons_without_broadcasting(mock_broadcast):
+    msg, preview = mock_broadcast
+    msg.bot = SimpleNamespace(get_chat=AsyncMock(return_value=SimpleNamespace(type="channel", id=-10042)))
+    msg.text = msg.html_text = "/post News\n/button Feedback | bot:feedback"
+    await secret.admin_silent_broadcast(msg, SimpleNamespace(command="post"))
+    assert not secret._broadcast_drafts
+    preview.assert_not_awaited()
+    secret.get_users_with_settings.assert_not_awaited()

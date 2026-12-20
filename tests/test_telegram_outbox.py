@@ -409,3 +409,30 @@ async def test_private_message_restores_access_without_reviving_old_jobs(queue):
     await outbox.enqueue('new', 'text', None, [(1, 'UTC')], expires)
     assert await outbox.delivery_counts('old') == {'cancelled': 1}
     assert await outbox.delivery_counts('new') == {'pending': 1}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("album", [False, True])
+async def test_broadcast_video_survives_queue(queue, album):
+    from aiogram.types import InputMediaPhoto, InputMediaVideo
+    from app.handlers.secret import _deliver_broadcast
+    from app.services.delivery_adapters import capture, queue_actions
+
+    media = [InputMediaVideo(media="clip", parse_mode="HTML")]
+    if album:
+        media.append(InputMediaPhoto(media="photo"))
+    draft = dict(text="<b>News</b>", plain="News", media=media, keyboard=None)
+    with capture() as actions:
+        assert await _deliver_broadcast(object(), 1, draft, quiet=False)
+    await queue_actions("broadcast:clip", actions, [(1, "UTC")], time.time() + 1000)
+    bot = SimpleNamespace(send_video=AsyncMock(), send_media_group=AsyncMock())
+    await outbox.drain(bot, event_prefix="broadcast:")
+    assert await outbox.delivery_counts("broadcast:clip") == {"sent": 1}
+    if album:
+        video, photo = bot.send_media_group.await_args.kwargs["media"]
+        assert isinstance(video, InputMediaVideo) and video.media == "clip"
+        assert isinstance(photo, InputMediaPhoto) and photo.media == "photo"
+        assert video.caption == "<b>News</b>"
+    else:
+        sent = bot.send_video.await_args.kwargs
+        assert sent["video"] == "clip" and sent["caption"] == "<b>News</b>"

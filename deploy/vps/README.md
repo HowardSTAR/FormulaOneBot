@@ -126,8 +126,18 @@ Broadcast workflow in the private bot chat (admin only):
 /button ❤️ Поддержать на Boosty | https://boosty.to/turbotears
 ```
 
-The admin receives a preview and confirms the audience with the send button.
-Delivery targets all active users registered in the current database, including
+Use either command in a photo, video or album caption, or reply to a single
+photo or video. The admin receives a preview and confirms within 10 minutes.
+For albums with buttons, supply text for the separate message below the album.
+
+To publish only to @turbotears, send `/post Your message text` in the same
+private chat. Give the bot permission to post in the channel, configure the
+HTTPS website in `PUBLIC_WEB_URL` and enable the Main Mini App in BotFather.
+The preview includes links to the bot, website and Mini App. Additional
+`/button` lines for channel posts require full URLs. Confirmation publishes
+directly to the channel without queuing any private messages.
+
+For `/broadcast`, delivery targets all active users registered in the current database, including
 users with notifications disabled (those recipients receive silent messages).
 Quiet hours and Telegram client mute settings still apply. No broadcast was
 created as part of deployment. The previous database is now imported. Password hashes and sessions do not

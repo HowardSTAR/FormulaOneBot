@@ -8,8 +8,9 @@ import pandas as pd
 from datetime import datetime, timezone
 
 from aiogram import F, Router
+from aiogram.exceptions import TelegramAPIError
 from aiogram.filters import Command, CommandObject
-from aiogram.types import InputMediaPhoto, Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton
+from aiogram.types import InputMediaPhoto, InputMediaVideo, Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton
 from aiogram.types import BufferedInputFile
 
 from app.admin_config import get_primary_admin_telegram_id
@@ -41,7 +42,7 @@ from app.utils.notifications import (
     build_favorites_caption,
     is_quiet_hours,
 )
-from app.utils.safe_send import safe_send_media_group, safe_send_message, safe_send_photo
+from app.utils.safe_send import safe_send_media_group, safe_send_message, safe_send_photo, safe_send_video
 from app.utils.mini_app_links import destination_buttons
 from app.utils.broadcast_draft import parse_buttons
 
@@ -58,27 +59,10 @@ def _is_primary_admin(user_id: int) -> bool:
     return primary_id is not None and user_id == primary_id
 
 
-def _broadcast_html_payload(message: Message) -> str:
-    """Возвращает текст без команды, сохраняя Telegram entities как HTML."""
-    formatted = (message.html_text or "").strip()
+def _broadcast_payload(value: str | None) -> str:
     return re.sub(
-        r"^/broadcast(?:@[A-Za-z0-9_]+)?(?:\s+|$)",
-        "",
-        formatted,
-        count=1,
-        flags=re.IGNORECASE,
-    ).strip()
-
-
-def _broadcast_plain_payload(message: Message) -> str:
-    """Тот же payload без HTML — нужен для проверки лимитов Telegram."""
-    plain = (message.caption if message.caption is not None else message.text) or ""
-    return re.sub(
-        r"^/broadcast(?:@[A-Za-z0-9_]+)?(?:\s+|$)",
-        "",
-        plain.strip(),
-        count=1,
-        flags=re.IGNORECASE,
+        r"^/(?:broadcast|post)(?:@[A-Za-z0-9_]+)?(?:\s+|$)", "",
+        (value or "").strip(), count=1,
     ).strip()
 
 
@@ -117,7 +101,7 @@ async def _send_broadcast_text(
 
 def _remember_album_message(message: Message) -> None:
     media_group_id = message.media_group_id
-    if not media_group_id or not message.photo:
+    if not media_group_id or not (message.photo or message.video):
         return
     bucket = _broadcast_album_buffers.setdefault(media_group_id, [])
     if all(item.message_id != message.message_id for item in bucket):
@@ -656,29 +640,52 @@ async def cmd_test_voting_results(message: Message, command: CommandObject, bot)
     await message.answer(bot_text('✅ Итоги голосования отправлены: {{0}}/{{1}}', f'{sent}', f'{len(users)}'))
 
 
-@router.message(Command("broadcast"))
+CHANNEL = "@turbotears"
+
+
+async def _channel_buttons(bot, buttons):
+    from app.services.engagement import public_origin
+
+    if any(not url.startswith(("https://", "http://")) for _, url, _ in buttons):
+        raise ValueError("Для дополнительных кнопок канала укажите полные ссылки https://…")
+    site = public_origin()
+    if not site or not site.startswith("https://"):
+        raise ValueError("Для кнопки сайта настройте PUBLIC_WEB_URL с HTTPS.")
+    bot_url = f"https://t.me/{(await bot.me()).username}"
+    return await destination_buttons(bot, [
+        ("Бот", bot_url, {}), ("Сайт", site, {}), ("Mini App", bot_url + "?startapp", {}),
+        *buttons,
+    ])
+
+
+def _attachment(message: Message):
+    if message.photo:
+        return InputMediaPhoto(media=message.photo[-1].file_id, parse_mode="HTML")
+    if message.video:
+        return InputMediaVideo(media=message.video.file_id, parse_mode="HTML")
+    return None
+
+
+@router.message(Command("broadcast", "post"))
 async def admin_silent_broadcast(message: Message, command: CommandObject):
-    """
-    Предпросмотр и подтверждаемая рассылка всем активным пользователям.
-    С 21:00 до 10:00 по времени каждого пользователя — в тихом режиме (без звука).
-    Поддержка: текст, фото, альбом и до 10 строк /button для Mini App, ссылок и связи с админом.
-    """
+    """Prepare a private preview for either subscribers or the channel."""
     settings = get_settings()
     if not message.from_user or message.from_user.id not in settings.admin_ids:
         return
 
     if message.chat.type != "private":
-        await message.answer(bot_text("Подготовьте рассылку в личном чате с ботом: кнопка Mini App предназначена для личных сообщений."))
+        await message.answer(bot_text("Подготовьте сообщение в личном чате с ботом."))
         return
 
-    # Текст/подпись: из аргумента команды, из caption (если есть фото) или из ответа на сообщение с фото
-    text_to_send = _broadcast_html_payload(message) or (command.args or "").strip()
-    plain_text_to_send = _broadcast_plain_payload(message) or (command.args or "").strip()
-
-    # Telegram присылает альбом отдельными апдейтами с общим media_group_id.
-    photo_file_ids: list[str] = []
-    if message.media_group_id and message.photo:
+    channel = command.command == "post"
+    text_to_send = _broadcast_payload(message.html_text)
+    plain_text_to_send = _broadcast_payload(message.caption or message.text)
+    attachment = _attachment(message)
+    media = [attachment] if attachment else []
+    if message.media_group_id and attachment:
         media_group_id = message.media_group_id
+        if media_group_id in _broadcast_album_commands:
+            return
         _broadcast_album_commands.add(media_group_id)
         _remember_album_message(message)
         await asyncio.sleep(1.0)
@@ -687,59 +694,61 @@ async def admin_silent_broadcast(message: Message, command: CommandObject):
             key=lambda item: item.message_id,
         )
         _broadcast_album_commands.discard(media_group_id)
-        photo_file_ids = [item.photo[-1].file_id for item in album_messages if item.photo]
-        if not text_to_send:
-            caption_message = next((item for item in album_messages if item.caption), None)
-            text_to_send = _broadcast_html_payload(caption_message) if caption_message else ""
-            plain_text_to_send = _broadcast_plain_payload(caption_message) if caption_message else ""
-    elif message.photo:
-        photo_file_ids = [message.photo[-1].file_id]
-    elif message.reply_to_message and message.reply_to_message.photo:
-        photo_file_ids = [message.reply_to_message.photo[-1].file_id]
-        text_to_send = text_to_send or (message.reply_to_message.html_text or "").strip()
-        plain_text_to_send = plain_text_to_send or (message.reply_to_message.caption or "").strip()
+        media = [_attachment(item) for item in album_messages]
+    elif not attachment and message.reply_to_message:
+        reply = message.reply_to_message
+        if original := _attachment(reply):
+            media = [original]
+            if not plain_text_to_send:
+                text_to_send = (reply.html_text or "").strip()
+                plain_text_to_send = (reply.caption or "").strip()
 
-    if not photo_file_ids and not text_to_send:
-        await message.answer(
-            bot_text("⚠️ Использование:\n"
-            "• <code>/broadcast Ваш текст</code> — предпросмотр перед рассылкой.\n"
-            "• Прикрепите одно или несколько фото к <code>/broadcast текст</code> — фото или альбом с подписью.\n"
-            "• Можно ответить командой на одиночное фото.\n\n"
-            "Добавьте кнопки отдельными строками в конце (до 10):\n"
-            "<code>/button 📈 История и сравнение | /history</code>\n"
-            "<code>/button 🏎 Пилоты | /drivers</code>\n"
-            "<code>/button 📰 Рекап гонки | /race-results</code>\n\n"
-            "<code>/button 📩 Связь с админом | bot:feedback</code>\n\n"
-            "Путь /… открывает раздел внутри Mini App; полная ссылка https://… — внешнюю страницу.\n"
-            "bot:feedback открывает связь с админом прямо в Telegram: можно отправить текст, фото или видео.\n"
-            "После подтверждения сообщение уходит <b>всем</b> активным пользователям. "
-            "С 21:00 до 10:00 по времени получателя — в тихом режиме (без звука)."),
-            parse_mode="HTML"
-        )
+    if not media and not plain_text_to_send:
+        await message.answer(bot_text(
+            "/broadcast Текст — рассылка пользователям.\n"
+            "/post Текст — пост в @turbotears с кнопками «Бот», «Сайт» и «Mini App».\n"
+            "Добавьте команду в подпись к фото, видео или альбому либо ответьте на фото или видео.\n"
+            "Дополнительные кнопки укажите в конце, до 10 строк вида /button Название | https://example.com\n"
+            "В рассылке также доступны пути Mini App (/history) и bot:feedback.\n"
+            "Перед отправкой бот покажет предпросмотр и попросит подтверждение."
+        ), parse_mode=None)
         return
 
+    channel_id = None
+    targets = set()
     try:
         text_to_send, plain_text_to_send, buttons = parse_buttons(text_to_send, plain_text_to_send)
+        if channel:
+            if len(media) > 1 and not plain_text_to_send:
+                raise ValueError("Добавьте текст к альбому для размещения кнопок канала.")
+            chat = await message.bot.get_chat(CHANNEL)
+            if chat.type != "channel":
+                raise ValueError("@turbotears должен быть каналом.")
+            channel_id = chat.id
+            keyboard = await _channel_buttons(message.bot, buttons)
+        else:
+            keyboard = await destination_buttons(message.bot, buttons)
+            if buttons and keyboard is None:
+                raise ValueError("Кнопки не созданы: настройте MINI_APP_URL с публичным HTTPS-адресом. Рассылка не подготовлена.")
     except ValueError as exc:
-        await message.answer(str(exc), parse_mode=None)
+        await message.answer(bot_text(str(exc)), parse_mode=None)
         return
-    keyboard = None
-    if buttons:
-        keyboard = await destination_buttons(message.bot, buttons)
-        if keyboard is None:
-            await message.answer(bot_text("Кнопки не созданы: настройте MINI_APP_URL с публичным HTTPS-адресом. Рассылка не подготовлена."))
+    except TelegramAPIError:
+        logger.exception("Cannot prepare Telegram preview")
+        await message.answer(bot_text("Не удалось получить данные Telegram. Проверьте доступ бота к каналу и повторите."))
+        return
+    if not channel:
+        targets = {u[0] for u in await get_users_with_settings(notifications_only=False)}
+        if not targets:
+            await message.answer(bot_text("В базе нет получателей."))
             return
-    users = await get_users_with_settings(notifications_only=False)
-    if not users:
-        await message.answer(bot_text("В базе нет получателей."))
-        return
     # New preview invalidates the author's previous unconfirmed draft.
     for key, draft in list(_broadcast_drafts.items()):
         if draft["owner"] == message.from_user.id or draft["expires"] < time.monotonic():
             _broadcast_drafts.pop(key, None)
     draft = dict(owner=message.from_user.id, chat_id=message.chat.id,
-                 text=text_to_send, plain=plain_text_to_send, photos=photo_file_ids,
-                 keyboard=keyboard, targets={u[0] for u in users}, expires=time.monotonic()+600)
+                 text=text_to_send, plain=plain_text_to_send, media=media, channel_id=channel_id,
+                 keyboard=keyboard, targets=targets, expires=time.monotonic()+600)
     await message.answer(bot_text("👁 Предпросмотр — пока только вам. Проверьте текст и переходы по кнопкам."))
     try:
         ok = await _deliver_broadcast(message.bot, message.chat.id, draft, quiet=True)
@@ -751,37 +760,44 @@ async def admin_silent_broadcast(message: Message, command: CommandObject):
         return
     token = secrets.token_hex(12)
     _broadcast_drafts[token] = draft
+    if channel:
+        prompt = bot_text("Только канал @turbotears. Подтверждение действует 10 минут.")
+        action = bot_text("Опубликовать в @turbotears")
+    else:
+        prompt = bot_text(
+            "Получателей: {{0}}. Отправка всем активным пользователям бота. "
+            "С 21:00 до 10:00 по времени получателя — без звука.\n"
+            "Подтверждение действует 10 минут. После перезапуска бота создайте предпросмотр заново.",
+            str(len(targets)),
+        )
+        action = bot_text("✅ Отправить всем")
     await message.answer(
-        bot_text('Получателей: {{0}}. Отправка всем активным пользователям бота. С 21:00 до 10:00 по времени получателя — без звука.\nПодтверждение действует 10 минут. После перезапуска бота создайте предпросмотр заново.', f"{len(draft['targets'])}"),
+        prompt,
         reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
-            InlineKeyboardButton(text=bot_text("✅ Отправить всем"), callback_data=f"bc:send:{token}", style="danger"),
+            InlineKeyboardButton(text=action, callback_data=f"bc:send:{token}", style="danger"),
             InlineKeyboardButton(text=bot_text("Отмена"), callback_data=f"bc:cancel:{token}"),
         ]]),
     )
 
 
 async def _deliver_broadcast(bot, chat_id: int, draft: dict, *, quiet: bool) -> bool:
-    photos, text, plain, keyboard = draft["photos"], draft["text"], draft["plain"], draft["keyboard"]
-    # Telegram albums cannot carry an inline keyboard: send the text and its
-    # button separately after the album. The preview uses this exact same path.
-    separate = bool(photos and text and (len(plain) > 1024 or (len(photos) > 1 and keyboard)))
-    caption = text if text and not separate else None
-    if len(photos) > 1:
-        ok = await safe_send_media_group(bot, chat_id, [
-            InputMediaPhoto(media=p, caption=caption if i == 0 else None, parse_mode="HTML")
-            for i, p in enumerate(photos[:10])
-        ], disable_notification=quiet)
-    elif photos:
-        ok = await safe_send_photo(bot, chat_id, photos[0], caption=caption,
-            parse_mode="HTML", disable_notification=quiet,
-            reply_markup=keyboard if not separate else None)
-    else:
+    media, text, plain, keyboard = draft["media"], draft["text"], draft["plain"], draft["keyboard"]
+    # Albums need a separate message for the keyboard.
+    separate = len(plain) > 1024 or (len(media) > 1 and keyboard is not None)
+    caption = None if separate else text or None
+    if len(media) > 1:
+        items = [media[0].model_copy(update={"caption": caption}), *media[1:]]
+        if not await safe_send_media_group(bot, chat_id, items, disable_notification=quiet):
+            return False
+    elif media:
+        send = safe_send_video if isinstance(media[0], InputMediaVideo) else safe_send_photo
+        if not await send(bot, chat_id, media[0].media, caption=caption, parse_mode="HTML",
+                          disable_notification=quiet, reply_markup=None if separate else keyboard):
+            return False
+    if not media or separate:
         return await _send_broadcast_text(bot, chat_id, text, plain,
             disable_notification=quiet, reply_markup=keyboard)
-    if ok and separate:
-        return await _send_broadcast_text(bot, chat_id, text, plain,
-            disable_notification=quiet, reply_markup=keyboard)
-    return bool(ok)
+    return True
 
 
 @router.callback_query(F.data.startswith("bc:"))
@@ -807,13 +823,24 @@ async def confirm_broadcast(callback: CallbackQuery):
         return
     if parts[1] == "cancel":
         await callback.answer(bot_text("Отменено"))
-        await callback.message.edit_text(bot_text("Рассылка отменена."))
+        await callback.message.edit_text(bot_text("Отправка отменена."))
         return
-    await callback.answer(bot_text("Рассылка запускается"))
+    channel_id = draft["channel_id"]
+    await callback.answer(bot_text("Публикую в @turbotears") if channel_id else bot_text("Рассылка запускается"))
     try:
         await callback.message.edit_reply_markup(reply_markup=None)
     except Exception:
         logger.warning("Could not remove used broadcast confirmation keyboard")
+    if channel_id is not None:
+        try:
+            published = await _deliver_broadcast(callback.bot, channel_id, draft, quiet=False)
+        except Exception:
+            logger.exception("Channel publication interrupted")
+            published = False
+        await callback.message.answer(bot_text("Опубликовано в @turbotears.") if published else bot_text(
+            "Публикация не подтверждена. Перед повтором проверьте канал и право бота публиковать сообщения."
+        ))
+        return
     count = 0
     attempted = 0
     try:
@@ -832,9 +859,9 @@ async def confirm_broadcast(callback: CallbackQuery):
 
 @router.message(F.media_group_id)
 async def collect_admin_broadcast_album(message: Message):
-    """Собирает остальные фото альбома, пока командный апдейт ожидает Media Group."""
+    """Собирает остальные фото и видео альбома, пока командный апдейт ожидает Media Group."""
     settings = get_settings()
-    if not message.from_user or message.from_user.id not in settings.admin_ids or not message.photo:
+    if not message.from_user or message.from_user.id not in settings.admin_ids or not (message.photo or message.video):
         return
     _remember_album_message(message)
     media_group_id = message.media_group_id
