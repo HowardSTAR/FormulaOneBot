@@ -237,3 +237,74 @@ async def test_changed_index_keeps_previous_snapshot(monkeypatch):
     with pytest.raises(RuntimeError, match='index'):
         await service.refresh_profiles(2026)
     assert service.read_snapshot() == original
+
+
+GULF_EVENTS = [event('Qatar Grand Prix', 'Lusail', 22), event('Abu Dhabi Grand Prix', 'Yas Marina', 23)]
+
+
+def gulf_release(*images):
+    meta = {'@type': 'NewsArticle', 'keywords': ['2026 ' + e['event_name'] for e in GULF_EVENTS],
+            'datePublished': '2026-12-01', 'inLanguage': 'en'}
+    links = ''.join(f'<a data-filename="{img}" data-sourcepath="https://content.presspage.com/{img}"></a>'
+                    for img in images)
+    return (f'<script type="application/ld+json">{json.dumps(meta)}</script>{links}'
+            '<div class="textblock"><p>At Yas Marina C3 as Hard, C4 as Medium and C5 as Soft.</p></div>').encode()
+
+
+def test_multi_event_release_keeps_venue_compounds_and_previews_separate():
+    qatar, abu = service._parse_article(gulf_release('23-ae26-preview-en.jpg', '22-qt26-preview-en.jpg?rev=2'),
+                                        GULF_EVENTS, 2026)
+    assert qatar['preview'].endswith('22-qt26-preview-en.jpg?rev=2')
+    assert qatar['compounds'] is None
+    assert abu['preview'].endswith('23-ae26-preview-en.jpg')
+    assert abu['compounds'] == ['C3', 'C4', 'C5']
+
+
+def test_multi_event_release_does_not_guess_ambiguous_or_old_preview():
+    images = ['preview-en.jpg', '22-qt25-preview-en.jpg', '23-ae26-preview-en.png', '23-ae26-preview-en.jpg']
+    assert all(m['preview'] is None for m in service._parse_article(gulf_release(*images), GULF_EVENTS, 2026))
+    assert service._stage_preview(['09-qt26-preview-en.jpg'], {22}, 22, 2026) == '09-qt26-preview-en.jpg'
+
+
+@pytest.mark.asyncio
+async def test_double_tagged_preview_replaces_legacy_article_cache_once(monkeypatch):
+    from app import f1_data
+    from unittest.mock import AsyncMock
+
+    source = 'https://press.pirelli.com/season-finale/'
+    image = 'https://content.presspage.com/23-ae26-preview-en.jpg'
+    calls, venues = [], []
+
+    async def fetch(client, url, *args):
+        calls.append(url)
+        if '?h=1' in url:
+            return f'<a class="text_latestnews_more" href="{source}">Preview</a>'.encode()
+        if url == source:
+            return gulf_release('23-ae26-preview-en.jpg')
+        assert url == image
+        return b'preview'
+
+    def parse(body, season, aliases):
+        venues.append(aliases[0])
+        return {'ratings': [{'label': 'Test', 'value': 3}]}
+
+    monkeypatch.setattr(f1_data, 'get_season_schedule_short_async', AsyncMock(return_value=GULF_EVENTS))
+    monkeypatch.setattr(service, 'fetch', fetch)
+    monkeypatch.setattr(service, 'circuit_records', AsyncMock(return_value={'firstRace': 1970}))
+    monkeypatch.setattr(service, 'parse_infographic', parse)
+    await service.refresh_profiles(2026)
+    snapshot = service.read_snapshot()
+    row = snapshot['articleCache'][source]
+    row.pop('venueChecked')
+    row['matches'][0]['preview'] = image
+    old = [{'label': 'Test', 'value': 1}]
+    snapshot['stages']['2026:22'].update(ratings=old, ratingSource='https://press.pirelli.com/qatar/')
+    service.write_snapshot(snapshot)
+    await service.refresh_profiles(2026)
+    await service.refresh_profiles(2026)
+    saved = service.read_snapshot()
+    assert calls.count(source) == 2 and calls.count(image) == 3
+    assert venues == ['Yas Marina']
+    assert saved['stages']['2026:22']['ratings'] == old
+    assert saved['stages']['2026:23']['ratingSource'] == source
+    assert not saved['errors']

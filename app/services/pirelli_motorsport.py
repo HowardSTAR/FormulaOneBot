@@ -334,6 +334,19 @@ def source_status(directory: Path | None = None) -> dict:
             'state': 'empty' if not available else 'partial' if affected or data.get('errors') else 'complete'}
 
 
+def _stage_preview(previews: list[str], tagged: set[int], number: int, season: int) -> str | None:
+    if number not in tagged:
+        return None
+    # A single-event release can use a generic filename or an internal sequence
+    # number. With multiple tags, use the filename only to narrow the candidates.
+    # The OCR season and venue check still applies to every new image.
+    if len(tagged) == len(previews) == 1:
+        return previews[0]
+    pattern = rf'(?:^|/)0?{number}[-_][a-z]{{2,3}}{season % 100:02d}[-_]preview[-_]en\.(?:jpg|png)$'
+    candidates = [u for u in previews if re.search(pattern, urlsplit(u).path, re.I)]
+    return candidates[0] if len(candidates) == 1 else None
+
+
 def _parse_article(body: bytes, schedule: list, season: int) -> list[dict]:
     tree, meta, paragraphs = article_document(body)
     if not meta:
@@ -341,16 +354,17 @@ def _parse_article(body: bytes, schedule: list, season: int) -> list[dict]:
     published = str(meta.get('datePublished', ''))
     if not published.startswith(str(season)) or not str(meta.get('inLanguage', '')).startswith('en'):
         return []
+    tagged = {e['round'] for e in schedule if article_matches(meta, e, season)}
+    links = tree.xpath('//a[contains(translate(@data-filename,"ABCDEFGHIJKLMNOPQRSTUVWXYZ","abcdefghijklmnopqrstuvwxyz"),"preview")]/@data-sourcepath')
+    previews = list(dict.fromkeys(u for u in links if 'visual' not in u.lower()
+                                  and re.search(r'preview[-_]en\.(?:jpg|png)$', urlsplit(u).path, re.I)))
     matches = []
     for event in schedule:
-        exact = article_matches(meta, event, season)
-        compounds = compound_selection(paragraphs, event, exact, season)
+        exact = event['round'] in tagged
+        compounds = compound_selection(paragraphs, event, exact and len(tagged) == 1, season)
         if not exact and not compounds:
             continue
-        preview = None
-        if exact:
-            previews = tree.xpath('//a[contains(translate(@data-filename,"ABCDEFGHIJKLMNOPQRSTUVWXYZ","abcdefghijklmnopqrstuvwxyz"),"preview")]/@data-sourcepath')
-            preview = next((u for u in previews if re.search(r'preview[-_]en\.(?:jpg|png)', u, re.I) and 'visual' not in u.lower()), None)
+        preview = _stage_preview(previews, tagged, event['round'], season)
         matches.append({'round': event['round'], 'compounds': compounds, 'published': published,
                         'modified': str(meta.get('dateModified', published)), 'preview': preview})
     return matches
@@ -414,14 +428,15 @@ async def _refresh_profiles(season: int | None = None) -> None:
         # Store only extracted matches. Keep erroring articles eligible on the
         # next run. Images may be amended without changing the article date.
         cache = {url: row for url, row in data.get('articleCache', {}).items()
-                 if row.get('identity') == identity and now.timestamp() - _stamp(row.get('checked')) < 86400}
+                 if row.get('identity') == identity and now.timestamp() - _stamp(row.get('checked')) < 86400
+                 and (len(row['matches']) <= 1 or row.get('venueChecked'))}
         for url in list(dict.fromkeys(urls))[:60]:
             if press in blocked:
                 break
             try:
                 if url not in cache:
                     matches = _parse_article(await fetch(client, url), schedule, season)
-                    cache[url] = {'identity': identity, 'matches': matches, 'checked': now.isoformat()}
+                    cache[url] = {'identity': identity, 'matches': matches, 'checked': now.isoformat(), 'venueChecked': True}
             except issues as exc:
                 await failure(exc, press, events)
                 continue
@@ -448,14 +463,15 @@ async def _refresh_profiles(season: int | None = None) -> None:
                 try:
                     image_body = await fetch(client, match['preview'], 8_000_000)
                     signature = f"{VERSION}:{match['modified']}:{hashlib.sha256(image_body).hexdigest()}"
-                    if articles.get(url) != signature or profile.get('ratingSource') != url or not profile.get('ratings'):
+                    image_key = url if len(cache[url]['matches']) == 1 else f'{url}#round-{number}'
+                    if articles.get(image_key) != signature or profile.get('ratingSource') != url or not profile.get('ratings'):
                         values = await asyncio.to_thread(parse_infographic, image_body, season,
                             [event['location'], event['event_name'].replace(' Grand Prix', '')])
                         for optional in ('pressures', 'pitLoss'):
                             if optional not in values:
                                 profile.pop(optional, None)
                         profile.update(values, ratingSource=url, ratingPublished=published)
-                        articles[url] = signature
+                        articles[image_key] = signature
                     profile['ratingsUpdated'] = now.isoformat()
                 except issues as exc:
                     await failure(exc, host, [number])
