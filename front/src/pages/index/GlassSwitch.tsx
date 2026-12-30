@@ -4,7 +4,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { HomeIcon, type HomeIconName } from './HomeIcon';
 import './glass-switch.css';
 
-export type GlassSwitchItem = { id: string; label: string; to: string; icon?: HomeIconName; state?: unknown };
+export type GlassSwitchItem = { id: string; label: string; to: string; icon?: HomeIconName; caption?: string; state?: unknown };
 export function GlassSwitch({ items, selected: active, label, className, replace = false }: { items: readonly GlassSwitchItem[]; selected: string; label: string; className: string; replace?: boolean }) {
   const { t: translatePage } = usePageLanguage();
   const navigate = useNavigate();
@@ -44,6 +44,6 @@ export function GlassSwitch({ items, selected: active, label, className, replace
     onClickCapture={event => { if (event.detail > 0 && performance.now() < suppressClickUntil.current) { event.preventDefault(); event.stopPropagation(); } }}>
     <span className="home-section-light" aria-hidden="true" />
     <span className="home-section-lens" aria-hidden="true" />
-    {items.map((item, index) => <Link key={item.id} to={item.to} state={item.state} replace={replace} draggable={false} preventScrollReset aria-label={translatePage(item.label)} title={translatePage(item.label)} aria-current={active === item.id ? 'page' : undefined} data-highlighted={highlighted === index || undefined}>{item.icon ? <HomeIcon name={item.icon} /> : <span>{translatePage(item.label)}</span>}</Link>)}
+    {items.map((item, index) => <Link key={item.id} to={item.to} state={item.state} replace={replace} draggable={false} preventScrollReset aria-label={translatePage(item.label)} title={translatePage(item.label)} aria-current={active === item.id ? 'page' : undefined} data-highlighted={highlighted === index || undefined}>{item.icon ? <><HomeIcon name={item.icon} />{item.caption && <span>{item.caption}</span>}</> : <span>{translatePage(item.label)}</span>}</Link>)}
   </nav>;
 }

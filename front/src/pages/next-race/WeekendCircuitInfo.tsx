@@ -22,12 +22,28 @@ function CircuitSymbol({ name }: { name: 'trophy' | 'helmet' | 'track' | 'clock'
   </svg>;
 }
 
+function MetricDate({ label, updated, published }: { label: string; updated?: string; published?: string }) {
+  const { t, locale } = usePageLanguage();
+  const date = updated || published;
+  const formatted = profileDate(date, locale);
+  if (!formatted) return null;
+  return <p className="circuit-source-note circuit-metric-date">
+    {label} · {updated ? t("Обновлено") : t("Опубликовано")} <time dateTime={date}>{formatted}</time>
+  </p>;
+}
+
 function CircuitRecords({ profile }: { profile: CircuitProfile }) {
-  const { t: translatePage } = usePageLanguage();
+  const { t: translatePage, locale, language } = usePageLanguage();
+  const plurals = new Intl.PluralRules(locale);
+  const winLabel = (wins: number) => {
+    const form = plurals.select(wins);
+    if (language === 'en') return form === 'one' ? 'Win' : 'Wins';
+    return form === 'one' ? 'Победа' : form === 'few' ? 'Победы' : 'Побед';
+  };
   const records = [profile.team && { ...profile.team, label: 'Самая успешная команда', symbol: 'trophy' as const }, profile.driver && { ...profile.driver, label: 'Самый успешный пилот', symbol: 'helmet' as const }].filter(record => !!record);
   return <section className="circuit-records" aria-label={translatePage("История и рекорды трассы")}>
     {records.map(record => <div className="circuit-record-row" key={record.label}>
-      <div className="circuit-win-count"><strong>{String(record.wins).padStart(2, '0')}</strong><span>{translatePage("Побед")}</span></div>
+      <div className="circuit-win-count"><strong>{String(record.wins).padStart(2, '0')}</strong><span>{winLabel(record.wins)}</span></div>
       <div className="circuit-record-person"><CircuitSymbol name={record.symbol} /><span>{translatePage(record.label)}</span><strong>{record.name}</strong></div>
     </div>)}
     {profile.firstRace && <p className="circuit-history-note">{translatePage("Гонки на этой трассе · ")}{profile.firstRace}–{profile.historyThrough}</p>}
@@ -36,6 +52,7 @@ function CircuitRecords({ profile }: { profile: CircuitProfile }) {
       <div><dt>{translatePage("Первая гонка F1")}</dt><dd>{profile.firstRace}</dd></div>
     </dl></div>}
     {profile.lapRecord && <div className="circuit-detail-row"><CircuitSymbol name="clock" /><dl><div><dt>{translatePage("Быстрейший круг с 2004 года")}<small>{translatePage("Включая прежние конфигурации")}</small></dt><dd>{profile.lapRecord.time}<small>{profile.lapRecord.year}</small></dd></div><div><dt>{translatePage("Пилот")}</dt><dd>{profile.lapRecord.driver}</dd></div></dl></div>}
+    <MetricDate label={translatePage("История трассы")} updated={profile.recordsUpdated} />
     {profile.pitLoss && <div className="circuit-detail-row"><CircuitSymbol name="clock" /><dl><div><dt>{translatePage("Потеря на пит-стопе")}</dt><dd>{profile.pitLoss}</dd></div><div><dt>{translatePage("Источник")}</dt><dd className="circuit-detail-text">{translatePage("Данные Pirelli")}</dd></div></dl></div>}
   </section>;
 }
@@ -50,16 +67,20 @@ function TyreCard({ kind, code, label }: { kind: TyreKind; code: string; label: 
 export function WeekendCircuitInfo({ insights, profile, season, loading = false, error = false, retry }: { insights: CircuitInsights; profile: CircuitProfile | null; season: number; loading?: boolean; error?: boolean; retry?: () => void }) {
   const { t: translatePage } = usePageLanguage();
   return <section className="weekend-circuit-info" aria-label={translatePage("Характеристики и особенности трассы")}>
-    {loading ? <p className="circuit-source-note" role="status">{translatePage("Загружаем данные Pirelli…")}</p> : error ? <div className="circuit-profile-error" role="status"><p>{translatePage("Не удалось загрузить профиль трассы.")}</p><button className="weekend-secondary" type="button" onClick={retry}>{translatePage("Повторить загрузку")}</button></div> : !profile?.compounds.length && <p className="circuit-source-note">{translatePage("Данные Pirelli на этот этап (")}{season}{translatePage(") пока недоступны.")}</p>}
+    {loading ? <p className="circuit-source-note" role="status">{translatePage("Загружаем данные Pirelli…")}</p> : error ? <div className="circuit-profile-error" role="status"><p>{translatePage("Не удалось загрузить профиль трассы.")}</p><button className="weekend-secondary" type="button" onClick={retry}>{translatePage("Повторить загрузку")}</button></div> : !profile && <p className="circuit-source-note" role="status">{translatePage("Данные Pirelli об этом этапе сезона {{0}} пока недоступны.", [season])}</p>}
     {profile && <>
+      {profile.stale ? <p className="circuit-profile-status" role="status">{translatePage("Не все данные удалось обновить. Показаны последние проверенные значения.")}</p>
+        : profile.dataStatus === 'partial' && <p className="circuit-profile-status" role="status">{translatePage("Часть данных об этапе пока недоступна.")}</p>}
+      {!profile.compounds.length && <p className="circuit-source-note">{translatePage("Выбор шин на этап пока не подтверждён.")}</p>}
       {profile.compounds.length === 3 && <div className="circuit-compounds" aria-label={translatePage("Составы шин на этап {{0}}", [(profile.season)])}>
         {profile.compounds.map((compound, index) => <TyreCard key={compound} kind={(['hard', 'medium', 'soft'] as const)[index]} code={compound} label={['Hard', 'Medium', 'Soft'][index]} />)}
       </div>}
+      {profile.compounds.length === 3 && <MetricDate label={translatePage("Составы шин")} updated={profile.compoundsUpdated} published={profile.published} />}
       {profile.ratings.length > 0 ? <>
         <dl className="circuit-ratings" aria-label={translatePage("Характеристики трассы по шкале Pirelli")}>
-          {profile.ratings.map(rating => <div key={rating.label} data-level={ratingTone(rating.value)}><dt>{translatePage(rating.label)}</dt><dd><strong>{rating.value}<small>/5</small></strong><meter min="0" max="5" value={rating.value} aria-label={translatePage("{{0}}: {{1}} из 5", [(rating.label), (rating.value)])} /></dd></div>)}
+          {profile.ratings.map(rating => <div key={rating.label} data-level={ratingTone(rating.value)}><dt>{translatePage(rating.label)}</dt><dd><strong>{rating.value}<small>/5</small></strong><meter min="0" max="5" value={rating.value} aria-label={translatePage("{{0}}: {{1}} из 5", [translatePage(rating.label), rating.value])} /></dd></div>)}
         </dl>
-        <p className="circuit-source-note">Pirelli Motorsport · {profileDate(profile.ratingPublished || profile.published)}{profile.stale && translatePage(" · последнее проверенное обновление")}</p>
+        <MetricDate label={translatePage("Оценки Pirelli")} updated={profile.ratingsUpdated} published={profile.ratingPublished} />
       </> : <p className="circuit-source-note">{translatePage("Характеристики появятся после обработки инфографики Pirelli.")}</p>}
       <CircuitRecords profile={profile} />
     </>}
@@ -69,7 +90,7 @@ export function WeekendCircuitInfo({ insights, profile, season, loading = false,
         <TyreCard kind="wet" code="Full Wet" label={translatePage("Сильный дождь · синие")} />
       </div>
       <p>{translatePage("Слики — для сухой трассы. Intermediate и Full Wet имеют разный протектор для отвода воды. Их маркировка не зависит от выбранных на этап составов C.")}</p>
-      {profile?.pressures ? <><dl className="circuit-pressure"><div><dt>{translatePage("Передние · старт")}</dt><dd>{profile.pressures.front}</dd></div><div><dt>{translatePage("Задние · старт")}</dt><dd>{profile.pressures.rear}</dd></div></dl><p className="circuit-source-note">{translatePage("Минимальное стартовое давление сликов · Pirelli, ")}{profileDate(profile.ratingPublished || profile.published)}{translatePage(". Может уточняться по ходу уик-энда.")}</p></> : <p className="circuit-source-note">{translatePage("Давление для выбранного этапа пока не подтверждено.")}</p>}
+      {profile?.pressures ? <><dl className="circuit-pressure"><div><dt>{translatePage("Передние · старт")}</dt><dd>{profile.pressures.front}</dd></div><div><dt>{translatePage("Задние · старт")}</dt><dd>{profile.pressures.rear}</dd></div></dl><MetricDate label={translatePage("Давление Pirelli")} updated={profile.ratingsUpdated} published={profile.ratingPublished} /><p className="circuit-source-note">{translatePage("Минимальное давление сликов на старте может измениться по ходу уик-энда.")}</p></> : <p className="circuit-source-note">{translatePage("Давление для выбранного этапа пока не подтверждено.")}</p>}
     </div></details>}
     <section className="circuit-extra-facts" aria-label={translatePage("Дополнительные сведения о трассе")}>
       <h2>{translatePage("О трассе")}</h2><WeekendCircuitStats insights={insights} />
@@ -77,6 +98,6 @@ export function WeekendCircuitInfo({ insights, profile, season, loading = false,
         <summary>{translatePage(fact.title)}</summary><p><GlossaryText>{translatePage(fact.text)}</GlossaryText></p>
       </details>)}</div>}
     </section>
-    {profile && profile.sources.length > 0 && <details className="circuit-sources"><summary>{translatePage("Источники данных")}</summary><ul>{profile.sources.map(source => <li key={source.href}><a href={source.href} target="_blank" rel="noreferrer">{translatePage(source.title)}</a></li>)}</ul></details>}
+    {profile && profile.sources.length > 0 && <details className="circuit-sources"><summary>{translatePage("Источники данных")}</summary><ul>{profile.sources.map(source => <li key={source.title}><a href={source.href} target="_blank" rel="noreferrer">{translatePage(source.title)}</a></li>)}</ul></details>}
   </section>;
 }

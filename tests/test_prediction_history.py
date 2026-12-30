@@ -6,6 +6,7 @@ import pytest
 
 from app.services.prediction_factors import features
 from app.services import prediction_history as archive_module
+from app.services import source_budget
 from app.services.prediction_analytics import normalize_classification, timestamp
 
 
@@ -17,7 +18,7 @@ def race(year=2025, number=1, date="2025-01-01"):
 
 @pytest.mark.asyncio
 async def test_archive_merges_split_races_and_uses_persistent_cache(app_with_overrides, monkeypatch):
-    monkeypatch.setattr(archive_module.asyncio, "sleep", AsyncMock())
+    monkeypatch.setitem(source_budget.SPACING, "api.jolpi.ca", 0)
     full = race()
     client = AsyncMock()
     client.get.side_effect = [httpx.Response(200, request=httpx.Request("GET", "https://example.test"), json={"MRData": {"total": "20", "RaceTable": {"Races": [{**full, "Results": full["Results"][start:end]}]}}}) for start, end in [(0, 12), (12, 20)]]
@@ -31,7 +32,7 @@ async def test_archive_merges_split_races_and_uses_persistent_cache(app_with_ove
 @pytest.mark.asyncio
 async def test_partial_download_is_not_cached(app_with_overrides, monkeypatch):
     from app.db import db
-    monkeypatch.setattr(archive_module.asyncio, "sleep", AsyncMock())
+    monkeypatch.setitem(source_budget.SPACING, "api.jolpi.ca", 0)
     client = AsyncMock()
     client.get.return_value = httpx.Response(200, request=httpx.Request("GET", "https://example.test"), json={"MRData": {"total": "20", "RaceTable": {"Races": []}}})
     with pytest.raises(ValueError):

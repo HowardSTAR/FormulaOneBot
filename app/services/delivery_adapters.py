@@ -143,8 +143,9 @@ def _reuse_review_photos(payload, message):
     return True
 
 
-async def dispatch(bot, row):
-    payload = json.loads(row['payload'])
+async def dispatch(bot, row, *, payload=None):
+    if payload is None:
+        payload = json.loads(row['payload'])
     if row['channel'] == 'webpush':
         return await dispatch_push(row, payload)
     from app.services.telegram_outbox import connection

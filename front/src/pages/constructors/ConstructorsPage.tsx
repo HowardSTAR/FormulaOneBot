@@ -17,7 +17,7 @@ import './constructors.css';
 import { useSeasonYears } from '../../helpers/useSeasonYears';
 const minConstructorYear = 1958;
 const numberFormat = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 1 });
-type Constructor = { position: number; name: string; points: number | null; is_favorite?: boolean; constructorId?: string };
+type Constructor = { position: number | null; name: string; points: number | null; is_favorite?: boolean; constructorId?: string };
 type ConstructorsResponse = { round?: number | null; constructors?: Constructor[] };
 function hasPoints(points: number | null): points is number {
   return typeof points === 'number' && Number.isFinite(points);
@@ -97,7 +97,8 @@ function ConstructorsPage() {
   const isChampion = useChampionshipTitle(year, loadedYear === year && !loading && !error ? titleRound : null, 'constructors');
   const isLoading = loading || loadedYear !== year;
   const hasData = !isLoading && !error && teams.length > 0;
-  const leader = hasData ? teams[0] : null;
+  const preseason = hasData && !titleRound;
+  const leader = hasData && !preseason ? teams[0] : null;
   const second = hasData ? teams[1] : null;
   const gap = second ? gapToLeader(second, leader) : null;
   const leaderMedia = leader ? spotlightTeamMedia(leader.constructorId || '', leader.name, year) : null;
@@ -131,7 +132,7 @@ function ConstructorsPage() {
     </header>
     <section className="constructors-classification" aria-labelledby="constructors-standings-title" aria-busy={isLoading}>
       <div className="constructors-list-heading">
-        <h2 id="constructors-standings-title">{translatePage("Кубок конструкторов ")}<span>{year}</span></h2>
+        <h2 id="constructors-standings-title">{translatePage(preseason ? "Состав сезона " : "Кубок конструкторов ")}<span>{year}</span></h2>
         <Link className="constructors-driver-link" to={`/drivers?year=${year}`}>{translatePage("Зачёт пилотов")}<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="m9 5 7 7-7 7" strokeLinecap="round" strokeLinejoin="round" /></svg>
         </Link>
       </div>
@@ -142,7 +143,10 @@ function ConstructorsPage() {
         <p>{year >= currentRealYear ? translatePage("После первой гонки здесь появятся команды и очки.") : translatePage("Информация за {{0}} год отсутствует. Выберите другой сезон.", [(year)])}</p>
       </div>}
       {hasData && <>
-        <div className="constructors-columns" aria-hidden="true"><span>{translatePage("Место")}</span><span>{translatePage("Команда")}</span><span className="constructors-columns-comparison">{translatePage("Соотношение очков")}</span><span>{translatePage("От лидера")}</span><span>{translatePage("Очки")}</span></div>
+        {preseason ? <ul className="season-roster">
+            {teams.map(team => <li key={team.constructorId || team.name}><Link to={teamLink(team, year)}><strong>{team.name}</strong><span>{team.is_favorite && "★"}</span></Link></li>)}
+          </ul> : <>
+          <div className="constructors-columns" aria-hidden="true"><span>{translatePage("Место")}</span><span>{translatePage("Команда")}</span><span className="constructors-columns-comparison">{translatePage("Соотношение очков")}</span><span>{translatePage("От лидера")}</span><span>{translatePage("Очки")}</span></div>
         <ol className="constructors-list" aria-label={translatePage("Кубок конструкторов {{0}}", [(year)])}>
           {teams.map(team => {
             const media = spotlightTeamMedia(team.constructorId || '', team.name, year);
@@ -167,7 +171,7 @@ function ConstructorsPage() {
               </Link>
             </li>;
           })}
-        </ol>
+        </ol></>}
       </>}
     </section>
   </div>;

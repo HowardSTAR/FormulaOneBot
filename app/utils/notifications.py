@@ -215,22 +215,27 @@ def get_notification_text(
 
 
 async def get_users_with_settings(notifications_only: bool = False):
-    """Active recipients; notifications_enabled controls sound, not delivery.
+    """Keep disabled Telegram channels and known blocks out of automated delivery."""
+    if not db.conn:
+        await db.connect()
+    query = (
+        "SELECT telegram_id, timezone, notify_before, notifications_enabled, reminder_sessions, "
+        "results_spoiler, notify_before_mask, language, race_recap_enabled, notification_topics "
+        "FROM users WHERE telegram_id IS NOT NULL AND archived_at IS NULL"
+    )
+    if notifications_only:
+        query += (" AND (notification_channel IS NULL OR notification_channel='telegram')"
+                  " AND NOT EXISTS (SELECT 1 FROM telegram_blocks b WHERE b.telegram_id=users.telegram_id)")
+    async with db.conn.execute(query) as cursor:
+        return [tuple(row) for row in await cursor.fetchall()]
 
-    notifications_only is retained for compatibility with existing callers.
-    """
-    if not db.conn: await db.connect()
-    try:
-        q = (
-            "SELECT telegram_id, timezone, notify_before, notifications_enabled, reminder_sessions, results_spoiler, notify_before_mask, language, race_recap_enabled "
-            "FROM users WHERE telegram_id IS NOT NULL AND archived_at IS NULL"
-        )
-        async with db.conn.execute(q) as cursor:
-            rows = await cursor.fetchall()
-            return [tuple(r) for r in rows]
-    except Exception as e:
-        logger.error(f"Error fetching settings: {e}")
-        return []
+
+async def _subscribers(event_key):
+    # Filter before rendering or serializing photos. The worker checks again at delivery.
+    from app.services.companion import topic_for
+    topic = topic_for(event_key)
+    users = await get_users_with_settings(notifications_only=True)
+    return [user for user in users if len(user) < 10 or user[9] & topic]
 
 
 def recipient_language(user):
@@ -289,7 +294,7 @@ async def check_and_send_notifications(bot: Bot):
                 prepared[key] = await prepare_reminder(race, season, kind, schedule=schedule)
         return prepared[key]
 
-    sent_count = 0
+    queued_count = 0
     for user in users:
         try:
             tg_id = user[0]
@@ -334,7 +339,7 @@ async def check_and_send_notifications(bot: Bot):
                 if race.get('championship', {}).get('drivers') or race.get('championship', {}).get('constructors'):
                     extra['reply_markup'] = await mini_app_button(bot, '🏆 Title scenarios' if language == 'en' else '🏆 Все условия титула', '/predictions', tab='form', championship=1)
                 if await _queue_reminder(bot, tg_id, text, photos, parse_mode="HTML", disable_notification=quiet, delivery_key=reminder_key(season, round_num, event_kind, notify_min, snapshot), expires=start.timestamp(), **extra):
-                    sent_count += 1
+                    queued_count += 1
                     if round_num is not None:
                         await set_reminder_sent(tg_id, season, round_num, is_quali_key, notify_key)
                 await asyncio.sleep(0.05)
@@ -364,13 +369,13 @@ async def check_and_send_notifications(bot: Bot):
                 quiet = is_quiet_hours(GROUP_TIMEZONE)
                 for chat_id, group_key in recipients:
                     if await _queue_reminder(bot, chat_id, text, photos, parse_mode="HTML", disable_notification=quiet, delivery_key=reminder_key(season, round_num_g, event_kind, GROUP_NOTIFY_BEFORE, snapshot), expires=start.timestamp()):
-                        sent_count += 1
+                        queued_count += 1
                         if group_key is not None:
                             await set_reminder_sent(group_key, season, round_num_g, is_quali_key, notify_key)
                     await asyncio.sleep(0.05)
 
-    if sent_count > 0:
-        logger.info(f"✅ Sent {sent_count} event reminders.")
+    if queued_count > 0:
+        logger.info("[Queue Summary] event=reminders queued=%s", queued_count)
 
 
 # --- ЗАДАЧА 2: РЕЗУЛЬТАТЫ (ГОНКИ И ТЕСТЫ) ---
@@ -656,7 +661,7 @@ def _normalize_sprint_results(results_df: pd.DataFrame, code_to_team: dict[str, 
         team = _clean_result_text(result.get("TeamName", "")) or code_to_team.get(code, "")
         raw_points = result.get("Points", 0)
         try:
-            points = int(float(raw_points)) if raw_points is not None and pd.notna(raw_points) else 0
+            points = float(raw_points) if raw_points is not None and pd.notna(raw_points) else 0
         except (TypeError, ValueError):
             points = 0
         rows.append({
@@ -700,7 +705,7 @@ def _build_session_favorites_text(
         if team_rows:
             best_position = min(row["position"] for row in team_rows)
             total_points = sum(row.get("points", 0) for row in team_rows)
-            suffix = bot_text(", +{{0}} очк.", str(total_points)) if total_points else ""
+            suffix = bot_text(", +{{0}} очк.", f"{total_points:g}") if total_points else ""
             team_lines.append(f"• {html.escape(favorite_team)}: P{best_position}{suffix}")
     if team_lines:
         sections.append(bot_text("<b>🏁 Команды</b>\n") + "\n".join(team_lines))
@@ -736,7 +741,7 @@ async def _deliver_session_classification(
     image_session_type: str,
     rows: list[dict],
 ) -> bool:
-    """Отправляет общую картинку всем и отдельный текст по избранному."""
+    """Queue classifications for eligible recipients and private favorite summaries."""
     if len(rows) < SESSION_RESULTS_MIN_ROWS:
         logger.warning("%s round %s is incomplete: %s rows", session_label, round_num, len(rows))
         return False
@@ -745,13 +750,11 @@ async def _deliver_session_classification(
     russian_name = event_name or f"Этап {round_num:02d}"
     await web_classification(season, round_num, f"{russian_name} · {session_label}", web_route, rows)
 
-    users_favorites = await get_users_favorites_for_notifications()
     group_chats = list(dict.fromkeys(await get_all_group_chats() or []))
-    notification_users = await get_users_with_settings(notifications_only=True)
-    if not notification_users:
-        notification_users = await get_users_with_settings(notifications_only=False)
-    if not users_favorites and not group_chats and not notification_users:
+    notification_users = await _subscribers("classification:")
+    if not group_chats and not notification_users:
         return True
+    users_favorites = await get_users_favorites_for_notifications() if notification_users else {}
 
     image_rows = [{
         "pos": row["position"],
@@ -779,8 +782,7 @@ async def _deliver_session_classification(
                 photos[language] = (await asyncio.to_thread(_render)).getvalue()
         return photos[language]
 
-    # Durable, per-recipient receipts: retry failed recipients without replaying
-    # photos or favorites already delivered successfully. Keys don't overlap reminders.
+    # These are enqueue checkpoints. Only telegram_deliveries confirms actual receipt.
     receipt_base = {
         "QUALIFYING CLASSIFICATION": 20000,
         "SPRINT QUALIFYING CLASSIFICATION": 20010,
@@ -790,11 +792,12 @@ async def _deliver_session_classification(
     async def send_once(sender, chat_id, payload, *, receipt_part=0, **kwargs):
         key = receipt_base + receipt_part
         if await was_reminder_sent(chat_id, season, round_num, False, key):
-            return True
-        delivered = await sender(bot, chat_id, payload, delivery_key=f'classification:{season}:{round_num}:{key}', **kwargs)
-        if delivered:
+            return None
+        queued = await sender(bot, chat_id, payload, delivery_key=f'classification:{season}:{round_num}:{key}', **kwargs)
+        if queued:
             await set_reminder_sent(chat_id, season, round_num, False, key)
-        return delivered
+        return queued
+
     logger.info(
         "[Notification Trigger] session=%s season=%s round=%s recipients=%s groups=%s",
         image_session_type,
@@ -803,7 +806,7 @@ async def _deliver_session_classification(
         len(notification_users),
         len(group_chats),
     )
-    sent_count = 0
+    queued_count = 0
     failed_count = 0
     recipient_ids = set()
     for user in notification_users:
@@ -815,19 +818,18 @@ async def _deliver_session_classification(
             caption = bot_text("🏁 {{0}}: результаты на картинке.", bot_text(session_label))
             if hide_results:
                 caption += bot_text(" Нажмите на спойлер, чтобы открыть.")
-        delivered = await send_once(
+        queued = await send_once(
             safe_send_photo, tg_id, await classification_photo(language), caption=caption,
             parse_mode="HTML", has_spoiler=hide_results, disable_notification=is_quiet_hours(tz),
         )
-        sent_count += int(delivered)
-        failed_count += int(not delivered)
+        queued_count += int(bool(queued))
+        failed_count += int(queued is not None and not queued)
         await asyncio.sleep(0.05)
 
-    settings = await get_users_with_settings()
-    tz_map = {user[0]: (user[1] or "Europe/Moscow") for user in settings}
-    languages = {user[0]: recipient_language(user) for user in (*settings, *notification_users)}
+    tz_map = {user[0]: (user[1] or "Europe/Moscow") for user in notification_users}
+    languages = {user[0]: recipient_language(user) for user in notification_users}
     for tg_id, favorites in users_favorites.items():
-        if recipient_ids and tg_id not in recipient_ids:
+        if tg_id not in recipient_ids:
             continue
         with bot_locale(languages.get(tg_id, "ru")):
             text = _build_session_favorites_text(
@@ -836,7 +838,7 @@ async def _deliver_session_classification(
             )
         if not text:
             continue
-        delivered = await send_once(
+        queued = await send_once(
             safe_send_message,
             tg_id,
             text,
@@ -844,13 +846,13 @@ async def _deliver_session_classification(
             parse_mode="HTML",
             disable_notification=is_quiet_hours(tz_map.get(tg_id, "Europe/Moscow")),
         )
-        sent_count += int(delivered)
-        failed_count += int(not delivered)
+        queued_count += int(bool(queued))
+        failed_count += int(queued is not None and not queued)
         await asyncio.sleep(0.05)
 
     group_caption = f"🏁 {session_label} — этап {round_num:02d}, сезон {season}\n\n📊 Результаты на картинке."
     for chat_id in group_chats:
-        delivered = await send_once(
+        queued = await send_once(
             safe_send_photo,
             chat_id,
             await classification_photo("ru"),
@@ -858,13 +860,13 @@ async def _deliver_session_classification(
             parse_mode="HTML",
             disable_notification=is_quiet_hours(GROUP_TIMEZONE),
         )
-        sent_count += int(delivered)
-        failed_count += int(not delivered)
+        queued_count += int(bool(queued))
+        failed_count += int(queued is not None and not queued)
         await asyncio.sleep(0.05)
 
     logger.info(
-        "[Delivery Confirmation] session=%s season=%s round=%s delivered=%s failed=%s",
-        image_session_type, season, round_num, sent_count, failed_count,
+        "[Queue Summary] session=%s season=%s round=%s queued=%s failed=%s",
+        image_session_type, season, round_num, queued_count, failed_count,
     )
     return failed_count == 0
 
@@ -934,28 +936,28 @@ async def check_and_send_results(bot: Bot):
                             bot_text(day_name), finished_event['event_name'], "\n".join(lines))
 
         # Рассылаем всем с включёнными уведомлениями + в группы
-        users = await get_users_with_settings(notifications_only=True)
+        users = await _subscribers("testing:")
         group_chats = await get_all_group_chats()
-        sent_count = 0
+        queued_count = 0
         for user in users:
             tz = user[1] or "Europe/Moscow"
             quiet = is_quiet_hours(tz)
             with bot_locale(recipient_language(user)):
                 text = testing_text()
             if await safe_send_message(bot, user[0], text, disable_notification=quiet, delivery_key=f'testing:{season}:{round_num}'):
-                sent_count += 1
+                queued_count += 1
             await asyncio.sleep(0.05)
         for chat_id in group_chats:
             with bot_locale("ru"):
                 text = testing_text()
             if await safe_send_message(bot, chat_id, text, disable_notification=is_quiet_hours(GROUP_TIMEZONE), delivery_key=f'testing:{season}:{round_num}'):
-                sent_count += 1
+                queued_count += 1
             await asyncio.sleep(0.05)
 
-        if sent_count > 0:
+        if queued_count == len(users) + len(group_chats):
             await set_last_notified_round(season, round_num)
         else:
-            logger.warning(f"⚠️ Testing results delivery failed for round {round_num}, will retry.")
+            logger.warning(f"⚠️ Testing results enqueue failed for round {round_num}, will retry.")
         return
 
     # === ЛОГИКА ДЛЯ ГОНОК: картинка + текст по избранным под спойлером ===
@@ -986,10 +988,10 @@ async def check_and_send_results(bot: Bot):
     if results_df.empty or data_incomplete:
         return
 
-    users_favorites = await get_users_favorites_for_notifications()
     group_chats = await get_all_group_chats()
-    notifications_users = await get_users_with_settings(notifications_only=True)
-    if not users_favorites and not group_chats and not notifications_users and not await has_web_members():
+    notifications_users = await _subscribers("race-photo:")
+    users_favorites = await get_users_favorites_for_notifications() if notifications_users else {}
+    if not group_chats and not notifications_users and not await has_web_members():
         await set_last_notified_round(season, round_num)
         return
 
@@ -1112,7 +1114,7 @@ async def check_and_send_results(bot: Bot):
          "points": row.get("Points"), "data_complete": bool(row.get("DataComplete", True))} for _, row in results_df.iterrows()
     ])
 
-    sent_count = 0
+    queued_count = 0
     failed_count = 0
     keyboards = {}
     delivery_key = f"race-photo:{season}:{round_num}"
@@ -1154,7 +1156,7 @@ async def check_and_send_results(bot: Bot):
                     disable_notification=is_quiet_hours(tz),
                 )
         if queued:
-            sent_count += 1
+            queued_count += 1
         else:
             failed_count += 1
         await asyncio.sleep(0.05)
@@ -1186,7 +1188,7 @@ async def check_and_send_results(bot: Bot):
                 disable_notification=is_quiet_hours(GROUP_TIMEZONE),
             )
         if queued:
-            sent_count += 1
+            queued_count += 1
         else:
             failed_count += 1
         await asyncio.sleep(0.05)
@@ -1194,13 +1196,13 @@ async def check_and_send_results(bot: Bot):
     if failed_count == 0:
         await set_last_notified_round(season, round_num)
         logger.info(
-            "[Delivery Confirmation] event=race_results season=%s round=%s delivered=%s",
+            "[Queue Summary] event=race_results season=%s round=%s queued=%s",
             season,
             round_num,
-            sent_count,
+            queued_count,
         )
     else:
-        logger.warning(f"⚠️ Race results delivery failed for round {round_num}, will retry.")
+        logger.warning(f"⚠️ Race results enqueue failed for round {round_num}, will retry.")
 
 
 async def race_results_buttons(bot, event, season, round_num, language):
@@ -1346,7 +1348,7 @@ async def check_and_notify_quali(bot: Bot) -> bool:
     }
     await set_cached_quali_results(season, cache_payload)
 
-    delivered = await _deliver_session_classification(
+    queued = await _deliver_session_classification(
         bot,
         season,
         round_num,
@@ -1355,11 +1357,11 @@ async def check_and_notify_quali(bot: Bot) -> bool:
         "QUALIFYING CLASSIFICATION",
         normalized_rows,
     )
-    if delivered:
+    if queued:
         await set_last_notified_quali_round(season, round_num)
     else:
-        logger.warning(f"⚠️ Quali results delivery failed for round {round_num}, will retry.")
-    return delivered
+        logger.warning(f"⚠️ Quali results enqueue failed for round {round_num}, will retry.")
+    return queued
 
 
 async def check_and_notify_sprint_quali(bot: Bot) -> bool:
@@ -1390,7 +1392,7 @@ async def check_and_notify_sprint_quali(bot: Bot) -> bool:
         logger.warning("Sprint qualifying round %s is incomplete; will retry.", round_num)
         return False
 
-    delivered = await _deliver_session_classification(
+    queued = await _deliver_session_classification(
         bot,
         season,
         round_num,
@@ -1399,9 +1401,9 @@ async def check_and_notify_sprint_quali(bot: Bot) -> bool:
         "SPRINT QUALIFYING CLASSIFICATION",
         normalized_rows,
     )
-    if delivered:
+    if queued:
         await set_last_notified_sprint_quali_round(season, round_num)
-    return delivered
+    return queued
 
 
 async def check_and_notify_sprint(bot: Bot) -> bool:
@@ -1423,7 +1425,7 @@ async def check_and_notify_sprint(bot: Bot) -> bool:
         logger.warning("Sprint round %s is incomplete; will retry.", round_num)
         return False
 
-    delivered = await _deliver_session_classification(
+    queued = await _deliver_session_classification(
         bot,
         season,
         round_num,
@@ -1432,9 +1434,9 @@ async def check_and_notify_sprint(bot: Bot) -> bool:
         "SPRINT CLASSIFICATION",
         normalized_rows,
     )
-    if delivered:
+    if queued:
         await set_last_notified_sprint_round(season, round_num)
-    return delivered
+    return queued
 
 
 RESULT_NOTIFICATION_HANDLERS = {
@@ -1479,7 +1481,7 @@ async def check_and_notify_voting_results(bot: Bot, *, not_before: datetime | No
 
     last_notified = await get_last_notified_voting_round(season)
     now_utc = datetime.now(timezone.utc)
-    users = await get_users_with_settings(notifications_only=True)
+    users = await _subscribers("voting-results:")
     tz_map = {u[0]: (u[1] or "Europe/Moscow") for u in users}
     languages = {u[0]: recipient_language(u) for u in users}
     for chat_id in await get_all_group_chats() or []:
@@ -1541,7 +1543,7 @@ async def check_and_notify_voting_results(bot: Bot, *, not_before: datetime | No
         )
 
         await publish_web(f"voting-results:{season}:{round_num}", "Итоги голосования", text, f"/voting?season={season}&round={round_num}")
-        sent_count = 0
+        queued_count = 0
         for tg_id in tz_map:
             tz_name = tz_map[tg_id]
             if await was_reminder_sent(tg_id, season, round_num, False, VOTING_RESULTS_NOTIFY_KEY):
@@ -1561,15 +1563,15 @@ async def check_and_notify_voting_results(bot: Bot, *, not_before: datetime | No
                         f"{driver_count} {'vote' if driver_count == 1 else 'votes'}",
                     )
             if await safe_send_message(bot, tg_id, message, parse_mode="HTML", disable_notification=quiet, delivery_key=f'voting-results:{season}:{round_num}'):
-                sent_count += 1
+                queued_count += 1
                 await set_reminder_sent(tg_id, season, round_num, False, VOTING_RESULTS_NOTIFY_KEY)
             await asyncio.sleep(0.05)
 
-        if sent_count > 0:
-            logger.info(f"✅ Sent voting results for {event_name} to {sent_count} users.")
+        if queued_count > 0:
+            logger.info("[Queue Summary] event=voting season=%s round=%s queued=%s", season, round_num, queued_count)
         else:
             logger.info(
-                "Voting results for %s are pending: no eligible delivery succeeded in this run.",
+                "Voting results for %s had no new queue entries.",
                 event_name,
             )
 

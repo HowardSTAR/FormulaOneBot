@@ -180,6 +180,9 @@ async function executeApiRequest<T = unknown>(
   }
 
   if (!response.ok) {
+    if (response.status === 401 && getInitData() && !endpoint.startsWith('/api/auth/')) {
+      throw new ApiError('Сеанс Telegram истёк. Закройте приложение и откройте его снова из бота.', 401);
+    }
     let payload: unknown;
     try {
       payload = JSON.parse(body);

@@ -18,7 +18,7 @@ export function useSessionFilters(minYear = 1950) {
   const latest = years?.latest ?? currentYear + Number(Number(params.get('season')) === currentYear + 1);
   const filters = readSessionFilters(params, minYear, currentYear, latest);
   const setMode = useCallback((mode: 'latest' | 'archive') => setParams(previous => {
-    const next = new URLSearchParams(previous); next.set('mode', mode); return next;
+    const next = new URLSearchParams(previous); next.set('mode', mode); if (mode === 'latest') next.delete('round'); return next;
   }), [setParams]);
   const setSeason = (season: number) => setParams(previous => {
     const next = new URLSearchParams(previous); next.set('season', String(season)); next.set('mode', 'archive'); next.delete('round'); return next;

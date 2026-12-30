@@ -4,6 +4,7 @@ An unavailable year is not a zero-point season. Team IDs deliberately remain
 separate across renames: sporting continuity cannot be inferred from a name.
 """
 import asyncio
+from app.services.source_budget import budgeted_get
 import math
 import json
 import logging
@@ -48,11 +49,10 @@ async def load_history_year(kind: str, season: int) -> list[dict]:
     offset = 0
     async with _profile_http_session() as session:
         while True:
-            async with session.get(f"{BASE}/{season}/{endpoint}.json",
+            async with budgeted_get(session, f"{BASE}/{season}/{endpoint}.json",
                                    params={"limit": 100, "offset": offset}, timeout=12) as response:
                 response.raise_for_status()
                 payload = await response.json()
-            await asyncio.sleep(1.1)  # Only actual network reads are paced; cached years return immediately.
             page = parse_standings(payload, kind, season)
             rows.extend(page)
             total = int(payload["MRData"]["total"])
@@ -186,7 +186,7 @@ async def driver_season(season: int, driver_id: str) -> dict:
     if not standing:
         raise ValueError("Missing driver standing")
     async with _profile_http_session() as session:
-        async with session.get(f"{BASE}/{season}/drivers/{driver_id}/results.json",
+        async with budgeted_get(session, f"{BASE}/{season}/drivers/{driver_id}/results.json",
                                params={"limit": 100}, timeout=15) as response:
             response.raise_for_status()
             races = parse_driver_races(await response.json(), season, driver_id, standing["round"])

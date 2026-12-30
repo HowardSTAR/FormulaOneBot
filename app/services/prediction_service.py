@@ -8,6 +8,7 @@ import pandas as pd
 
 from app.db import db
 from app.services.published_calendar import latest_year
+from app.services.classification import confirmed_positions
 from app.f1_data import get_driver_standings_async, get_season_schedule_short_async
 
 
@@ -393,38 +394,32 @@ def build_actual_answers(
 ) -> dict[str, Any]:
     """Строит только подтверждённые API факты; отсутствующие категории остаются None."""
     answers: dict[str, Any] = {field: None for field in PREDICTION_FIELDS}
-    if sprint_qualifying_results:
-        sprint_pole = min(
-            sprint_qualifying_results,
-            key=lambda item: int(item.get("position") or 999),
-        )
-        answers["sprint_pole_driver"] = (
-            str(sprint_pole.get("driver") or "").strip().upper() or None
-        )
-    if sprint_results is not None and not sprint_results.empty and "Position" in sprint_results.columns:
-        sprint_ordered = sprint_results.copy()
-        sprint_ordered["_position"] = pd.to_numeric(sprint_ordered["Position"], errors="coerce")
-        sprint_ordered = sprint_ordered.dropna(subset=["_position"]).sort_values("_position")
-        if not sprint_ordered.empty:
-            answers["sprint_winner_driver"] = _row_code(sprint_ordered.iloc[0])
-    if qualifying_results:
-        pole = min(qualifying_results, key=lambda item: int(item.get("position") or 999))
-        answers["pole_driver"] = str(pole.get("driver") or "").strip().upper() or None
+
+    def pole(rows):
+        return confirmed_positions(
+            (row.get("position"), row.get("driver")) for row in (rows or []) if isinstance(row, dict)
+        ).get(1)
+
+    def places(frame):
+        if frame is None or frame.empty or "Position" not in frame:
+            return {}
+        if "DataComplete" in frame and not frame["DataComplete"].eq(True).fillna(False).all():
+            return {}
+        return confirmed_positions((row["Position"], _row_code(row)) for _, row in frame.iterrows())
+
+    answers["sprint_pole_driver"] = pole(sprint_qualifying_results)
+    answers["sprint_winner_driver"] = places(sprint_results).get(1)
+    answers["pole_driver"] = pole(qualifying_results)
+    positions = places(race_results)
+    if all(place in positions for place in PLACEMENT_TARGETS.values()):
+        answers["_race_positions"] = {code: place for place, code in positions.items()}
+        for field, place in PLACEMENT_TARGETS.items():
+            answers[field] = positions[place]
 
     if race_results is not None and not race_results.empty and "Position" in race_results.columns:
         ordered = race_results.copy()
         ordered["_position"] = pd.to_numeric(ordered["Position"], errors="coerce")
         ordered = ordered.dropna(subset=["_position"]).sort_values("_position")
-        answers["_race_positions"] = {
-            code: int(row["_position"])
-            for _, row in ordered.iterrows()
-            if (code := _row_code(row)) is not None
-        }
-        top = [_row_code(row) for _, row in ordered.head(5).iterrows()]
-        if len(top) == 5 and all(top):
-            for field, code in zip(PLACEMENT_FIELDS, top):
-                answers[field] = code
-
         fastest_row = None
         if "FastestLapRank" in ordered.columns:
             rank = pd.to_numeric(ordered["FastestLapRank"], errors="coerce")
@@ -449,8 +444,13 @@ def build_actual_answers(
             if not retired.empty:
                 answers["first_retirement_driver"] = _row_code(retired.iloc[0])
 
+    return apply_race_facts(answers, extra_facts)
+
+
+def apply_race_facts(answers: dict[str, Any], extra_facts: dict[str, Any] | None) -> dict[str, Any]:
+    """Supplement a classification only with facts unrelated to finishing positions."""
     for key, value in (extra_facts or {}).items():
-        if key in answers and value is not None:
+        if key in {"fastest_lap_driver", "first_retirement_driver", "safety_car"} and value is not None:
             answers[key] = normalize_driver_code(value) if key != "safety_car" else int(bool(value))
     if extra_facts is not None:
         # Do not retain the classification-based guess when chronology is unknown.

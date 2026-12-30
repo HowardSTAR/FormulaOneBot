@@ -2,6 +2,7 @@
 from app.utils.localized_text import BOT_LANGUAGE, bot_locale, bot_text
 from app.services.recap_highlight_text import telegram_highlight_title
 import asyncio
+from app.services.source_budget import budgeted_get
 import math
 from datetime import datetime, timezone
 from html import escape
@@ -16,7 +17,7 @@ async def driver_season_finishes(season: int, identifier: str) -> list[dict]:
     """One bounded season query, not a claim about a driver's entire career."""
     url = f"https://api.jolpi.ca/ergast/f1/{season}/drivers/{identifier}/results.json?limit=100"
     async with _profile_http_session() as session:
-        async with session.get(url, timeout=10) as response:
+        async with budgeted_get(session, url, timeout=10) as response:
             response.raise_for_status()
             payload = await response.json()
     mr = payload["MRData"]

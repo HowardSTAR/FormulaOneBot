@@ -6,6 +6,7 @@ import os
 import pathlib
 import time
 from app.services import cache_codec, published_calendar as calendars
+from app.services.classification import confirmed_positions, finite_number, points_confirmed
 import hashlib
 import re
 import ssl
@@ -26,6 +27,7 @@ from fastf1.exceptions import DataNotLoadedError
 from lxml import html as lxml_html
 from redis.asyncio import Redis
 from app.utils.singleflight import SingleFlight
+from app.services.source_budget import CoolingDown, budgeted_get, pace_fastf1
 
 # --- ЛОГИРОВАНИЕ --- #
 logger = logging.getLogger(__name__)
@@ -36,6 +38,7 @@ _cache_dir = _project_root / "fastf1_cache"
 _cache_dir.mkdir(exist_ok=True)
 try:
     fastf1.Cache.enable_cache(_cache_dir)
+    pace_fastf1(fastf1.Cache)
     logger.info(f"FastF1 cache enabled at: {_cache_dir}")
 except Exception as e:
     logger.warning(f"Could not enable FastF1 cache: {e}")
@@ -708,6 +711,7 @@ def get_qualifying_results(season: int, round_number: int, limit: int = 100) -> 
                     "position": pos_int,
                     "driver": code,
                     "name": name,
+                    "team": getattr(row, "TeamName", "") if pd.notna(getattr(row, "TeamName", None)) else "",
                     "best": best_str,
                     "best_seconds": best_sec,
                 })
@@ -780,6 +784,7 @@ def get_sprint_quali_results(season: int, round_number: int, limit: int = 100) -
                     "position": pos_int,
                     "driver": code,
                     "name": name,
+                    "team": getattr(row, "TeamName", "") if pd.notna(getattr(row, "TeamName", None)) else "",
                     "best": best_str,
                     "best_seconds": best_sec,
                 })
@@ -945,8 +950,8 @@ async def _openf1_get(path: str, *, status_sink: dict | None = None, **params) -
         ).strip()
         headers = {"Authorization": f"Bearer {access_token}"} if access_token else None
         async with _profile_http_session() as session:
-            async with session.get(
-                url,
+            async with budgeted_get(
+                session, url,
                 params=params,
                 headers=headers,
                 timeout=aiohttp.ClientTimeout(total=15),
@@ -963,6 +968,10 @@ async def _openf1_get(path: str, *, status_sink: dict | None = None, **params) -
                         logger.warning("OpenF1 %s returned HTTP %s", path, resp.status)
                     return None
                 return await resp.json()
+    except CoolingDown:
+        if status_sink is not None:
+            status_sink["http_status"] = 429
+        return None
     except Exception as e:
         if status_sink is not None:
             status_sink["error"] = type(e).__name__
@@ -1010,9 +1019,22 @@ _DRIVER_NUMBER_TO_CODE_FALLBACK: dict[int, str] = {
 }
 
 
+@cache_result(ttl=600, key_prefix="openf1_sessions_v1")
+async def _openf1_season_sessions(season: int):
+    return await _openf1_get("sessions", year=season)
+
+
+def _missing_driver_info(drivers, numbers):
+    return any(
+        not valid_classification_identity(drivers.get(number, {}).get("code"), drivers.get(number, {}).get("name"))
+        for number in numbers
+    )
+
+
 async def _openf1_get_drivers_for_session(
     session_key: int,
     meeting_key: int | None = None,
+    required: set[int] | None = None,
 ) -> dict[int, dict]:
     """driver_number -> {code, name} с несколькими резервными запросами OpenF1."""
     out: dict[int, dict] = {}
@@ -1027,8 +1049,9 @@ async def _openf1_get_drivers_for_session(
             return
         code = (d.get("name_acronym") or "").strip() or (d.get("last_name") or "")[:3].upper()
         name = (d.get("full_name") or d.get("last_name") or "").strip()
-        fallback_code = _DRIVER_NUMBER_TO_CODE_FALLBACK.get(num, "?")
-        incoming = {"code": code or fallback_code, "name": name or code or fallback_code}
+        incoming = {"code": code, "name": name or code}
+        if d.get("team_name"):
+            incoming["team"] = d["team_name"]
         current = out.get(num)
         if current is None:
             out[num] = incoming
@@ -1052,17 +1075,13 @@ async def _openf1_get_drivers_for_session(
         for d in data:
             _add(d)
 
-    if meeting_key is not None:
+    if meeting_key is not None and (not out or _missing_driver_info(out, required or out)):
         meeting_data = await _openf1_get("drivers", meeting_key=meeting_key)
         if meeting_data:
             for d in meeting_data:
                 _add(d)
 
-    extra = await _openf1_get("drivers")
-    if extra:
-        for d in extra:
-            _add(d)
-
+    # A season-independent roster can map a reused number to the wrong driver.
     return out
 
 
@@ -1204,7 +1223,7 @@ async def openf1_get_practice_for_round(
     if not event:
         return []
 
-    sessions = await _openf1_get("sessions", year=season)
+    sessions = await _openf1_season_sessions(season)
     practice_session = next(
         (
             row
@@ -1551,7 +1570,7 @@ async def _openf1_get_qualifying_classification(season, round_num, limit, start_
     if start is None:
         return None, []
 
-    sessions = await _openf1_get("sessions", year=season)
+    sessions = await _openf1_season_sessions(season)
     candidates = []
     for session in sessions or []:
         name = str(session.get("session_name") or session.get("session_type") or "").strip().lower()
@@ -1574,8 +1593,11 @@ async def _openf1_get_qualifying_classification(season, round_num, limit, start_
          if type(row.get("position")) is int and row["position"] > 0 and row.get("driver_number") is not None),
         key=lambda row: row["position"],
     )
-    drivers = await _openf1_get_drivers_for_session(session_key, session.get("meeting_key"))
-    standings = await _get_driver_number_to_info_from_standings(season, round_num)
+    if not classified:
+        return None, []
+    numbers = {int(row["driver_number"]) for row in classified[:limit]}
+    drivers = await _openf1_get_drivers_for_session(session_key, session.get("meeting_key"), numbers)
+    standings = await _get_driver_number_to_info_from_standings(season, round_num) if _missing_driver_info(drivers, numbers) else {}
     results = []
     for row in classified[:limit]:
         number = int(row["driver_number"])
@@ -1594,6 +1616,7 @@ async def _openf1_get_qualifying_classification(season, round_num, limit, start_
             "position": row["position"],
             "driver": code or "?",
             "name": name or code or "?",
+            **({"team": info["team"]} if info.get("team") else {}),
             "best": best,
             "gap": f"+{gap:.3f}" if gap is not None and gap > 0 else best,
         })
@@ -1612,6 +1635,7 @@ def _complete_qualifying_results(rows, limit=100):
         return (
             len(rows) >= min(10, limit)
             and positions == list(range(1, len(rows) + 1))
+            and len({str(row.get("driver")).strip().upper() for row in rows}) == len(rows)
             and all(valid_classification_identity(row.get("driver"), row.get("name")) for row in rows)
         )
     except (TypeError, ValueError):
@@ -1625,7 +1649,16 @@ def valid_classification_identity(code, name):
 
 
 async def get_quali_for_round_async(season: int, round_num: int, limit: int = 100) -> tuple[int | None, list[dict]]:
+    """Use one full classification across previews, comparisons and predictions."""
+    matched_round, results = await _qualifying_classification(season, round_num)
+    return matched_round, results[:limit]
+
+
+@cache_result(ttl=3600, key_prefix="qualifying_classification_v1",
+              is_complete=lambda payload: _complete_qualifying_results(payload[1]))
+async def _qualifying_classification(season: int, round_num: int):
     """Prefer the published OpenF1 classification, with FastF1 as a fallback."""
+    limit = 100
     try:
         matched_round, results = await openf1_get_quali_for_round(season, round_num, limit=limit)
         if matched_round == round_num and _complete_qualifying_results(results, limit):
@@ -1719,14 +1752,25 @@ async def _fastf1_schedule(season: int):
     return await _run_sync(get_season_schedule_short, season)
 
 
-@cache_result(ttl=3600, key_prefix="dr_standings_v5")
+def _published_standings(frame: pd.DataFrame, raw_round) -> pd.DataFrame:
+    if str(raw_round).isdigit():
+        number = int(raw_round)
+        if number == 0 and frame["points"].eq(0).all():
+            frame.attrs["preseason"] = True
+            frame["position"] = 0
+            return frame
+        frame.attrs["round"] = number
+    return sort_standings_zero_last(frame)
+
+
+@cache_result(ttl=3600, key_prefix="dr_standings_v6", is_complete=lambda frame: not frame.attrs.get("preseason"))
 async def get_driver_standings_async(season: int, round_number: int | None = None) -> pd.DataFrame:
     """Асинхронно получает личный зачет (Jolpica API). До первой гонки доступен состав запрошенного сезона."""
     url = f"https://api.jolpi.ca/ergast/f1/{season}/{round_number}/driverStandings.json?limit=100" if round_number else f"https://api.jolpi.ca/ergast/f1/{season}/driverStandings.json?limit=100"
 
     async with _profile_http_session() as session_req:
         try:
-            async with session_req.get(url) as response:
+            async with budgeted_get(session_req, url) as response:
                 if response.status == 200:
                     data = await response.json()
                     standings_lists = data.get("MRData", {}).get("StandingsTable", {}).get("StandingsLists", [])
@@ -1762,9 +1806,7 @@ async def get_driver_standings_async(season: int, round_number: int | None = Non
                         df = pd.DataFrame(parsed_data)
                         # Если Jolpica вернул слишком мало пилотов — берём из Ergast
                         if len(df) >= 5:
-                            if str(standings_lists[0].get("round", "")).isdigit():
-                                df.attrs["round"] = int(standings_lists[0]["round"])
-                            return sort_standings_zero_last(df)
+                            return _published_standings(df, standings_lists[0].get("round"))
                         logger.warning(f"Jolpica returned only {len(df)} drivers for {season}, falling back to Ergast")
         except Exception as e:
             logger.error(f"Jolpica API error (drivers): {e}")
@@ -1782,19 +1824,20 @@ async def get_driver_standings_async(season: int, round_number: int | None = Non
     if (season == datetime.now().year or season in calendars.PUBLISHED) and round_number is None and await _is_preseason(season):
         df = await _get_drivers_list_ergast(season)
         if not df.empty:
-            return sort_standings_zero_last(df)
+            df.attrs["preseason"] = True
+            return df
 
     return pd.DataFrame()
 
 
-@cache_result(ttl=3600, key_prefix="con_standings_v5")
+@cache_result(ttl=3600, key_prefix="con_standings_v6", is_complete=lambda frame: not frame.attrs.get("preseason"))
 async def get_constructor_standings_async(season: int, round_number: int | None = None) -> pd.DataFrame:
     """Асинхронно получает кубок конструкторов (Jolpica API). До первой гонки доступен состав запрошенного сезона."""
     url = f"https://api.jolpi.ca/ergast/f1/{season}/{round_number}/constructorStandings.json?limit=100" if round_number else f"https://api.jolpi.ca/ergast/f1/{season}/constructorStandings.json?limit=100"
 
     async with _profile_http_session() as session_req:
         try:
-            async with session_req.get(url) as response:
+            async with budgeted_get(session_req, url) as response:
                 if response.status == 200:
                     data = await response.json()
                     standings_lists = data.get("MRData", {}).get("StandingsTable", {}).get("StandingsLists", [])
@@ -1813,9 +1856,7 @@ async def get_constructor_standings_async(season: int, round_number: int | None 
                             })
                         df = pd.DataFrame(parsed_data)
                         if len(df) >= 3:
-                            if str(standings_lists[0].get("round", "")).isdigit():
-                                df.attrs["round"] = int(standings_lists[0]["round"])
-                            return sort_standings_zero_last(df)
+                            return _published_standings(df, standings_lists[0].get("round"))
                         logger.warning(f"Jolpica returned only {len(df)} constructors for {season}, falling back to Ergast")
         except Exception as e:
             logger.error(f"Jolpica API error (constructors): {e}")
@@ -1832,7 +1873,8 @@ async def get_constructor_standings_async(season: int, round_number: int | None 
     if (season == datetime.now().year or season in calendars.PUBLISHED) and round_number is None and await _is_preseason(season):
         df = await _get_constructors_list_ergast(season)
         if not df.empty:
-            return sort_standings_zero_last(df)
+            df.attrs["preseason"] = True
+            return df
 
     return pd.DataFrame()
 
@@ -1864,10 +1906,10 @@ async def _get_drivers_list_ergast(season: int) -> pd.DataFrame:
                 if not drivers or str(table.get("season", season)) != str(season):
                     continue
                 parsed = []
-                for i, d in enumerate(drivers, 1):
+                for d in drivers:
                     code = (d.get("code") or "").strip() or (d.get("familyName", "")[:3].upper() if d.get("familyName") else "?")
                     parsed.append({
-                        "position": i,
+                        "position": 0,
                         "points": 0.0,
                         "driverCode": code,
                         "givenName": d.get("givenName", ""),
@@ -1896,9 +1938,9 @@ async def _get_constructors_list_ergast(season: int) -> pd.DataFrame:
                 if not constructors or str(table.get("season", season)) != str(season):
                     continue
                 parsed = []
-                for i, c in enumerate(constructors, 1):
+                for c in constructors:
                     parsed.append({
-                        "position": i,
+                        "position": 0,
                         "points": 0.0,
                         "constructorId": c.get("constructorId", ""),
                         "constructorName": c.get("name", ""),
@@ -1909,7 +1951,7 @@ async def _get_constructors_list_ergast(season: int) -> pd.DataFrame:
     return pd.DataFrame()
 
 
-@cache_result(ttl=300, key_prefix="race_res_v2")
+@cache_result(ttl=300, key_prefix="race_res_v3", is_complete=points_confirmed)
 async def _get_race_results_fastf1_async(season: int, round_number: int):
     return await _run_sync(get_race_results_df, season, round_number)
 
@@ -1929,6 +1971,8 @@ async def get_race_results_async(season: int, round_number: int):
 
 
 def _complete_sprint_classification(results: pd.DataFrame) -> bool:
+    if not points_confirmed(results):
+        return False
     identity_columns = ["Abbreviation", "FirstName", "LastName"]
     if len(results) < 10 or not {"Position", *identity_columns}.issubset(results.columns):
         return False
@@ -1940,7 +1984,7 @@ def _complete_sprint_classification(results: pd.DataFrame) -> bool:
     )
 
 
-@cache_result(ttl=86400, key_prefix="sprint_res_v2", is_complete=_complete_sprint_classification)
+@cache_result(ttl=86400, key_prefix="sprint_res_v3", is_complete=_complete_sprint_classification)
 async def get_sprint_results_async(season: int, round_number: int) -> pd.DataFrame:
     return await _run_sync(get_sprint_results_df, season, round_number)
 
@@ -1977,12 +2021,12 @@ async def get_practice_results_async(
     )
 
 
-@cache_result(ttl=86400, key_prefix="quali_res_v2", is_complete=_complete_qualifying_results)
+@cache_result(ttl=86400, key_prefix="quali_res_v3", is_complete=_complete_qualifying_results)
 async def _get_quali_async(season: int, round_number: int, limit: int = 100):
     return await _run_sync(get_qualifying_results, season, round_number, limit)
 
 
-@cache_result(ttl=86400, key_prefix="sprint_quali_res_v3", is_complete=_complete_qualifying_results)
+@cache_result(ttl=86400, key_prefix="sprint_quali_res_v4", is_complete=_complete_qualifying_results)
 async def get_sprint_quali_results_async(season: int, round_number: int, limit: int = 100) -> list[dict]:
     fastf1_res = await _run_sync(get_sprint_quali_results, season, round_number, limit)
     if _complete_qualifying_results(fastf1_res, limit):
@@ -2129,6 +2173,7 @@ async def _fetch_driver_season_results(session: aiohttp.ClientSession, did: str,
                     for res in race.get("Results", []):
                         results.append({
                             "season": race.get("season"),
+                            "fastest_lap_rank": (res.get("FastestLap") or {}).get("rank"),
                             "position": res.get("position"),
                             "positionText": res.get("positionText", ""),
                             "points": float(res.get("points", 0)),
@@ -2160,6 +2205,7 @@ async def _fetch_driver_career_results(session: aiohttp.ClientSession, did: str)
                     for res in race.get("Results", []):
                         career.append({
                             "season": race.get("season"),
+                            "fastest_lap_rank": (res.get("FastestLap") or {}).get("rank"),
                             "position": res.get("position"),
                             "positionText": res.get("positionText", ""),
                             "points": float(res.get("points", 0)),
@@ -2469,8 +2515,8 @@ async def _fetch_driver_headshot(session: aiohttp.ClientSession, code_match: str
     if not code_match or season < 2023:
         return ""
     try:
-        async with session.get(
-            "https://api.openf1.org/v1/drivers?session_key=latest",
+        async with budgeted_get(
+            session, "https://api.openf1.org/v1/drivers?session_key=latest",
             timeout=aiohttp.ClientTimeout(total=10),
         ) as oresp:
             if oresp.status == 200:
@@ -2479,8 +2525,8 @@ async def _fetch_driver_headshot(session: aiohttp.ClientSession, code_match: str
                         url = d.get("headshot_url") or ""
                         if url:
                             return url
-        async with session.get(
-            "https://api.openf1.org/v1/drivers",
+        async with budgeted_get(
+            session, "https://api.openf1.org/v1/drivers",
             timeout=aiohttp.ClientTimeout(total=10),
         ) as oresp2:
             if oresp2.status == 200:
@@ -2494,7 +2540,77 @@ async def _fetch_driver_headshot(session: aiohttp.ClientSession, code_match: str
     return ""
 
 
-@cache_result(ttl=3600, key_prefix="driver_details_v10")
+async def _driver_sprint_stats(session, did: str, code: str, season: int):
+    """Use the driver's official sprint scores. A missing feed is not a zero."""
+    stats = dict.fromkeys(("sprint_races", "sprint_points", "sprint_wins",
+                           "sprint_podiums", "sprint_top10s", "sprint_poles"))
+    if season < 2021:
+        return dict.fromkeys(stats, 0)
+    data = await _try_bases(session, f"/{season}/drivers/{did}/sprint.json?limit=100")
+    mr = data.get("MRData") if isinstance(data, dict) else None
+    table = mr.get("RaceTable") if isinstance(mr, dict) else None
+    if not isinstance(table, dict):
+        return stats
+    races = table.get("Races")
+    if (not isinstance(races, list) or str(table.get("season", season)) != str(season)
+            or str(mr.get("total", len(races))) != str(len(races))):
+        return stats
+    if not races:
+        return dict.fromkeys(stats, 0)
+    scores, places, rounds = [], [], set()
+    for race in races:
+        if not isinstance(race, dict) or str(race.get("season", season)) != str(season):
+            return stats
+        results = race.get("SprintResults") or []
+        if not isinstance(results, list) or len(results) != 1 or not isinstance(results[0], dict):
+            return stats
+        row = results[0]
+        driver = row.get("Driver", {})
+        if not isinstance(driver, dict) or driver.get("driverId", did) != did:
+            return stats
+        scores.append(finite_number(row.get("points")))
+        places.append(finite_number(row.get("position")))
+        if str(race.get("round", "")).isdigit():
+            number = int(race["round"])
+            if number in rounds:
+                return stats
+            rounds.add(number)
+    stats["sprint_races"] = len(races)
+    if None not in scores:
+        stats["sprint_points"] = sum(scores)
+    if all(place and place > 0 and place.is_integer() for place in places):
+        stats["sprint_wins"] = places.count(1)
+        stats["sprint_podiums"] = sum(place <= 3 for place in places)
+        stats["sprint_top10s"] = sum(place <= 10 for place in places)
+
+    # Grid penalties can change the order. Only explicit qualifying P1s count.
+    if season >= 2023 and code and len(rounds) == len(races):
+        slots = asyncio.Semaphore(2)
+
+        async def sprint_pole(round_num):
+            async with slots:
+                rows = await get_sprint_quali_results_async(season, round_num, limit=100)
+                return confirmed_positions((row.get("position"), row.get("driver")) for row in rows).get(1)
+
+        try:
+            async with asyncio.timeout(5):
+                poles = await asyncio.gather(*(sprint_pole(rn) for rn in sorted(rounds)), return_exceptions=True)
+            if all(isinstance(pole, str) for pole in poles):
+                stats["sprint_poles"] = poles.count(code)
+        except TimeoutError:
+            pass
+    return stats
+
+
+def _fastest_laps(results):
+    ranks = [finite_number(row.get("fastest_lap_rank")) for row in results]
+    if not ranks or not all(rank is not None and rank >= 0 and rank.is_integer() for rank in ranks):
+        return None
+    return ranks.count(1)
+
+
+@cache_result(ttl=3600, key_prefix="driver_details_v11",
+              is_complete=lambda result: result["season_stats"]["sprint_points"] is not None)
 async def get_driver_details_async(driver_id: str, season: int, code: str | None = None):
     """
     Получает профиль пилота, статистику сезона и карьеры из Ergast/Jolpica API.
@@ -2525,16 +2641,18 @@ async def get_driver_details_async(driver_id: str, season: int, code: str | None
         # 2. Параллельная загрузка: сезон, карьера, биография, headshot, standings
         (
             season_results,
+            sprint_stats,
             career_results,
             biography,
             headshot_url,
             standings_df,
         ) = await asyncio.gather(
             _fetch_driver_season_results(session, did, season),
+            _driver_sprint_stats(session, did, code_match, season),
             _fetch_driver_career_results(session, did),
             _fetch_entrant_biography(session, wiki_url),
             _fetch_driver_headshot(session, code_match, season),
-            get_driver_standings_async(season),
+            get_driver_standings_async(season, None),
         )
         if not headshot_url:
             headshot_url = await _fetch_wiki_thumbnail(session, wiki_url)
@@ -2559,15 +2677,14 @@ async def get_driver_details_async(driver_id: str, season: int, code: str | None
     season_dnfs = sum(1 for r in season_results if r.get("positionText") in ("R", "D", "W", "F", "N", "E", "EX"))
 
     # Official season total includes sprint points; GP points remain separate.
-    standings_points = season_points
-    # Season position from standings
-    season_pos: int | str = 0
-    if not standings_df.empty and "driverCode" in standings_df.columns:
+    standings_points = None
+    season_pos = None
+    if not standings_df.empty and not standings_df.attrs.get("preseason") and "driverCode" in standings_df.columns:
         for row in standings_df.itertuples(index=False):
             row_code = getattr(row, "driverCode", "") or (getattr(row, "familyName", "")[:3].upper() if getattr(row, "familyName", "") else "")
             if getattr(row, "driverId", "") == did or (row_code and str(row_code).upper() == driver_info.get("code", "").upper()):
-                season_pos = getattr(row, "position", 0)
-                standings_points = float(getattr(row, "points", season_points))
+                season_pos = getattr(row, "position", 0) or None
+                standings_points = finite_number(getattr(row, "points", None))
                 break
 
     # World championships
@@ -2598,14 +2715,9 @@ async def get_driver_details_async(driver_id: str, season: int, code: str | None
             "grand_prix_podiums": season_podiums,
             "grand_prix_poles": season_poles,
             "grand_prix_top10s": sum(1 for r in season_results if r.get("position") and r["position"].isdigit() and int(r["position"]) <= 10),
-            "fastest_laps": 0,
+            "fastest_laps": _fastest_laps(season_results),
             "dnfs": season_dnfs,
-            "sprint_races": 0,
-            "sprint_points": 0,
-            "sprint_wins": 0,
-            "sprint_podiums": 0,
-            "sprint_poles": 0,
-            "sprint_top10s": 0,
+            **sprint_stats,
         },
         "career_stats": {
             "available": bool(career_results),
@@ -2715,7 +2827,7 @@ async def _get_constructor_drivers_fallback(
     # 1. Пробуем driver standings за сезон (если есть данные)
     for ergast_base in _ERGAST_BASES:
         try:
-            async with session.get(f"{ergast_base}/{season}/driverStandings.json?limit=50") as resp:
+            async with budgeted_get(session, f"{ergast_base}/{season}/driverStandings.json?limit=50") as resp:
                 if resp.status == 200:
                     data = await resp.json()
                     lists = data.get("MRData", {}).get("StandingsTable", {}).get("StandingsLists", [])
@@ -2744,7 +2856,7 @@ async def _get_constructor_drivers_fallback(
     # 2. Из результатов гонок
     for ergast_base in _ERGAST_BASES:
         try:
-            async with session.get(f"{ergast_base}/{season}/constructors/{cid}/results.json?limit=100") as resp:
+            async with budgeted_get(session, f"{ergast_base}/{season}/constructors/{cid}/results.json?limit=100") as resp:
                 if resp.status == 200:
                     data = await resp.json()
                     races = data.get("MRData", {}).get("RaceTable", {}).get("Races", [])
@@ -2796,7 +2908,7 @@ async def _get_constructor_drivers_fallback(
             openf1_names = openf1_names + [cname]
 
     try:
-        async with session.get("https://api.openf1.org/v1/drivers?session_key=latest") as resp:
+        async with budgeted_get(session, "https://api.openf1.org/v1/drivers?session_key=latest") as resp:
             if resp.status != 200:
                 return []
             drivers_o = await resp.json()
@@ -2805,7 +2917,7 @@ async def _get_constructor_drivers_fallback(
             code_to_nationality: dict[str, str] = {}
             for ergast_base in _ERGAST_BASES:
                 try:
-                    async with session.get(f"{ergast_base}/{season}/drivers.json?limit=50") as eresp:
+                    async with budgeted_get(session, f"{ergast_base}/{season}/drivers.json?limit=50") as eresp:
                         if eresp.status == 200:
                             edata = await eresp.json()
                             for dr in edata.get("MRData", {}).get("DriverTable", {}).get("Drivers", []):
@@ -2813,7 +2925,7 @@ async def _get_constructor_drivers_fallback(
                                 if c:
                                     code_to_driver_id[c] = dr.get("driverId", "")
                                     code_to_nationality[c] = dr.get("nationality", "")
-                    async with session.get(f"{ergast_base}/drivers.json?limit=500") as eresp:
+                    async with budgeted_get(session, f"{ergast_base}/drivers.json?limit=500") as eresp:
                         if eresp.status == 200:
                             edata = await eresp.json()
                             for dr in edata.get("MRData", {}).get("DriverTable", {}).get("Drivers", []):
@@ -2873,7 +2985,7 @@ _ERGAST_BASES = [
 async def _fetch_json(session: aiohttp.ClientSession, url: str, timeout: float = 30.0) -> dict | None:
     """Запрос JSON с таймаутом. Возвращает None при ошибке."""
     try:
-        async with session.get(url, timeout=aiohttp.ClientTimeout(total=timeout)) as resp:
+        async with budgeted_get(session, url, timeout=aiohttp.ClientTimeout(total=timeout)) as resp:
             if resp.status == 200:
                 return await resp.json()
     except Exception as e:
@@ -3001,16 +3113,16 @@ async def _fill_drivers_headshots(session: aiohttp.ClientSession, season_drivers
                     break
 
     try:
-        async with session.get(
-            "https://api.openf1.org/v1/drivers?session_key=latest",
+        async with budgeted_get(
+            session, "https://api.openf1.org/v1/drivers?session_key=latest",
             timeout=aiohttp.ClientTimeout(total=10),
         ) as oresp:
             if oresp.status == 200:
                 _apply(_as_openf1_drivers_list(await oresp.json()), mark_current=True)
         missing = any(not sd.get("headshot_url") or not sd.get("nationality") for sd in season_drivers)
         if missing:
-            async with session.get(
-                "https://api.openf1.org/v1/drivers",
+            async with budgeted_get(
+                session, "https://api.openf1.org/v1/drivers",
                 timeout=aiohttp.ClientTimeout(total=10),
             ) as oresp2:
                 if oresp2.status == 200:

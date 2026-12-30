@@ -10,12 +10,13 @@ export type DriverOption = {
 
 export type CompareSeries = {
   code: string;
-  history: number[];
+  history: (number | null)[];
   race_wins: number;
   quali_wins: number;
   quali_samples?: number;
   total_points: number;
-  average_points: number;
+  average_points: number | null;
+  race_samples?: number;
 };
 
 export type ColoredCompareSeries = CompareSeries & {

@@ -7,7 +7,12 @@ import './admin-control.css';
 
 const labels:Record<string,string>={pending:'В очереди',sending:'Отправляется',retry:'Ожидает повтора',sent:'Принято сервисом',unknown:'Доставка не подтверждена',failed:'Ошибка',blocked:'Получатель недоступен',expired:'Срок истёк',cancelled:'Отменено'};
 const facts:Record<string,string>={fastest_lap_driver:'лучший круг',first_retirement_driver:'первый сход',safety_car:'машина безопасности'};
-type Operations={worker_healthy:boolean;disk_free_bytes:number;forecasts:{pending:number;oldest:number|null};backups:{last_verified:number|null;pending_replication:number;last_replicated:number|null};jobs:{name:string;last_success:number|null;error:string|null;overdue:boolean}[]};
+type Operations={
+  deliveries?: Record<'telegram' | 'webpush', { queued: number; sent: number; cancelled_preferences: number; cancelled_other: number; failed: number; unknown: number }>;
+  sources?: { pirelli: { state: 'complete' | 'partial' | 'empty'; affected_rounds: number[]; oldest_age_seconds: number | null; errors_count: number }; cooldowns: Record<string, string> };
+  disk_level?: 'ok' | 'warning' | 'critical';
+  host?: { checked: number; redis_errors: number | null; certificate_days: number | null; http: { requests: number; cancelled: number; server_errors: number; p95_ms: number | null; upstream_header_p95_ms: number | null }; available_mb: number };
+  worker_healthy:boolean;disk_free_bytes:number;forecasts:{pending:number;oldest:number|null};backups:{last_verified:number|null;pending_replication:number;last_replicated:number|null};jobs:{name:string;success_age_seconds?:number|null;last_success:number|null;error:string|null;overdue:boolean}[]};
 type Summary={operations:Operations;as_of:number;counts:Record<string,number>;oldest_pending:number|null;recoveries:Record<string,number>;push_configured:boolean;incomplete:{season:number;round:number;event_name:string;missing:string[]}[]};
 type Delivery={event_key:string;recipient:number;channel:string;status:string;attempts:number;next_attempt:number;updated:number;message_id:number|null;error:string|null;expires:number};
 const date = (value: number) => new Date(value * 1000).toLocaleString('ru-RU');
@@ -112,19 +117,43 @@ export function AdminControl({ mode, target, locked, onNavigate, onBusy }: { mod
       <footer><button disabled={busy||offset===0} onClick={()=>setOffset(v=>Math.max(0,v-50))}>{translatePage("Назад")}</button><span>{translatePage("Страница ")}{offset/50+1}</span><button disabled={busy||!!error||!rows?.has_more} onClick={()=>setOffset(v=>v+50)}>{translatePage("Далее")}</button></footer>
       {summary && <details className="control-job">
         <summary>{translatePage("Сводка по всем каналам")}</summary>
+        {summary.operations.deliveries && Object.entries(summary.operations.deliveries).map(([name, counts]) => (
+          <div key={name}>
+            <strong>{name === 'telegram' ? 'Telegram' : 'Web Push'}</strong>
+            <p>{translatePage('В очереди сейчас {{0}}. За 7 дней сервис принял {{1}}, отменено настройками {{2}}, прочих отмен {{3}}, ошибок {{4}}, без подтверждения {{5}}.', [
+              counts.queued, counts.sent, counts.cancelled_preferences, counts.cancelled_other, counts.failed, counts.unknown,
+            ])}</p>
+          </div>
+        ))}
         <div className="control-metrics">{metrics.map(([value, label, period]) => <button type="button" key={value} aria-pressed={status === value} onClick={() => {
           setStatus(value);
           setOffset(0);
           deliveryHeading.current?.focus();
-        }}><strong>{summary.counts[value] || 0}</strong><span>{translatePage(label)}</span><small>{period}</small></button>)}</div>
+        }}><strong>{summary.counts[value] || 0}</strong><span>{translatePage(label)}</span><small>{translatePage(period)}</small></button>)}</div>
       </details>}
-      {summary && <details className="control-job" open={!summary.operations.worker_healthy || summary.operations.jobs.some(job => job.error || job.overdue) || !summary.operations.backups.last_verified}>
+      {summary && <details className="control-job" open={Boolean(summary.operations.disk_level && summary.operations.disk_level !== 'ok') || !summary.operations.worker_healthy || summary.operations.jobs.some(job => job.error || job.overdue) || !summary.operations.backups.last_verified}>
         <summary>{translatePage("Состояние сервера и резервных копий")}</summary>
         <p>{translatePage("Фоновые задачи: ")}{summary.operations.worker_healthy ? translatePage("работают") : translatePage("нет свежего сигнала")}{translatePage(". Расчётов в очереди: ")}{summary.operations.forecasts.pending}.</p>
         <p>{translatePage("Свободно на диске: ")}{(summary.operations.disk_free_bytes / 1024 ** 3).toFixed(1)}{translatePage(" ГБ. Резервная копия проверена: ")}{summary.operations.backups.last_verified ? date(summary.operations.backups.last_verified) : translatePage("ещё не проверялась")}.</p>
         <p>{translatePage("Ожидают переноса на ПК: ")}{summary.operations.backups.pending_replication}{translatePage(". Последний перенос: ")}{summary.operations.backups.last_replicated ? date(summary.operations.backups.last_replicated) : translatePage("ещё не подтверждён")}.</p>
+        {summary.operations.disk_level && summary.operations.disk_level !== 'ok' && <p role="alert">{translatePage(summary.operations.disk_level === 'critical' ? 'Критически мало места на диске' : 'Мало места на диске')}</p>}
+        {summary.operations.sources && <div role="status">
+          <p>Pirelli · {translatePage(({ complete: 'Данные обновлены', partial: 'Часть данных уточняется', empty: 'Нет данных' })[summary.operations.sources.pirelli.state])}
+            {summary.operations.sources.pirelli.oldest_age_seconds != null && <> · {translatePage('Самые старые данные получены {{0}} ч назад', [Math.floor(summary.operations.sources.pirelli.oldest_age_seconds / 3600)])}</>}
+          </p>
+          {!!summary.operations.sources.pirelli.affected_rounds.length && <p>{translatePage('Этапы с неполными данными')} · {summary.operations.sources.pirelli.affected_rounds.join(', ')}</p>}
+          {Object.entries(summary.operations.sources.cooldowns).map(([source, until]) => <p key={source}>{source} · {translatePage('Пауза до {{0}}', [new Date(until).toLocaleString()])}</p>)}
+        </div>}
+        {summary.operations.host && <details>
+          <summary>{translatePage('Измерения сервера')} · {date(summary.operations.host.checked)}</summary>
+          {summary.as_of - summary.operations.host.checked > 900 && <p role="alert">{translatePage("Измерения устарели")}</p>}
+          <p>{translatePage('Память доступна, МБ')} · {summary.operations.host.available_mb}</p>
+          <p>{translatePage('Дней до истечения сертификата')} · {summary.operations.host.certificate_days ?? '—'}</p>
+          <p>{translatePage('Новые ошибки Redis')} · {summary.operations.host.redis_errors ?? '—'}</p>
+          <p>HTTP · {summary.operations.host.http.requests} / 5 min · 499 × {summary.operations.host.http.cancelled} · 5xx × {summary.operations.host.http.server_errors} · p95 {summary.operations.host.http.p95_ms ?? '—'} ms · upstream header p95 {summary.operations.host.http.upstream_header_p95_ms ?? '—'} ms</p>
+        </details>}
         <p>Push: {summary.push_configured ? translatePage("ключи настроены") : translatePage("ключи не настроены")}. {summary.oldest_pending ? translatePage("Самое старое задание: {{0}}.", [(date(summary.oldest_pending))]) : translatePage("Ожидающих заданий нет.")}</p>
-        <details><summary>{translatePage("Выполнение задач")}</summary>{summary.operations.jobs.map(job => <p key={job.name}><code>{job.name}</code> {job.last_success ? date(job.last_success) : translatePage("ожидает первого запуска")}{job.error ? translatePage(" · ошибка выполнения") : ''}{job.overdue ? translatePage(" · просрочено") : ''}</p>)}</details>
+        <details><summary>{translatePage("Выполнение задач")}</summary>{summary.operations.jobs.map(job => <p key={job.name}><code>{job.name}</code> {job.last_success ? date(job.last_success) : translatePage("ожидает первого запуска")}{job.success_age_seconds != null && <> · {translatePage('Прошло минут {{0}}', [Math.floor(job.success_age_seconds / 60)])}</>}{job.error ? translatePage(" · ошибка выполнения") : ''}{job.overdue ? translatePage(" · просрочено") : ''}</p>)}</details>
       </details>}
       {summary && summary.incomplete.length > 0 && <div><button type="button" onClick={() => onNavigate('recovery')}>{translatePage("Проверить неполные этапы (")}{summary.incomplete.length})</button></div>}
     </>}

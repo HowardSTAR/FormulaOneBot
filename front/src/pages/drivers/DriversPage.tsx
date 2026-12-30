@@ -18,7 +18,7 @@ import { useSeasonYears } from '../../helpers/useSeasonYears';
 const numberFormat = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 1 });
 
 type Driver = {
-  position: number;
+  position: number | null;
   name: string;
   code: string;
   points: number | null;
@@ -124,10 +124,11 @@ function DriversPage() {
   const isChampion = useChampionshipTitle(year, loadedYear === year && !loading && !error ? titleRound : null, 'drivers');
   const isLoading = loading || loadedYear !== year;
   const hasData = !isLoading && !error && drivers.length > 0;
-  const leader = hasData ? drivers[0] : null;
+  const preseason = hasData && !titleRound;
+  const leader = hasData && !preseason ? drivers[0] : null;
   const championCode = leader && isChampion(leader.code, leader.points) ? leader.code : null;
   const second = hasData ? drivers[1] : null;
-  const contenders = hasData ? drivers.slice(0, 3) : [];
+  const contenders = leader ? drivers.slice(0, 3) : [];
   const lastRacePoints = racePoints?.year === year ? racePoints.byCode : {};
 
   return (
@@ -180,7 +181,7 @@ function DriversPage() {
 
       <section className="drivers-classification" aria-labelledby="drivers-standings-title" aria-busy={isLoading}>
         <div className="drivers-list-heading">
-          <h2 id="drivers-standings-title">{translatePage("Личный зачёт ")}<span>{year}</span></h2>
+          <h2 id="drivers-standings-title">{translatePage(preseason ? "Состав сезона " : "Личный зачёт ")}<span>{year}</span></h2>
           <Link className="drivers-team-link" to={`/constructors?year=${year}`}>{translatePage("Зачёт команд")}<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="m9 5 7 7-7 7" strokeLinecap="round" strokeLinejoin="round" /></svg>
           </Link>
         </div>
@@ -191,6 +192,9 @@ function DriversPage() {
           <p>{year >= currentRealYear ? translatePage("После первой гонки здесь появятся пилоты и очки.") : translatePage("Информация за {{0}} год отсутствует. Выберите другой сезон.", [(year)])}</p>
         </div>}
         {hasData && <>
+          {preseason ? <ul className="season-roster">
+            {drivers.map(driver => <li key={driver.driverId || driver.name}><Link to={driverLink(driver, year)}><strong>{driver.name}</strong><span>{driver.constructorName}</span></Link></li>)}
+          </ul> : <>
           <div className="drivers-columns" aria-hidden="true"><span>{translatePage("Место")}</span><span>{translatePage("Пилот / команда")}</span><span className="drivers-columns-comparison"><span>{translatePage("Соотношение очков")}</span><span>{translatePage("Отставание")}</span></span><span>{translatePage("Последняя гонка")}</span><span>{translatePage("Очки")}</span></div>
           <ol className="drivers-list" aria-label={translatePage("Личный зачёт пилотов {{0}}", [(year)])}>
             {drivers.map(driver => {
@@ -224,7 +228,7 @@ function DriversPage() {
                 </Link>
               </li>;
             })}
-          </ol>
+          </ol></>}
           <p className="drivers-footnote">{translatePage("Очки разных эпох начислялись по разным правилам. В истории сезонов можно сравнить итоговые места.")}</p>
         </>}
       </section>

@@ -1,10 +1,10 @@
 """Paginated multi-season archive. Cache complete downloads, never partial pages."""
-import asyncio
 import json
 import time
 from datetime import datetime, timezone
 
 from app.db import db
+from app.services.source_budget import httpx_get
 
 BASE = "https://api.jolpi.ca/ergast/f1"
 HISTORY_YEARS = 5
@@ -22,8 +22,7 @@ async def archive(client, year, session, cutoff):
     field = "Results" if session == "race" else "QualifyingResults"
     merged, offset, total = {}, 0, None
     for _ in range(12):
-        await asyncio.sleep(.4)  # Avoid bursting at the provider's shared endpoint.
-        response = await client.get(f"{BASE}/{year}/{kind}/", params={"limit": 100, "offset": offset})
+        response = await httpx_get(client, f"{BASE}/{year}/{kind}/", params={"limit": 100, "offset": offset})
         response.raise_for_status()
         data = response.json()["MRData"]
         page_total = int(data["total"])

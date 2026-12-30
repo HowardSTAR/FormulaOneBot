@@ -1,6 +1,6 @@
-from datetime import datetime
+from datetime import datetime, timezone
 from html import escape
-import pytz
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from app.utils.localized_text import BOT_LANGUAGE, bot_text
 
@@ -19,7 +19,7 @@ def telegram_time(value, user_timezone="Europe/Moscow", *, relative=False, fallb
     try:
         parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
         if parsed.tzinfo is None:
-            parsed = parsed.replace(tzinfo=pytz.utc)
+            parsed = parsed.replace(tzinfo=timezone.utc)
         stamp = int(parsed.timestamp())
     except (ValueError, TypeError, AttributeError):
         return escape(str(value))
@@ -37,14 +37,14 @@ def format_race_time(utc_time_str: str, user_timezone_str: str = "Europe/Moscow"
     try:
         utc_dt = datetime.fromisoformat(utc_time_str.replace("Z", "+00:00"))
         if utc_dt.tzinfo is None:
-            utc_dt = utc_dt.replace(tzinfo=pytz.utc)
+            utc_dt = utc_dt.replace(tzinfo=timezone.utc)
     except ValueError:
         return utc_time_str
 
     try:
-        user_tz = pytz.timezone(user_timezone_str)
-    except pytz.UnknownTimeZoneError:
-        user_tz = pytz.timezone("Europe/Moscow")
+        user_tz = ZoneInfo(user_timezone_str)
+    except (TypeError, ValueError, ZoneInfoNotFoundError):
+        user_tz = ZoneInfo("Europe/Moscow")
 
     local_dt = utc_dt.astimezone(user_tz)
 
@@ -52,15 +52,9 @@ def format_race_time(utc_time_str: str, user_timezone_str: str = "Europe/Moscow"
     month_name = local_dt.strftime("%b") if BOT_LANGUAGE.get() == "en" else RU_MONTHS.get(local_dt.month, "")
     time_str = local_dt.strftime("%H:%M")
 
-    # Считаем оффсет (UTC+3)
-    offset_hours = local_dt.utcoffset().total_seconds() / 3600
-    if offset_hours == 0:
-        offset_str = "UTC"
-    elif offset_hours > 0:
-        offset_str = f"UTC+{offset_hours:g}"
-    else:
-        offset_str = f"UTC{offset_hours:g}"
-
-    # Было: f"{day} {month_name}, {time_str} ({offset_str})"
-    # Стало (без запятой):
-    return f"{day} {month_name} {time_str} ({offset_str})"
+    minutes = int(local_dt.utcoffset().total_seconds() // 60)
+    hours, remainder = divmod(abs(minutes), 60)
+    offset = f"{'+' if minutes > 0 else '-'}{hours}" if minutes else ""
+    if remainder:
+        offset += f":{remainder:02d}"
+    return f"{day} {month_name} {time_str} (UTC{offset})"

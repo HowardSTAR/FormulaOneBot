@@ -12,7 +12,7 @@ from app.handlers.races import (
     _parse_season_from_text,
 )
 from app.handlers.compare import build_drivers_keyboard
-from app.handlers.settings import build_utc_zones_with_capitals
+from app.handlers.settings import get_tz_keyboard
 from app.utils.default import validate_f1_year
 
 
@@ -36,7 +36,7 @@ async def test_build_next_race_payload_ok():
 
 @pytest.mark.asyncio
 async def test_build_next_race_payload_cancelled_next_event():
-    """build_next_race_payload помечает ближайший этап как отменённый, если is_cancelled=True в расписании."""
+    """Запрос по году без номера этапа пропускает отменённую гонку."""
     schedule = [
         {
             "round": 1,
@@ -51,8 +51,12 @@ async def test_build_next_race_payload_cancelled_next_event():
     with patch("app.services.race_schedule.get_season_schedule_short_async", new_callable=AsyncMock) as m:
         m.return_value = schedule
         payload = await build_next_race_payload(2030)
+        assert payload["status"] == "season_finished"
+        schedule.append(dict(schedule[0], round=2, is_cancelled=False, date="2030-07-01"))
+        payload = await build_next_race_payload(2030)
     assert payload["status"] == "ok"
-    assert payload["is_cancelled"] is True
+    assert payload["round"] == 2
+    assert payload["is_cancelled"] is False
 
 
 @pytest.mark.asyncio
@@ -142,13 +146,13 @@ def test_validate_f1_year_future():
     assert msg is not None
 
 
-def test_build_utc_zones_with_capitals_labels():
-    """Список UTC-зон для бота содержит подписи со столицами."""
-    zones = build_utc_zones_with_capitals()
-    # UTC+3 -> Etc/GMT-3, подпись должна содержать 2-3 столицы
-    label_for_utc_plus_3 = next((k for k, v in zones.items() if v == "Etc/GMT-3"), "")
-    assert "Москва" in label_for_utc_plus_3
-    assert "Стамбул" in label_for_utc_plus_3
-    # UTC (GMT) тоже содержит примеры столиц
-    label_utc = next((k for k, v in zones.items() if v == "UTC"), "")
-    assert "Лондон" in label_utc
+def test_cities_and_fixed_offsets_are_distinct_choices():
+    def options(region):
+        return {btn.text: btn.callback_data for row in get_tz_keyboard("ru", region).inline_keyboard for btn in row}
+    cities, utc = options("europe"), options("utc")
+    assert cities["Москва"] == "set_tz:Europe/Moscow"
+    assert cities["Стамбул"] == "set_tz:Europe/Istanbul"
+    assert cities["Лондон"] == "set_tz:Europe/London"
+    assert cities["Берлин"] == "set_tz:Europe/Berlin"
+    assert utc["UTC+3"] == "set_tz:Etc/GMT-3"
+    assert utc["UTC"] == "set_tz:UTC"

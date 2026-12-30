@@ -213,3 +213,37 @@ was not found. There are no pending/retry deliveries for this invitation.
 The full worker command is python -m app.worker, with 20 registered jobs.
 Light/dark browser renders were inspected; both public and preview driver pickers
 remained editable before the cutoff and the timer decreased without page errors.
+
+### Host monitoring
+
+The web process reads a small aggregate snapshot for the administrator. It never needs a Docker socket.
+On the VPS, install the collector separately from the Jenkins application image.
+
+```sh
+install -D -m 0644 deploy/vps/host_metrics.py /usr/local/lib/f1hub/host_metrics.py
+install -m 0644 deploy/vps/f1hub-metrics.service deploy/vps/f1hub-metrics.timer /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable --now f1hub-metrics.timer
+systemctl start f1hub-metrics.service
+journalctl -u f1hub-metrics.service --since '1 hour ago'
+```
+
+Preserve the deployed upstream and TLS configuration when updating Nginx.
+Add the timing fields from `safe_access` to its log format, test with `nginx -t`
+in the Nginx container and reload. The timer aggregates the last five minutes
+(up to 20,000 access lines). Response times exclude 499 client cancellations.
+The upstream header metric covers the time until response headers arrive from
+the application. Redis error increments start with the second observation of
+the same process. The journal includes failing command names, without arguments.
+
+The timer reports available memory, swap activity, disk growth, failed server
+requests and the expiry of the certificate served via HTTPS. Check journal
+warnings at 5 GiB free disk space and treat 3 GiB as critical. Certificate
+warnings start at 14 days remaining. Compare growth during builds and race
+weekends before changing capacity. If a collector update fails, stop its timer
+with `systemctl disable --now f1hub-metrics.timer`. The app remains usable.
+
+Use `docker exec formulaonebot-worker-1 python -m app.worker --diagnostics`
+to check last successes, source limits and affected stages. Review the first
+seven daily retention cycles for lock waits, failures and duplicate deliveries.
+Do not resubmit ambiguous sends without checking delivery first.

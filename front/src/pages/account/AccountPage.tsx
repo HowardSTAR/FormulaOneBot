@@ -5,7 +5,8 @@ import type { FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { BackButton } from "../../components/BackButton";
 import { fetchBody, readCookie } from "../../helpers/api";
-import { AUTH_CHANGED_EVENT, notifyAuthChanged } from "../../helpers/auth";
+import { accountSubscription, disconnectDevice } from "../../helpers/devicePush";
+import { getWebsiteUserStrict, AUTH_CHANGED_EVENT, notifyAuthChanged } from "../../helpers/auth";
 import { visibleInterval } from "../../helpers/visibleInterval";
 import "./AccountPage.css";
 import { safeReturnPath } from '../../helpers/returnPath';
@@ -193,6 +194,14 @@ export default function AccountPage({ embedded = false }: { embedded?: boolean }
   const [deleteConfirmation, setDeleteConfirmation] = useState("");
   const [deletePanelOpen, setDeletePanelOpen] = useState(false);
   const deleteForm = useRef<HTMLFormElement>(null);
+  const [device, setDevice] = useState<PushSubscription | null>(null);
+  const [disconnect, setDisconnect] = useState(true);
+  useEffect(() => {
+    if (!user) return;
+    let active = true;
+    void accountSubscription().then(sub => { if (active) setDevice(sub); }).catch(() => {});
+    return () => { active = false; };
+  }, [user]);
   const deleteTrigger = useRef<HTMLButtonElement>(null);
   const deletionWasOpen = useRef(false);
   useEffect(() => {
@@ -204,7 +213,7 @@ export default function AccountPage({ embedded = false }: { embedded?: boolean }
   const loadAccount = useCallback(async (signal: AbortSignal) => {
     setAccountLoading(true); setAccountError('');
     try {
-      const account = await authFetch<User>("/api/auth/me", { signal });
+      const account = await getWebsiteUserStrict();
       if (!signal.aborted) setUser(account);
     } catch (reason) {
       if (signal.aborted) return;
@@ -214,7 +223,16 @@ export default function AccountPage({ embedded = false }: { embedded?: boolean }
   }, []);
   const [accountAttempt, setAccountAttempt] = useState(0);
   useEffect(() => {
-    const refresh = () => setAccountAttempt(value => value + 1);
+    const refresh = () => {
+      setEmail(''); setPassword(''); setPasswordError(''); setManualCode('');
+      setCurrentPassword(''); setNewPassword(''); setPasswordConfirmation('');
+      setDeletePassword(''); setDeleteConfirmation(''); setDeletePanelOpen(false);
+      setRegistration({ display_name: '', avatar: defaultAvatar, favorite_drivers: [], favorite_teams: [] });
+      setRegistrationOpen(false); setLinkSession(null); setStrategy('keep_web');
+      setDevice(null); setDisconnect(true); setUser(null); setBoosty(null);
+      setAccountLoading(true);
+      setAccountAttempt(value => value + 1);
+    };
     window.addEventListener(AUTH_CHANGED_EVENT, refresh);
     return () => window.removeEventListener(AUTH_CHANGED_EVENT, refresh);
   }, []);
@@ -360,10 +378,16 @@ export default function AccountPage({ embedded = false }: { embedded?: boolean }
     if (busy) return;
     setBusy(true); setError(''); setMessage('');
     try {
+      let pushFailed = false;
+      if (device && disconnect) {
+        try { await disconnectDevice(device); }
+        catch { pushFailed = true; }
+      }
       await authFetch("/api/auth/logout", { method: "POST" });
       setUser(null); setLinkSession(null); setMode("login");
       setBoosty(null); setBoostyError("");
       notifyAuthChanged();
+      if (pushFailed) setError(translatePage("Вы вышли. Проверьте разрешение на уведомления в браузере."));
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Не удалось выйти. Попробуйте ещё раз.');
     } finally { setBusy(false); }
@@ -406,8 +430,8 @@ export default function AccountPage({ embedded = false }: { embedded?: boolean }
       ) : !user ? (
         <section className="account-card account-auth-card" aria-label={mode === 'forgot' ? translatePage("Восстановление пароля") : translatePage("Вход и регистрация")}>
           <div className="account-tabs" role="group" aria-label={translatePage("Вход или регистрация")}>
-            <button disabled={busy} aria-pressed={mode === "login"} className={mode === "login" ? "active" : ""} onClick={() => { setMode("login"); setError(''); setMessage(''); setPasswordError(''); }}>{translatePage("Вход")}</button>
-            <button disabled={busy} aria-pressed={mode === "register"} className={mode === "register" ? "active" : ""} onClick={() => { setMode("register"); setError(''); setMessage(''); setPasswordError(''); }}>{translatePage("Регистрация")}</button>
+            <button disabled={busy} aria-pressed={mode === "login"} className={mode === "login" ? "active" : ""} onClick={() => { setPassword(''); setMode("login"); setError(''); setMessage(''); setPasswordError(''); }}>{translatePage("Вход")}</button>
+            <button disabled={busy} aria-pressed={mode === "register"} className={mode === "register" ? "active" : ""} onClick={() => { setPassword(''); setMode("register"); setError(''); setMessage(''); setPasswordError(''); }}>{translatePage("Регистрация")}</button>
           </div>
           {mode === 'forgot' && <div className="account-form-intro"><h2>{translatePage("Восстановить пароль")}</h2><p>{translatePage("Отправим ссылку для сброса на ваш email.")}</p></div>}
           {mode !== 'forgot' && providers.length > 0 && <>
@@ -429,7 +453,7 @@ export default function AccountPage({ embedded = false }: { embedded?: boolean }
           <form onSubmit={submitAuth}>
             <label>Email<input name="email" type="email" autoComplete="email" autoCapitalize="none" spellCheck={false} disabled={busy} required value={email} onChange={e => setEmail(e.target.value)} /></label>
             {mode !== "forgot" && (
-              <PasswordField racer key={mode} name="password" label={translatePage("Пароль")} autoComplete={mode === 'register' ? 'new-password' : 'current-password'} disabled={busy} minLength={mode === "register" ? 15 : undefined} maxLength={128} required value={password}
+              <PasswordField racer key={mode + accountAttempt} name="password" label={translatePage("Пароль")} autoComplete={mode === 'register' ? 'new-password' : 'current-password'} disabled={busy} minLength={mode === "register" ? 15 : undefined} maxLength={128} required value={password}
                 aria-invalid={mode === 'register' && Boolean(passwordError)}
                 aria-describedby={mode === 'register' ? `registration-password-hint${passwordError ? ' registration-password-error' : ''}` : undefined}
                 onBlur={() => { if (mode === 'register') setPasswordError(registrationPasswordError(password)); }}
@@ -444,7 +468,7 @@ export default function AccountPage({ embedded = false }: { embedded?: boolean }
               <p id="registration-password-hint" className="account-hint">{translatePage("Пароль: от 15 до 128 символов. Используйте уникальную длинную фразу; можно с пробелами и кириллицей.")}</p><p className="account-hint">{translatePage("Далее — ник, аватар, любимые пилоты и команды. Каждый шаг откроется в отдельном окне.")}</p></>}
             {mode === 'register' && !providers.length && <RegistrationLegalNotice />}
             {mode === "login" && (
-              <button type="button" className="account-text-button" onClick={() => { setMode("forgot"); setError(""); setMessage(""); }}>{translatePage("Забыли пароль?")}</button>
+              <button type="button" className="account-text-button" onClick={() => { setPassword(''); setMode("forgot"); setError(""); setMessage(""); }}>{translatePage("Забыли пароль?")}</button>
             )}
             {mode === 'login' && loginCooldown.seconds > 0 && <p className="account-hint" role="status">{translatePage("Вход временно заблокирован. Повторите через ")}{translatePage(loginCooldown.label)}{translatePage(". Можно восстановить пароль по email.")}</p>}
             <button className="account-primary" disabled={busy || (mode === 'login' && loginCooldown.seconds > 0)}>{busy ? translatePage("Подождите…") : mode === "login" ? loginCooldown.seconds > 0 ? translatePage("Войти через {{0}}", [(loginCooldown.label)]) : translatePage("Войти") : mode === "register" ? translatePage("Продолжить регистрацию") : translatePage("Отправить ссылку")}</button>
@@ -462,6 +486,10 @@ export default function AccountPage({ embedded = false }: { embedded?: boolean }
             {boosty?.premium_active && <span className="account-boosty-badge"><SupporterBadge tierName={boosty.level_name || undefined} />{boosty.premium_override === true ? translatePage("Премиум включён вручную") : translatePage("Поддерживает TurboTears · {{0}}", [(boosty.level_name || 'Boosty')])}</span>}
             <dl><div><dt>Email</dt><dd>{!user.email ? translatePage("Не подключён") : user.email_verified ? translatePage("Подтверждён") : translatePage("Не подтверждён")}</dd></div><div><dt>Telegram</dt><dd>{user.telegram_id ? `ID ${user.telegram_id}` : translatePage("Не подключён")}</dd></div></dl>
             {user.email && !user.email_verified && <p><Link to="/profile">{translatePage("Ввести код из письма в профиле →")}</Link></p>}
+            {device && <label className="account-disconnect-device">
+              <input type="checkbox" checked={disconnect} disabled={busy} onChange={event => setDisconnect(event.target.checked)} />
+              {translatePage("При выходе отключить уведомления на этом устройстве")}
+            </label>}
             <button className="account-secondary" disabled={busy} onClick={logout}>{translatePage("Выйти из аккаунта")}</button>
           </section>
           <SignInMethods />

@@ -278,18 +278,19 @@ function SeasonPage() {
         </div>
         <div className="calendar-year">
           <YearSelect value={year} onChange={handleYearChange} minYear={1950}
-            maxYear={latest} ariaLabel={translatePage("Сезон календаря")} showCurrentYearBtn={year !== currentRealYear} />
+            maxYear={latest} ariaLabel={translatePage("Сезон календаря")} showCurrentYearBtn={false} />
+          {year !== currentRealYear && <Link className="calendar-summary-link" to={`/season?year=${currentRealYear}&filter=past`}>{translatePage("Итоги {{0}}", [currentRealYear])}</Link>}
         </div>
       </header>
 
       <div className="calendar-controls">
         <GlassSwitch className="calendar-filters" label={translatePage("Фильтр календаря")} selected={filter} replace
           items={([
-            ['upcoming', 'Предстоящие', 'clock', upcomingRacesCount],
-            ['past', 'Прошедшие', 'history', completedRacesCount],
-            ['all', 'Весь сезон', 'calendar', activeRaces.length],
-          ] as const).map(([value, label, icon, count]) => ({
-            id: value, icon, label: !isLoading && !error ? `${translatePage(label)}: ${count}` : translatePage(label),
+            ['upcoming', 'Впереди', upcomingRacesCount],
+            ['past', 'Прошли', completedRacesCount],
+            ['all', 'Все', activeRaces.length],
+          ] as const).map(([value, label, count]) => ({
+            id: value, label: !isLoading && !error ? `${translatePage(label)}: ${count}` : translatePage(label),
             to: `/season?${filterParams(value)}`,
           }))} />
         {!isLoading && !error && activeRaces.length > 0 && <p className="calendar-season-total">{completedRacesCount}{translatePage(" из ")}{activeRaces.length}{translatePage(" этапов завершено")}</p>}
@@ -329,7 +330,7 @@ function SeasonPage() {
               </div>
               <div className="calendar-race-start">
                 <div><span>{translatePage("Гонка")}</span><strong>{selectedDateLabel}<span>{parseRaceTime(selectedRace.race_start_utc) !== null ? new Intl.DateTimeFormat(interfaceLocale, { timeZone: userTz, hour: '2-digit', minute: '2-digit' }).format(new Date(selectedRace.race_start_utc!)) : translatePage("Время уточняется")}</span></strong><small>{timezoneName(userTz, selectedRace.race_start_utc ? new Date(selectedRace.race_start_utc) : undefined, translatePage)}</small></div>
-                <Link className="calendar-primary" to={calendarWeekendLink(selectedRace, year)}>{translatePage("Открыть уик-энд")}<CalendarChevron /></Link>
+                <Link className="calendar-primary" to={selectedResultsHref || calendarWeekendLink(selectedRace, year)}>{translatePage(selectedResultsHref ? "Результаты" : "Открыть уик-энд")}<CalendarChevron /></Link>
               </div>
             </div>
             {selectedRace.is_cancelled ? <p className="calendar-cancelled-note">{translatePage("Этап отменён. Указанные даты сохранены для справки.")}</p> : <details className="calendar-disclosure">
@@ -342,7 +343,7 @@ function SeasonPage() {
               </dl>
             </details>}
             {selectedResultsHref && <div className="calendar-results">
-              <Link className="calendar-secondary" to={selectedResultsHref}>{translatePage("Результаты")}<CalendarChevron /></Link>
+              <Link className="calendar-secondary" to={calendarWeekendLink(selectedRace, year)}>{translatePage("Открыть уик-энд")}<CalendarChevron /></Link>
             </div>}
             {isCompletedStatus(selectedStatus) && <details className="calendar-disclosure calendar-podium" onToggle={event => {
               if (event.currentTarget.open) void loadPodium(selectedRace.round);

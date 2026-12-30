@@ -34,7 +34,7 @@ if (-not (Test-Path -LiteralPath $pythonw)) { throw 'pythonw.exe is required for
 $user = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
 $action = New-ScheduledTaskAction -Execute $pythonw -Argument ('"{0}" --config "{1}"' -f $command, $Config)
 $triggers = @((New-ScheduledTaskTrigger -Daily -At $at), (New-ScheduledTaskTrigger -AtLogOn -User $user))
-$options = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 25) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+$options = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Hours 16) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
 $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
 Register-ScheduledTask -TaskName 'TurboTears backup pull' -Action $action -Trigger $triggers -Settings $options -Principal $principal -Force | Out-Null
 Write-Output "TurboTears backup installed. Daily at $($settings.windows.time) and after sign-in if today's backup is missing."

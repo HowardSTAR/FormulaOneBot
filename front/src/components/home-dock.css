@@ -57,3 +57,15 @@
   .home-dock-rating-open:hover, .home-dock-track:hover { color: var(--design-accent); background: transparent; }
   .home-dock-error button { min-height: 44px; padding: 4px; border: 0; background: transparent; color: var(--design-accent); text-decoration: underline; cursor: pointer; }
 }
+
+@media (max-width: 899px) {
+  .app-shell .home-dock .home-dock-nav.home-glass-switch a { flex-direction: column; padding: 4px 0; gap: 2px; min-height: 50px; font-size: .75rem; line-height: 1.2; text-align: center; overflow-wrap: anywhere; }
+  .app-shell .home-dock .home-dock-nav.home-glass-switch a svg { width: 21px; height: 21px; }
+  .app-shell .home-dock .home-dock-nav a span { max-width: 100%; }
+}
+@media (max-width: 359px) {
+  .home-dock { left: 6px; right: 6px; bottom: calc(6px + var(--app-safe-bottom, 0px)); }
+  .app-shell .home-dock .home-dock-nav.home-glass-switch a { font-size: .6875rem; }
+}
+
+.app-shell .home-dock .home-dock-nav a { text-decoration: none; }

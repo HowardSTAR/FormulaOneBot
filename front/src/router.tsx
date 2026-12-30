@@ -87,7 +87,7 @@ export const router = createBrowserRouter([
       { path: "/season", element: <SeasonPage /> },
       { path: "/sprint-quali-results", element: <SprintQualiResultsPage /> },
       { path: "/sprint-results", element: <SprintResultsPage /> },
-      { path: "/voting", element: <RequirePersonalAccount><VotingPage /></RequirePersonalAccount> },
+      { path: "/voting", element: <RequirePersonalAccount requireTelegram={false}><VotingPage /></RequirePersonalAccount> },
       { path: "/wiki", element: <WikiPage /> },
       { path: "/notifications", element: <RequirePersonalAccount requireTelegram={false}><NotificationsPage /></RequirePersonalAccount> },
       { path: "/privacy", element: <PrivacyPage /> },

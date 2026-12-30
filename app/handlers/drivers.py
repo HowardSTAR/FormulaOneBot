@@ -22,6 +22,7 @@ from app.f1_data import (
     get_driver_standings_async,
     sort_standings_zero_last,
 )
+from app.utils.bot_dialogs import close_prompt, read_year, year_reply
 from app.utils.default import parse_command_season, validate_f1_year
 from app.utils.image_render import create_driver_standings_image
 from app.utils.loader import Loader
@@ -153,7 +154,7 @@ async def btn_drivers_ask_year(message: Message, state: FSMContext) -> None:
     kb = InlineKeyboardMarkup(
         inline_keyboard=[
             [InlineKeyboardButton(text=bot_text('Текущий сезон ({{0}})', f'{current_year}'), callback_data=f"drivers_current_{current_year}",)],
-            [InlineKeyboardButton(text=bot_text("❌ Закрыть"), callback_data="close_menu")]
+            [InlineKeyboardButton(text=bot_text("❌ Закрыть"), callback_data="close_year:drivers")]
         ]
     )
 
@@ -165,14 +166,11 @@ async def btn_drivers_ask_year(message: Message, state: FSMContext) -> None:
     await state.set_state(DriversYearState.year)
 
 
-@router.message(DriversYearState.year)
+@router.message(DriversYearState.year, year_reply)
 async def drivers_year_from_text(message: Message, state: FSMContext):
-    if not message.text.isdigit():
-        await message.answer(bot_text("Пожалуйста, введите год числом (например, 2007)."))
+    year = await read_year(message)
+    if year is None:
         return
-
-    year = int(message.text)
-
     error_msg = validate_f1_year(year)
     if error_msg:
         await message.answer(error_msg)
@@ -201,3 +199,8 @@ async def drivers_year_current(callback: CallbackQuery, state: FSMContext) -> No
     if callback.message:
         telegram_id = callback.from_user.id if callback.message.chat.type == ChatType.PRIVATE else None
         await _send_drivers_for_year(callback.message, season, telegram_id=telegram_id)
+
+
+@router.callback_query(F.data == "close_year:drivers")
+async def close_year(callback: CallbackQuery, state: FSMContext):
+    await close_prompt(callback, state, DriversYearState.year)

@@ -258,6 +258,25 @@ async def test_inbox_categories_keep_private_counts_and_historical_context(store
     reminders = await inbox(before=0, user_id=1, category='reminders')
     assert len(reminders['items']) == 1 and reminders['items'][0]['historical_snapshot'] is False
     assert not (await inbox(before=0, user_id=1, category='admin'))['items']
+    from app.api.web_notifications_api import mark_read, ReadBody
+    await mark_read(ReadBody(category='results', through_id=race['items'][0]['id']), user_id=1)
+    assert (await inbox(before=0, user_id=1, category='results'))['unread'] == 0
+    assert (await inbox(before=0, user_id=1))['unread'] == 2
+    assert (await inbox(before=0, user_id=2))['unread'] == 1
+    await mark_read(ReadBody(through_id=999), user_id=1)
+    async with store.connection() as conn:
+        assert (await (await conn.execute("SELECT read_at FROM web_notifications WHERE event_key LIKE 'admin-error:%'")).fetchone())[0] is None
+
+
+@pytest.mark.asyncio
+async def test_device_status_is_bound_to_account(store):
+    from app.api.web_notifications_api import subscription_status, EndpointBody
+    body = EndpointBody(endpoint='https://example.test/abc')
+    async with store.connection() as conn:
+        await conn.execute("INSERT INTO web_push_subscriptions(user_id,endpoint,subscription,created_at) VALUES(1,?,'{}',?)", (body.endpoint, time.time()))
+        await conn.commit()
+    assert await subscription_status(body, user_id=1) == {'subscribed': True}
+    assert await subscription_status(body, user_id=2) == {'subscribed': False}
 
 
 @pytest.mark.asyncio

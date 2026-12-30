@@ -1,6 +1,6 @@
 import { Suspense, useRef, useCallback, useEffect } from "react";
 import { Outlet, useNavigate, useLocation } from "react-router-dom";
-import { hapticImpact } from "../helpers/telegram";
+import { bindTelegramBack, hapticImpact } from "../helpers/telegram";
 import { AppHeader } from "./AppHeader";
 import { LegalFooter } from "./LegalFooter";
 import { screenContext } from '../helpers/analyticsContext';
@@ -26,6 +26,9 @@ export function SwipeBackLayout() {
   const { t } = useLanguage();
   const navigate = useNavigate();
   const location = useLocation();
+  useEffect(() => bindTelegramBack(location.pathname !== '/' || !!location.search, () => {
+    if (Number(window.history.state?.idx) > 0) navigate(-1); else navigate('/');
+  }), [navigate, location.pathname, location.search]);
   const startX = useRef(0);
   const startY = useRef(0);
   const tracking = useRef(false);

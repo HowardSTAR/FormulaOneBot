@@ -162,3 +162,7 @@
   .calendar-heading > div { min-width: 0; }
   .season-page { gap: 20px; }
 }
+
+.calendar-summary-link { display: flex; min-height: 44px; align-items: center; justify-content: center; color: var(--design-accent); font-weight: 600; }
+.season-page .calendar-filters { width: min(100%, 24rem); }
+.app-shell .season-page .calendar-filters.home-glass-switch a { padding-inline: 2px; font-size: .875rem; text-align: center; overflow-wrap: anywhere; }

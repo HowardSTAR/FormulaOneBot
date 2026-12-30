@@ -13,9 +13,11 @@ from app.f1_data import (
     get_sprint_quali_results_async,
     get_sprint_results_async,
 )
+from app.services.classification import points_confirmed
 from app.services.prediction_service import (
     PREDICTION_CLOSING_LEAD,
     PREDICTION_FIELDS,
+    apply_race_facts,
     build_actual_answers,
     get_notification_state,
     get_prediction_window,
@@ -94,7 +96,7 @@ def _prediction_opened_message(event):
     from app.services.championship import notification_text
     sprint_line = (
         bot_text("\nСтавки на спринт-поул и победителя спринта принимаются до старта спринт-квалификации.")
-        if event.get("sprint_quali_start_utc")
+        if event.get("sprint_quali_start_utc") and event.get("sprint_qualifying_status") != "cancelled"
         else ""
     )
     name = html.escape(event.get("event_name") or bot_text("Гран-при"))
@@ -236,9 +238,9 @@ def _expected_result_fields(event):
     }
     if event.get("qualifying_status") != "cancelled":
         fields.add("pole_driver")
-    if event.get("sprint_quali_start_utc"):
+    if event.get("sprint_quali_start_utc") and event.get("sprint_qualifying_status") != "cancelled":
         fields.add("sprint_pole_driver")
-    if event.get("sprint_start_utc"):
+    if event.get("sprint_start_utc") and event.get("sprint_status") != "cancelled":
         fields.add("sprint_winner_driver")
     return fields
 
@@ -332,32 +334,31 @@ async def check_and_notify_predictions(bot: Bot, *, not_before: datetime | None 
                     if event.get("qualifying_status") != "cancelled"
                     else asyncio.sleep(0, result=[]),
                     get_sprint_quali_results_async(season, round_num)
-                    if event.get("sprint_quali_start_utc")
+                    if event.get("sprint_quali_start_utc") and event.get("sprint_qualifying_status") != "cancelled"
                     else asyncio.sleep(0, result=[]),
                     get_sprint_results_async(season, round_num)
-                    if event.get("sprint_start_utc")
+                    if event.get("sprint_start_utc") and event.get("sprint_status") != "cancelled"
                     else asyncio.sleep(0, result=None),
                 )
             except Exception:
                 logger.exception("Prediction result data failed for %s/%s", season, round_num)
                 continue
-            if race_results is None or race_results.empty or len(race_results.index) < 10:
+            if not points_confirmed(race_results) or len(race_results) < 10:
                 continue
-            if "DataComplete" in race_results.columns and not race_results["DataComplete"].fillna(False).all():
+            if isinstance(quali_payload, tuple) and (len(quali_payload) != 2 or quali_payload[0] not in (None, round_num)):
                 continue
-            if "Points" in race_results.columns:
-                top_ten = race_results[race_results["Position"].between(1, 10)]
-                if len(top_ten) >= 10 and top_ten["Points"].fillna(0).eq(0).all():
-                    continue
             qualifying_results = quali_payload[1] if isinstance(quali_payload, tuple) else quali_payload
-            race_facts = await get_prediction_race_facts(season, round_num)
             answers = build_actual_answers(
                 race_results,
                 qualifying_results or [],
                 sprint_qualifying_results=sprint_quali_results or [],
                 sprint_results=sprint_results,
-                extra_facts=race_facts,
             )
+            required = _expected_result_fields(event) - {"fastest_lap_driver", "first_retirement_driver", "safety_car"}
+            if any(not answers.get(field) for field in required):
+                # Leave the round open for the next poll. Scoring also settles rewards.
+                continue
+            apply_race_facts(answers, await get_prediction_race_facts(season, round_num))
             score_info = await score_prediction_round(
                 season,
                 round_num,

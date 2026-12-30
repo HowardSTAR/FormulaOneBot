@@ -155,8 +155,11 @@ async def test_startup_does_not_send_old_predictions_but_still_scores(db_session
             "get_season_schedule_short_async": [event],
             "get_notification_state": {"opened_sent": True, "results_sent": False},
             "get_users_with_settings": [(42, "UTC")],
-            "get_race_results_async": pd.DataFrame({"Position": range(1, 23)}),
-            "get_quali_for_round_async": (1, []),
+            "get_race_results_async": pd.DataFrame({
+                "Position": range(1, 23), "Abbreviation": [f"D{i:02}" for i in range(1, 23)],
+                "Points": [25] + [0] * 21,
+            }),
+            "get_quali_for_round_async": (1, [{"position": 1, "driver": "D01"}]),
             "get_prediction_race_facts": {},
             "score_prediction_round": {"scored": 1, "max_points": 34},
             "get_stage_top": [],
@@ -166,7 +169,6 @@ async def test_startup_does_not_send_old_predictions_but_still_scores(db_session
         for name, value in values.items():
             mocks[name] = stack.enter_context(patch(prefix + name, AsyncMock(return_value=value)))
         stack.enter_context(patch(prefix + "get_prediction_window", return_value=(None, None)))
-        stack.enter_context(patch(prefix + "build_actual_answers", return_value={}))
         await check_and_notify_predictions(object(), not_before=now)
     mocks["score_prediction_round"].assert_awaited_once()
     mocks["_send_prediction_results"].assert_not_awaited()

@@ -1,5 +1,5 @@
 """Deterministic TurboTears result cards; artwork is optional, never a data source."""
-from app.utils.localized_text import bot_text
+from app.utils.localized_text import BOT_LANGUAGE, bot_text
 from io import BytesIO
 from pathlib import Path
 from functools import lru_cache
@@ -66,6 +66,8 @@ def render_classification(event_name, session_type, rows, season, favorites, por
     title = (bot_text('СПРИНТ-КВАЛИФИКАЦИЯ') if sprint else bot_text('КВАЛИФИКАЦИЯ')) if qualifying else (
         bot_text('ИТОГИ СПРИНТА') if sprint else bot_text('ИТОГИ ГОНКИ')
     )
+    if "PRELIMINARY" in session_type.upper():
+        title = "PROVISIONAL POSITIONS" if BOT_LANGUAGE.get() == "en" else "ПРЕДВАРИТЕЛЬНЫЕ ПОЗИЦИИ"
     width, height = 1080, max(1350, 362 + len(rows) * 56)
     image = Image.new("RGB", (width, height), BACKGROUND)
     draw = ImageDraw.Draw(image)

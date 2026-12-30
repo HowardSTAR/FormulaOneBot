@@ -14,6 +14,7 @@ from xml.etree import ElementTree
 import httpx
 
 from app.db import db
+from app.services.source_budget import httpx_get
 from app.f1_data import get_season_schedule_short_async, get_practice_results_async
 from app.services.prediction_model import simulate, evaluate
 from app.services.prediction_history import load_history
@@ -55,7 +56,7 @@ async def ensure_schema(conn):
 
 async def classification(client, season, round_number, session):
     kind = "results" if session == "race" else "qualifying"
-    response = await client.get(f"{RESULTS_URL}/{season}/{round_number}/{kind}/", params={"limit": 100})
+    response = await httpx_get(client, f"{RESULTS_URL}/{season}/{round_number}/{kind}/", params={"limit": 100})
     response.raise_for_status()
     races = response.json().get("MRData", {}).get("RaceTable", {}).get("Races", [])
     if not races:
@@ -151,7 +152,7 @@ async def prepare_forecast(season, round_number, session, *, cutoff=None):
         if sum(h["session"] == session for h in history) < 3:
             raise ValueError("Нужно хотя бы 3 полные прошлые классификации. Источник пока не вернул достаточно данных")
         # Roster from an explicitly current-year entry list, never previous year's finishers.
-        response = await client.get(f"{RESULTS_URL}/{season}/{round_number}/drivers/", params={"limit": 100})
+        response = await httpx_get(client, f"{RESULTS_URL}/{season}/{round_number}/drivers/", params={"limit": 100})
         response.raise_for_status()
         entrants = response.json().get("MRData", {}).get("DriverTable", {}).get("Drivers", [])
         if len(entrants) < 18:

@@ -9,6 +9,9 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 import aiohttp
+import httpx
+
+from app.services.source_budget import budgeted_get
 
 log = logging.getLogger(__name__)
 DIRECTORY = Path(__file__).resolve().parents[1] / "calendars"
@@ -107,11 +110,13 @@ def reconcile(previous, rows, now):
             if dt.tzinfo is None or dt.year != year:
                 raise ValueError("Missing timezone or wrong season")
             start = dt.astimezone(timezone.utc).isoformat()
-            if start != planned or row["is_cancelled"]:
+            rejected = start == base.get("rejected_starts", {}).get(name)
+            changed = not rejected and start != old["sessions"][name]
+            if changed or row["is_cancelled"] != (name in old.get("cancelled", ())):
                 log.warning("Calendar discrepancy %s R%s %s FIA=%s OpenF1=%s cancelled=%s",
                             year, base["round"], name, planned, start, row["is_cancelled"])
             # Reviewed DST errors must not overwrite official times or a later correction.
-            if start == base.get("rejected_starts", {}).get(name):
+            if rejected:
                 start = old["sessions"][name]
             if row["is_cancelled"]:
                 cancelled.append(name)
@@ -143,10 +148,10 @@ async def sync_year(http, year, now):
     last = datetime.fromisoformat(previous.get("synced_at", previous["verified"])).replace(tzinfo=timezone.utc)
     age = (now - last).total_seconds() / 3600
     try:
-        async with http.get("https://api.openf1.org/v1/sessions", params={"year": year}) as response:
+        async with budgeted_get(http, "https://api.openf1.org/v1/sessions", params={"year": year}) as response:
             response.raise_for_status()
             updated = reconcile(previous, await response.json(), now)
-    except (aiohttp.ClientError, TimeoutError, ValueError, KeyError, TypeError, IndexError) as exc:
+    except (aiohttp.ClientError, httpx.HTTPError, TimeoutError, ValueError, KeyError, TypeError, IndexError) as exc:
         log.warning("Calendar %s unchanged age=%.1fh error=%s status=%s", year, age,
                     type(exc).__name__, getattr(exc, "status", None))
         return False

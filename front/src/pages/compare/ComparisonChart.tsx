@@ -126,6 +126,7 @@ export function ComparisonChart({ labels, visibleSeries, heading, description, n
             label: series.name,
             order: highlighted ? -1 : 0,
             data: series.history,
+            spanGaps: false,
             stepped: cumulative ? "after" : false,
             borderColor: mutedLine ? rgbaFromHex(series.color, .16) : series.color,
             borderDash: highlighted ? [] : dash(index),

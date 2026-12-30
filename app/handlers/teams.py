@@ -20,6 +20,7 @@ from aiogram.types import (
 
 from app.db import get_favorite_teams
 from app.f1_data import get_constructor_standings_async, sort_standings_zero_last
+from app.utils.bot_dialogs import close_prompt, read_year, year_reply
 from app.utils.default import parse_command_season, validate_f1_year
 from app.utils.image_render import create_constructor_standings_image
 from app.utils.loader import Loader
@@ -188,7 +189,7 @@ async def btn_teams_ask_year(message: Message, state: FSMContext) -> None:
     kb = InlineKeyboardMarkup(
         inline_keyboard=[
             [InlineKeyboardButton(text=bot_text('Текущий сезон ({{0}})', f'{current_year}'), callback_data=f"teams_current_{current_year}",)],
-            [InlineKeyboardButton(text=bot_text("❌ Закрыть"), callback_data="close_menu")]
+            [InlineKeyboardButton(text=bot_text("❌ Закрыть"), callback_data="close_year:teams")]
         ]
     )
 
@@ -200,18 +201,14 @@ async def btn_teams_ask_year(message: Message, state: FSMContext) -> None:
     await state.set_state(TeamsYearState.year)
 
 
-@router.message(TeamsYearState.year)
+@router.message(TeamsYearState.year, year_reply)
 async def teams_year_from_text(message: Message, state: FSMContext) -> None:
     """
     Пользователь ответил годом текстом.
     """
-    if not message.text.isdigit():
-        await message.answer(bot_text("🏎 За какой год показать кубок конструкторов?\n"
-        "Напиши год цифрами или нажми кнопку ниже для текущего сезона."))
+    year = await read_year(message)
+    if year is None:
         return
-
-    year = int(message.text)
-
     error_msg = validate_f1_year(year)
     if error_msg:
         await message.answer(error_msg)
@@ -240,3 +237,8 @@ async def teams_year_current(callback: CallbackQuery, state: FSMContext) -> None
     if callback.message:
         telegram_id = callback.from_user.id if callback.message.chat.type == ChatType.PRIVATE else None
         await _send_teams_for_year(callback.message, season, telegram_id)
+
+
+@router.callback_query(F.data == "close_year:teams")
+async def close_year(callback: CallbackQuery, state: FSMContext):
+    await close_prompt(callback, state, TeamsYearState.year)

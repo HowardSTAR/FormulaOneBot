@@ -229,3 +229,9 @@ body:has(.design-shell) .root { max-width: none; margin: 0; padding: 0; }
   vertical-align: middle;
 }
 .driver-titles svg { flex: none; }
+
+.season-roster { list-style: none; padding: 0; }
+.season-roster li { border-top: 1px solid var(--design-line); }
+.season-roster a { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; min-height: 56px; padding: 8px; color: var(--design-ink); text-decoration: none; }
+.season-roster a:hover { background: var(--design-tint); }
+.season-roster span { color: var(--design-muted); font-size: .875rem; }

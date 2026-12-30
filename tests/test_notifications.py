@@ -605,8 +605,8 @@ async def test_race_results_include_spoiler_favorites_below_image(monkeypatch, n
 
 
 @pytest.mark.asyncio
-async def test_check_and_notify_quali_fallbacks_to_all_users_when_notifications_only_empty():
-    """Legacy-режим: если notifications_only пуст, пост-квали-рассылка идёт всем пользователям."""
+async def test_quali_does_not_fall_back_to_users_who_opted_out():
+    """An empty Telegram audience must not trigger rendering or a blanket send."""
     results = [{"position": 1, "driver": "VER", "name": "Max Verstappen", "best": "1:29.0", "gap": "1:29.0"}]
 
     async def users_side_effect(notifications_only: bool = False):
@@ -637,7 +637,8 @@ async def test_check_and_notify_quali_fallbacks_to_all_users_when_notifications_
 
         await check_and_notify_quali(bot=object())
 
-    assert m_send_photo.await_count >= 1
+    m_send_photo.assert_not_awaited()
+    m_render.assert_not_called()
     assert m_set_notified.await_count == 1
 
 

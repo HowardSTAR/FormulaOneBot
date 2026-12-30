@@ -12,15 +12,13 @@ from aiogram.types import InlineKeyboardMarkup
 from app.config import season_review_chat_id
 from app.db import db
 from app.migrations.telegram_blocks import SCHEMA as blocks_schema
+from app.migrations.delivery_media import PAYLOAD_SCHEMA
 from app.utils.safe_send import _apply_sound_preference
 from app.services.notification_clicks import SCHEMA as notification_clicks_schema, tracked_keyboard
+from app.services.delivery_media import compact_existing, split_files, store_parts
 
 logger = logging.getLogger(__name__)
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS telegram_delivery_batches (
- event_key TEXT PRIMARY KEY, text TEXT NOT NULL, keyboard TEXT, expires REAL NOT NULL,
- created REAL NOT NULL
-);
+SCHEMA = PAYLOAD_SCHEMA + """
 CREATE TABLE IF NOT EXISTS telegram_deliveries (
  event_key TEXT NOT NULL REFERENCES telegram_delivery_batches(event_key),
  telegram_id INTEGER NOT NULL, timezone TEXT NOT NULL,
@@ -31,14 +29,6 @@ CREATE TABLE IF NOT EXISTS telegram_deliveries (
 );
 CREATE INDEX IF NOT EXISTS idx_telegram_deliveries_due ON telegram_deliveries(status,next_attempt);
 CREATE INDEX IF NOT EXISTS idx_telegram_deliveries_message ON telegram_deliveries(telegram_id,message_id);
-CREATE TABLE IF NOT EXISTS delivery_payloads (
- event_key TEXT PRIMARY KEY REFERENCES telegram_delivery_batches(event_key),
- channel TEXT NOT NULL, payload TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS delivery_progress (
- event_key TEXT NOT NULL, recipient INTEGER NOT NULL, step INTEGER NOT NULL,
- PRIMARY KEY(event_key,recipient)
-);
 """
 from app.services.schedule_changes import SCHEMA as session_schedule_schema
 
@@ -76,6 +66,12 @@ async def enqueue(event_key, text, keyboard, users, expires, *, payload=None, en
                   channel='telegram', initial_status='pending', send_at=None):
     """Freeze payload and audience atomically; retries cannot add recipients."""
     now = time.time()
+    body = None
+    parts = []
+    if payload is not None and english is None:
+        body = json.dumps(payload)
+        if channel == 'telegram' and len(body) > 4096:
+            body, parts = await asyncio.to_thread(split_files, body)
     async with connection() as conn:
         await conn.execute('BEGIN IMMEDIATE')
         cursor = await conn.execute(
@@ -88,8 +84,9 @@ async def enqueue(event_key, text, keyboard, users, expires, *, payload=None, en
                                    (tracked.model_dump_json(exclude_none=True), event_key))
             if english is not None:
                 await store_english_text(conn, event_key, *english)
-            elif payload is not None:
-                await conn.execute('INSERT INTO delivery_payloads VALUES(?,?,?)', (event_key,channel,json.dumps(payload)))
+            elif body is not None:
+                await conn.execute('INSERT INTO delivery_payloads VALUES(?,?,?)', (event_key, channel, body))
+                await store_parts(conn, event_key, parts)
             await conn.executemany(
                 """INSERT OR IGNORE INTO telegram_deliveries
                    (event_key,telegram_id,timezone,updated,status,next_attempt)
@@ -126,31 +123,62 @@ async def delivery_counts(event_key):
         return {row['status']: row['n'] for row in rows}
 
 
-async def prune_payloads():
-    """Drop old binary bodies while retaining event keys, recipients and statuses."""
+_PRUNABLE = """
+    b.expires < ? AND NOT EXISTS (
+        SELECT 1 FROM telegram_deliveries d WHERE d.event_key=b.event_key
+        AND d.status IN ('pending','retry','sending'))
+    AND (b.text<>'' OR b.keyboard IS NOT NULL
+         OR EXISTS(SELECT 1 FROM delivery_payload_tails p WHERE p.event_key=b.event_key AND p.payload<>'{}')
+         OR EXISTS(SELECT 1 FROM delivery_progress r WHERE r.event_key=b.event_key))"""
+
+
+async def prune_payloads(*, batch_size=16):
+    """Keep deduplication keys, channels and receipts. Release the writer between small batches."""
+    cutoff = time.time() - 30*86400
+    after = (-float('inf'), '')
     async with connection() as conn:
-        await conn.execute('BEGIN IMMEDIATE')
-        eligible = "SELECT event_key FROM telegram_delivery_batches b WHERE expires<? AND NOT EXISTS (SELECT 1 FROM telegram_deliveries d WHERE d.event_key=b.event_key AND d.status IN ('pending','retry','sending'))"
-        cutoff = time.time()-30*86400
-        await conn.execute(f"UPDATE delivery_payloads SET payload='{{}}' WHERE event_key IN ({eligible})", (cutoff,))
-        await conn.execute(f'DELETE FROM delivery_progress WHERE event_key IN ({eligible})', (cutoff,))
-        await conn.execute(f"UPDATE telegram_delivery_batches SET text='',keyboard=NULL WHERE event_key IN ({eligible})", (cutoff,))
-        await conn.commit()
+        while True:
+            rows = await (await conn.execute(f"""
+                SELECT expires,event_key FROM telegram_delivery_batches b
+                WHERE (expires,event_key)>(?,?) AND {_PRUNABLE}
+                ORDER BY expires,event_key LIMIT ?""", (*after, cutoff, batch_size))).fetchall()
+            if not rows:
+                break
+            after = tuple(rows[-1])
+            keys = [row['event_key'] for row in rows]
+            placeholders = ','.join('?' for _ in keys)
+            await conn.execute('BEGIN IMMEDIATE')
+            # Recheck after gaining the writer. A pending retry must keep its exact payload.
+            eligible = await (await conn.execute(f"""
+                SELECT event_key FROM telegram_delivery_batches b
+                WHERE b.event_key IN ({placeholders}) AND {_PRUNABLE}""", (*keys, cutoff))).fetchall()
+            await conn.executemany("UPDATE delivery_payload_tails SET payload='{}' WHERE event_key=? AND payload<>'{}'", eligible)
+            await conn.executemany('DELETE FROM delivery_progress WHERE event_key=?', eligible)
+            await conn.executemany("UPDATE telegram_delivery_batches SET text='',keyboard=NULL WHERE event_key=? AND (text<>'' OR keyboard IS NOT NULL)", eligible)
+            await conn.commit()
+            await asyncio.sleep(.03)
+        await compact_existing(conn)
 
 
 async def drain(bot=None, *, event_key=None, event_prefix=None, limit=50):
     async with connection() as conn:
+        # Idle polls should not take the single SQLite writer.
+        if not await (await conn.execute("""SELECT 1 FROM telegram_deliveries
+                WHERE status IN ('pending','retry','sending') LIMIT 1""")).fetchone():
+            return
         for index in range(limit):
             now = time.time()
             await conn.execute('BEGIN IMMEDIATE')
             if index == 0:
                 # A process might have died after Telegram accepted a message.
                 await conn.execute("UPDATE telegram_deliveries SET status='unknown',error='worker_interrupted' WHERE status='sending' AND updated<?", (now-600,))
-                await conn.execute("UPDATE telegram_deliveries SET status='expired',updated=? WHERE status IN ('pending','retry') AND event_key IN (SELECT event_key FROM telegram_delivery_batches WHERE expires<=?)", (now, now))
+                await conn.execute("""UPDATE telegram_deliveries AS d SET status='expired',updated=?
+                    WHERE status IN ('pending','retry') AND EXISTS
+                    (SELECT 1 FROM telegram_delivery_batches b WHERE b.event_key=d.event_key AND b.expires<=?)""", (now, now))
                 await conn.execute(
                     """UPDATE telegram_deliveries AS d SET status='cancelled',updated=?
                        WHERE d.status IN ('pending','retry')
-                         AND d.event_key NOT IN (SELECT event_key FROM delivery_payloads WHERE channel='webpush')
+                         AND NOT EXISTS (SELECT 1 FROM delivery_payloads p WHERE p.event_key=d.event_key AND p.channel='webpush')
                          AND ((d.event_key GLOB 'season-review:*' AND d.telegram_id IS NOT ?)
                               OR (d.telegram_id>0 AND NOT EXISTS (
                                   SELECT 1 FROM users u WHERE u.telegram_id=d.telegram_id AND u.archived_at IS NULL))
@@ -161,8 +189,7 @@ async def drain(bot=None, *, event_key=None, event_prefix=None, limit=50):
             cooldown = await (await conn.execute("SELECT MAX(next_attempt) FROM telegram_deliveries WHERE error='rate_limited'")).fetchone()
             telegram_ready = not cooldown[0] or cooldown[0] <= now
             row = await (await conn.execute(
-                "SELECT d.*,b.text,b.keyboard,b.expires,p.channel,p.payload, EXISTS(SELECT 1 FROM telegram_blocks t WHERE t.telegram_id=d.telegram_id) AS blocked, "
-                "json_type(p.payload,'$.english_text')='text' AS has_english "
+                "SELECT d.*,b.text,b.keyboard,b.expires,p.channel, EXISTS(SELECT 1 FROM telegram_blocks t WHERE t.telegram_id=d.telegram_id) AS blocked "
                 "FROM telegram_deliveries d JOIN telegram_delivery_batches b USING(event_key) LEFT JOIN delivery_payloads p USING(event_key) "
                 "WHERE d.status IN ('pending','retry') AND d.next_attempt<=? AND b.expires>? AND (? IS NULL OR d.event_key=?) "
                 "AND (? IS NULL OR substr(d.event_key,1,length(?))=?) "
@@ -214,15 +241,20 @@ async def drain(bot=None, *, event_key=None, event_prefix=None, limit=50):
                     status, error = 'cancelled', 'preference_changed'
                 elif guard:
                     status, error, message_id, retry_at = guard
-                elif row['has_english']:
-                    variant = json.loads(row['payload'])
-                    text_row = dict(row)
-                    if language == 'en':
-                        text_row.update(text=variant['english_text'], keyboard=variant['english_keyboard'])
-                    status, error, message_id, retry_at = await _legacy_text(bot, text_row)
-                elif row['payload']:
-                    from app.services.delivery_adapters import dispatch
-                    status, error, message_id, retry_at = await dispatch(bot, dict(row))
+                elif row['channel']:
+                    # Build large media only after releasing the claim transaction.
+                    # The sending state protects the payload from retention.
+                    body = await (await conn.execute(
+                        'SELECT payload FROM delivery_payloads WHERE event_key=?', (row['event_key'],))).fetchone()
+                    variant = json.loads(body[0])
+                    if isinstance(variant.get('english_text'), str):
+                        text_row = dict(row)
+                        if language == 'en':
+                            text_row.update(text=variant['english_text'], keyboard=variant['english_keyboard'])
+                        status, error, message_id, retry_at = await _legacy_text(bot, text_row)
+                    else:
+                        from app.services.delivery_adapters import dispatch
+                        status, error, message_id, retry_at = await dispatch(bot, dict(row, payload=body[0]), payload=variant)
                 else:
                     status, error, message_id, retry_at = await _legacy_text(bot, row)
             except TelegramRetryAfter as exc:
@@ -253,7 +285,8 @@ async def drain(bot=None, *, event_key=None, event_prefix=None, limit=50):
                 'UPDATE telegram_deliveries SET status=?,error=?,message_id=?,next_attempt=?,updated=? WHERE event_key=? AND telegram_id=?',
                 (status,error,message_id,retry_at,time.time(),row['event_key'],row['telegram_id']))
             await conn.commit()
-            logger.info('Delivery event=%s recipient=%s status=%s', row['event_key'],row['telegram_id'],status)
+            logger.info('Delivery event=%s recipient=%s status=%s reason=%s',
+                        row['event_key'], row['telegram_id'], status, (error or '-').split(':', 1)[0])
             await asyncio.sleep(0.05)
 
 

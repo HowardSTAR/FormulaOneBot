@@ -35,7 +35,7 @@ def _confirmation_keyboard(hint: str, conflict: bool) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
-@router.message(CommandStart(deep_link=True))
+@router.message(CommandStart(deep_link=True, magic=F.args.startswith("link_")))
 async def start_account_link(message: Message, command: CommandObject) -> None:
     args = command.args or ""
     if not args.startswith("link_") or not message.from_user:

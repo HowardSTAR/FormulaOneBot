@@ -585,7 +585,13 @@ function PredictionsContent({ guest }: { guest: boolean }) {
         </aside>
       )}
 
-      {Boolean(current?.scoring_rules?.length) && <details className="prediction-rules">
+      {Boolean(current?.scoring_rules?.length) && <details className="prediction-rules" id="rules" open={window.location.hash === '#rules'} ref={node => {
+        if (node && window.location.hash === '#rules' && !node.dataset.visited) {
+          node.dataset.visited = '1';
+          node.querySelector('summary')?.focus();
+          node.scrollIntoView({ block: 'start' });
+        }
+      }}>
         <summary>
           <span>{translatePage("Как начисляются баллы")}</span>
           <strong>{translatePage("До 37 баллов · со спринтом 43")}</strong>

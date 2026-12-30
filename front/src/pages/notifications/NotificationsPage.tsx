@@ -1,6 +1,8 @@
 import { useLanguage as usePageLanguage } from '../../helpers/language';
 import { CustomSelect } from '../../components/CustomSelect';
-import { useCallback, useEffect, useRef, useState } from "react";
+import { mergeInbox } from '../../helpers/inboxPages';
+import { accountSubscription, disconnectDevice } from '../../helpers/devicePush';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { apiRequest } from "../../helpers/api";
 import { BackButton } from "../../components/BackButton";
@@ -49,6 +51,7 @@ export default function NotificationsPage() {
     return visibleInterval(() => setNow(Date.now()), 1000);
   }, [hasReminders]);
   const requestSequence = useRef(0);
+  const mutating = useRef(false);
   const [subscribed, setSubscribed] = useState(false);
   const [permission, setPermission] = useState<NotificationPermission | "unsupported">(
     supported() ? Notification.permission : "unsupported",
@@ -57,20 +60,48 @@ export default function NotificationsPage() {
     || !!(navigator as Navigator & { standalone?: boolean }).standalone;
   const ios = /iPhone|iPad|iPod/i.test(navigator.userAgent)
     || (/Macintosh/i.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+  const previous = useRef<Inbox | null>(null);
+  const anchor = useRef<{ node: HTMLElement; top: number } | null>(null);
+  useLayoutEffect(() => {
+    previous.current = data;
+    const saved = anchor.current;
+    if (saved?.node.isConnected) window.scrollBy(0, saved.node.getBoundingClientRect().top - saved.top);
+    anchor.current = null;
+  }, [data]);
   const refresh = useCallback(async () => {
     const sequence = ++requestSequence.current;
-    try { const result = await apiRequest<Inbox>("/api/web-notifications", {category}); if (sequence === requestSequence.current) {setData(result); setError('');} }
+    try {
+      let result = await apiRequest<Inbox>("/api/web-notifications", { category });
+      const old = previous.current;
+      if (old?.items.length && result.next_before) {
+        // Fill a gap when more than one page arrived between polls.
+        while (result.next_before && result.next_before > old.items[0].id) {
+          if (sequence !== requestSequence.current) return;
+          const page = await apiRequest<Inbox>("/api/web-notifications", { category, before: result.next_before });
+          if (page.next_before && page.next_before >= result.next_before) break;
+          result = { ...result, ...mergeInbox(result, page) };
+        }
+        if (result.next_before) result = { ...result, ...mergeInbox(result, old) };
+      }
+      if (sequence !== requestSequence.current) return;
+      const node = Array.from(document.querySelectorAll<HTMLElement>('.notifications-list > li'))
+        .find(item => item.getBoundingClientRect().bottom > 0);
+      if (node && window.scrollY > 0) anchor.current = { node, top: node.getBoundingClientRect().top };
+      setData(result); setError('');
+    }
     catch (e) { if (sequence === requestSequence.current) setError(e instanceof Error ? e.message : "Не удалось загрузить уведомления"); }
   }, [category]);
   useEffect(() => {
     void refresh();
     let alive = true;
-    const syncPermission = () => { if (supported()) setPermission(Notification.permission); };
-    if (supported()) void navigator.serviceWorker.getRegistration("/").then(async reg => {
-      const sub = await reg?.pushManager.getSubscription();
-      if (alive) setSubscribed(!!sub);
-    }).catch(() => {});
-    const timer = window.setInterval(() => { if (!document.hidden) void refresh(); }, 60000);
+    const syncPermission = () => {
+      if (!supported() || document.hidden) return;
+      setPermission(Notification.permission);
+      void accountSubscription().then(sub => { if (alive) setSubscribed(Boolean(sub)); })
+        .catch(() => { if (alive) setPushError("Не удалось проверить доступность"); });
+    };
+    syncPermission();
+    const timer = window.setInterval(() => { if (!document.hidden && !mutating.current) void refresh(); }, 60000);
     window.addEventListener("focus", syncPermission);
     document.addEventListener("visibilitychange", syncPermission);
     return () => {
@@ -85,12 +116,8 @@ export default function NotificationsPage() {
     setPushBusy(true); setPushError("");
     try {
       if (subscribed) {
-        const reg = await navigator.serviceWorker.getRegistration("/");
-        const sub = await reg?.pushManager.getSubscription();
-        if (sub) {
-          await apiRequest("/api/web-notifications/subscription", { endpoint: sub.endpoint }, "DELETE");
-          await sub.unsubscribe();
-        }
+        const sub = await accountSubscription();
+        if (sub) await disconnectDevice(sub);
         setSubscribed(false); return;
       }
       // Permission is requested only from this explicit user gesture.
@@ -104,7 +131,13 @@ export default function NotificationsPage() {
       try { await navigator.serviceWorker.register("/notifications-sw.js", { scope: "/" }); }
       catch { throw new Error("Не удалось запустить push-службу. Обновите страницу; если ошибка останется, переустановите приложение TurboTears."); }
       const reg = await navigator.serviceWorker.ready;
-      const sub = await reg.pushManager.getSubscription() || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(data!.push.public_key) });
+      const existing = await reg.pushManager.getSubscription();
+      if (existing) {
+        if (await accountSubscription()) { setSubscribed(true); return; }
+        if (!window.confirm(translatePage("Заменить текущую подписку браузера? Уведомления на этом устройстве будут приходить только для вашего аккаунта."))) return;
+        await existing.unsubscribe();
+      }
+      const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(data!.push.public_key) });
       const keys = sub.toJSON().keys!;
       try { await apiRequest("/api/web-notifications/subscription", { endpoint:sub.endpoint,p256dh:keys.p256dh,auth:keys.auth }, "POST"); }
       catch (e) { await sub.unsubscribe(); throw e; }
@@ -114,18 +147,31 @@ export default function NotificationsPage() {
   };
   const markRead = async () => {
     if (!data?.items.length || readBusy) return;
+    mutating.current = true;
     setReadBusy(true); setReadError("");
-    try { await apiRequest("/api/web-notifications/read", { through_id:data.items[0].id }, "POST"); window.dispatchEvent(new Event(NOTIFICATIONS_CHANGED_EVENT)); await refresh(); }
-    catch { setReadError("Не удалось отметить уведомления прочитанными. Попробуйте ещё раз."); }
-    finally { setReadBusy(false); }
+    const sequence = ++requestSequence.current;
+    const through_id = data.items[0].id;
+    try {
+      await apiRequest("/api/web-notifications/read", { through_id, category }, "POST");
+      window.dispatchEvent(new Event(NOTIFICATIONS_CHANGED_EVENT));
+      if (sequence !== requestSequence.current) return;
+      const read_at = Date.now() / 1000;
+      const updated = { ...data, unread: 0, items: data.items.map(item => ({ ...item, read_at: item.read_at ?? read_at })) };
+      previous.current = updated;
+      setData(updated);
+      await refresh();
+    }
+    catch { if (sequence === requestSequence.current) setReadError("Не удалось отметить уведомления прочитанными. Попробуйте ещё раз."); }
+    finally { mutating.current = false; setReadBusy(false); }
   };
   const more = async () => {
     if (!data?.next_before || moreBusy) return;
     const sequence = ++requestSequence.current;
+    mutating.current = true;
     setMoreBusy(true); setMoreError("");
-    try { const page = await apiRequest<Inbox>("/api/web-notifications", { before:data.next_before, category }); if (sequence === requestSequence.current) setData({ ...page, items:[...data.items,...page.items] }); }
+    try { const page = await apiRequest<Inbox>("/api/web-notifications", { before:data.next_before, category }); if (sequence === requestSequence.current) setData({ ...page, ...mergeInbox(data, page) }); }
     catch { if (sequence === requestSequence.current) setMoreError("Не удалось загрузить историю. Попробуйте ещё раз."); }
-    finally { setMoreBusy(false); }
+    finally { mutating.current = false; setMoreBusy(false); }
   };
   const visibleItems = groupNotifications(data?.items || []);
   const pushAvailable = supported();
@@ -149,15 +195,15 @@ export default function NotificationsPage() {
         <div className="notifications-toolbar">
           <div className="notifications-filter">
             <label htmlFor="notifications-category">{translatePage("Тип уведомлений")}</label>
-            <CustomSelect id="notifications-category" ariaLabel={translatePage("Тип уведомлений")} value={category} onChange={value => { setData(null); setError(''); setReadError(''); setMoreError(''); setCategory(String(value)); }} options={[
+            <CustomSelect id="notifications-category" ariaLabel={translatePage("Тип уведомлений")} value={category} onChange={value => { if (category === String(value)) return; requestSequence.current++; setData(null); setError(''); setReadError(''); setMoreError(''); setCategory(String(value)); }} options={[
               { value: 'all', label: 'Все' }, { value: 'results', label: 'Результаты' },
               { value: 'predictions', label: 'Прогнозы' }, { value: 'voting', label: 'Голосования' },
               { value: 'reminders', label: 'Напоминания' }, { value: 'admin', label: 'Системные' },
             ]} />
           </div>
-          {data && <button type="button" className="notifications-read" disabled={!data.unread || readBusy || !data.items.length} onClick={markRead}
-            title={data.items.length ? translatePage("Отметить все уведомления до {{0}} включительно", [(new Date(data.items[0].created_at * 1000).toLocaleString(interfaceLocale))]) : undefined}>
-            {readBusy ? translatePage("Отмечаем…") : translatePage("Отметить прочитанными")}
+          {data && <button type="button" className="notifications-read" disabled={!data.unread || moreBusy || readBusy || !data.items.length} onClick={markRead}
+            title={category === 'all' && data.items.length ? translatePage("Отметить все уведомления до {{0}} включительно", [(new Date(data.items[0].created_at * 1000).toLocaleString(interfaceLocale))]) : undefined}>
+            {readBusy ? translatePage("Отмечаем…") : translatePage(category === 'all' ? 'Прочитать все' : 'Прочитать все в разделе')}
           </button>}
         </div>
         {error && <div className="notifications-feedback" role="alert"><p>{translatePage(error)}</p><button type="button" className="notifications-button" onClick={() => void refresh()}>{translatePage("Повторить загрузку")}</button></div>}
@@ -197,7 +243,7 @@ export default function NotificationsPage() {
             })}
           </ul>
           {moreError && <p className="notifications-feedback" role="alert">{moreError}</p>}
-          {data.next_before && <button type="button" className="notifications-button notifications-more" disabled={moreBusy} onClick={more}>{moreBusy ? translatePage("Загружаем историю…") : translatePage("Показать ещё")}</button>}
+          {data.next_before && <button type="button" className="notifications-button notifications-more" disabled={moreBusy || readBusy} onClick={more}>{moreBusy ? translatePage("Загружаем историю…") : translatePage("Показать ещё")}</button>}
         </>}
       </section>
       <aside className="notifications-controls" aria-labelledby="notifications-push-heading">

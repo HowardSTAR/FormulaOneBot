@@ -29,10 +29,10 @@ test('personal destinations stay visible and the account shortcut is replaced by
   assert.doesNotMatch(html, /aria-controls="personal-home-more"|personal-home-toggle|<details[^>]*\sopen/);
 });
 
-test('guests do not get member links and favorites retain their access condition', () => {
+test('guests lack personal links and all members see favorites', () => {
   const guest = render(false);
   assert.match(guest, /Попробовать/);
   assert.doesNotMatch(guest, /<details|href="\/account"|href="\/favorites"/);
-  assert.doesNotMatch(render(true), /href="\/favorites"/);
+  assert.match(render(true), /href="\/favorites"/);
   assert.match(render(true, true), /href="\/favorites"/);
 });

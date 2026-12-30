@@ -1,23 +1,17 @@
 import { useLanguage as usePageLanguage } from '../../helpers/language';
-import { useLanguage } from '../../helpers/language';
-import { Link, useSearchParams } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { apiRequest } from '../../helpers/api';
+import { canEditPrediction } from '../predictions/prediction-window';
+import { useVisibleClock } from '../../helpers/useVisibleClock';
+import { Link } from 'react-router-dom';
 import { HomeIcon } from './HomeIcon';
 import SupporterBadge from '../../components/SupporterBadge';
 import AvatarPortrait from '../profile/AvatarPortrait';
-import { GlassSwitch } from './GlassSwitch';
-import { homeSectionPath } from '../../helpers/homeSections';
 import './home-sections.css';
-import { sections, useHomeSection, type HomeSection } from './home-section-model';
+import { type HomeSection } from './home-section-model';
 
 type FeatureSection = Exclude<HomeSection, 'season'>;
 const track = `${import.meta.env.BASE_URL}race-game/assets/emerald-loop-track.png`;
-
-export function HomeSections() {
-  const { t } = useLanguage();
-  const [params] = useSearchParams();
-  const active = useHomeSection();
-  return <GlassSwitch className="home-sections" label={t('Разделы главной')} selected={active} items={sections.map(section => ({ ...section, label: t(section.label), to: homeSectionPath(section.id, params) }))} />;
-}
 
 /* These previews describe the destination; they never display invented player data. */
 function GamePreview({ game }: { game: 'reaction' | 'grid' | 'arcade' }) {
@@ -27,13 +21,27 @@ function GamePreview({ game }: { game: 'reaction' | 'grid' | 'arcade' }) {
 }
 
 export function HomeSectionHero({ section }: { section: FeatureSection }) {
-  const { t: translatePage } = usePageLanguage();
+  const { t: translatePage, locale } = usePageLanguage();
   const games = section === 'games', guide = section === 'guide';
-  const title = games ? 'Ваш прогноз. Следующий подиум.' : guide ? 'Что улучшим в TurboTears?' : 'Больше своего в TurboTears.';
-  const text = games ? 'Выберите свою тройку на гонку и соревнуйтесь с друзьями в зачёте прогнозов.' : guide ? 'Расскажите, чего не хватает, предложите идею или сообщите об ошибке.' : 'Поддержите проект, присоединитесь к клубному зачёту и откройте оформление профиля.';
+  const [prediction, setPrediction] = useState<{ is_open: boolean; opens_at_utc?: string; deadline_utc?: string } | null>(null);
+  const now = useVisibleClock(15000);
+  useEffect(() => {
+    if (!games) return;
+    let active = true;
+    const load = () => { void apiRequest<NonNullable<typeof prediction>>('/api/predictions/preview')
+      .then(data => { if (active) setPrediction(data); }).catch(() => {}); };
+    load();
+    const timer = window.setInterval(() => { if (!document.hidden) load(); }, 60000);
+    return () => { active = false; clearInterval(timer); };
+  }, [games]);
+  const open = canEditPrediction(prediction, now);
+  const opens = Date.parse(prediction?.opens_at_utc || '');
+  const title = games ? 'Назовите первых пять пилотов' : guide ? 'Что улучшим в TurboTears?' : 'Больше своего в TurboTears.';
+  const text = games ? (opens > now ? translatePage("Приём откроется {{0}}", [new Date(opens).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' })])
+    : prediction && !open ? 'Приём закрыт' : 'Соревнуйтесь с друзьями в зачёте прогнозов.') : guide ? 'Расскажите, чего не хватает, предложите идею или сообщите об ошибке.' : 'Поддержите проект, присоединитесь к клубному зачёту и откройте оформление профиля.';
   return <section className={`home-section-hero home-section-hero--${section}`} aria-labelledby={`home-banner-title-${section}`}>
     <div className="home-banner-copy"><h2 id={`home-banner-title-${section}`}>{translatePage(title)}</h2><p>{translatePage(text)}</p>
-      {section === 'subscription' ? <a className="home-glass-button home-glass-button--primary home-subscribe-button" href="https://boosty.to/turbotears" target="_blank" rel="noopener noreferrer"><span className="home-subscribe-symbol" aria-hidden="true"><SupporterBadge /></span><span>{translatePage("Подписаться на Boosty")}</span><HomeIcon name="chevronRight" /></a> : <Link className="home-glass-button home-glass-button--primary" to={games ? '/predictions' : '/contact-admin'}>{games ? translatePage("Сделать прогноз") : translatePage("Написать отзыв")}<HomeIcon name="chevronRight" /></Link>}
+      {section === 'subscription' ? <a className="home-glass-button home-glass-button--primary home-subscribe-button" href="https://boosty.to/turbotears" target="_blank" rel="noopener noreferrer"><span className="home-subscribe-symbol" aria-hidden="true"><SupporterBadge /></span><span>{translatePage("Подписаться на Boosty")}</span><HomeIcon name="chevronRight" /></a> : <Link className="home-glass-button home-glass-button--primary" to={games ? (open ? '/predictions?tab=form' : '/predictions?tab=form#rules') : '/contact-admin'}>{games ? translatePage(open ? "Сделать прогноз" : "Посмотреть правила") : translatePage("Написать отзыв")}<HomeIcon name="chevronRight" /></Link>}
     </div>
     {games ? <div className="home-banner-art home-podium-preview" aria-hidden="true"><span>2</span><span>1</span><span>3</span></div> : guide ? <div className="home-banner-art home-feedback-art" aria-hidden="true"><span className="home-feedback-note"><i /><i /><i /></span><HomeIcon name="contact" /><span className="home-feedback-reply"><i /><i /><i /></span></div> : <div className="home-banner-art home-member-preview" aria-hidden="true">{(['cobalt', 'scarlet', 'mint'] as const).map(color => <span className={`home-member-frame home-member-frame--${color}`} key={color}><AvatarPortrait avatar={{ helmet: color, suit: color, background: color }} /></span>)}</div>}
   </section>;

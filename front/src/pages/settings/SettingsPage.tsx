@@ -4,6 +4,7 @@ import { useState, useEffect, useMemo } from "react";
 import { LanguageSwitch } from '../../components/LanguageSwitch';
 import { useLanguage } from '../../helpers/language';
 import { BackButton } from "../../components/BackButton";
+import { accountSubscription } from '../../helpers/devicePush';
 import { apiRequest } from "../../helpers/api";
 import { CustomSelect } from "../../components/CustomSelect";
 import { hapticSelection, hapticImpact } from "../../helpers/telegram";
@@ -45,6 +46,16 @@ function SettingsPage({ embedded = false }: { embedded?: boolean }) {
   const [reminderSessions, setReminderSessions] = useState(31);
   const [notificationTopicMask, setNotificationTopicMask] = useState(31);
   const [notificationChannel, setNotificationChannel] = useState<Channel | null>(null);
+  const [deviceSubscribed, setDeviceSubscribed] = useState(false);
+  useEffect(() => {
+    let active = true;
+    const check = () => { void accountSubscription().then(sub => {
+      if (active) setDeviceSubscribed(!!sub);
+    }).catch(() => { if (active) setDeviceSubscribed(false); }); };
+    check();
+    window.addEventListener('focus', check);
+    return () => { active = false; window.removeEventListener('focus', check); };
+  }, []);
   const [telegramLinked, setTelegramLinked] = useState(false);
   const [raceRecapEnabled, setRaceRecapEnabled] = useState(false);
   const [resultsSpoiler, setResultsSpoiler] = useState(false);
@@ -148,7 +159,7 @@ function SettingsPage({ embedded = false }: { embedded?: boolean }) {
     timeZone: reminderZone, weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit',
   }).format(date);
   const telegramDelivery = telegramLinked && (notificationChannel === 'telegram' || notificationChannel === null);
-  const pushDelivery = reminderSchedule !== 'unavailable' && reminderSchedule?.push_enabled
+  const pushDelivery = deviceSubscribed && reminderSchedule !== 'unavailable' && reminderSchedule?.push_enabled
     && (notificationChannel === 'web' || notificationChannel === null);
   const delivery = [
     ...(telegramDelivery ? ['Telegram'] : []), ...(pushDelivery ? [t('Push на устройстве')] : []),

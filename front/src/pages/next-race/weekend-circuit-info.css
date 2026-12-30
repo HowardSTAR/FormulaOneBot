@@ -25,6 +25,10 @@
 .circuit-ratings meter::-webkit-meter-optimum-value { background: var(--scale-colour); border-radius: 6px; }
 .circuit-ratings meter::-moz-meter-bar { background: var(--scale-colour); border-radius: 6px; }
 .weekend-page .circuit-source-note, .weekend-page .circuit-history-note { margin-top: 16px; color: var(--design-muted); font-size: .75rem; line-height: 1.6; }
+.weekend-page .circuit-profile-status { margin-bottom: 16px; color: var(--design-ink); font-size: .9375rem; line-height: 1.5; }
+.weekend-page .circuit-metric-date { margin-block: 12px 20px; font-size: .8125rem; }
+.weekend-circuit-info > .circuit-compounds:has(+ .circuit-metric-date) { margin-bottom: 0; }
+.weekend-circuit-info > .circuit-metric-date + .circuit-records { margin-top: 0; }
 .circuit-records { margin-top: 28px; }
 .circuit-record-row { display: grid; grid-template-columns: 7rem minmax(0,1fr); align-items: center; gap: 24px; padding-block: 24px; border-top: 1px solid var(--design-line); }
 .circuit-win-count { display: grid; justify-items: center; align-content: center; gap: 2px; padding: 16px 8px; border: 1px solid var(--design-line); border-radius: 24px; }

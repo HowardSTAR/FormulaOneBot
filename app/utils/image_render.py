@@ -2,9 +2,10 @@ import hashlib
 import io
 import json
 import math
-import urllib
+import urllib.error
+import urllib.request
 import unicodedata
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from io import BytesIO
 from pathlib import Path
 from typing import List, Tuple, Callable
@@ -289,7 +290,9 @@ def _get_online_driver_url(code: str, name: str) -> str | None:
 
     if not _OPENF1_FETCHED:
         _OPENF1_FETCHED = True
+        from app.services.source_budget import wait_turn_sync, rate_limited_sync
         try:
+            wait_turn_sync("api.openf1.org")
             req = urllib.request.Request("https://api.openf1.org/v1/drivers?session_key=latest",
                                          headers={'User-Agent': 'Mozilla/5.0'})
             with urllib.request.urlopen(req, timeout=5) as response:
@@ -303,6 +306,9 @@ def _get_online_driver_url(code: str, name: str) -> str | None:
                             _OPENF1_DRIVERS_CACHE[acronym] = url
                         if full_name:
                             _OPENF1_DRIVERS_CACHE[full_name] = url
+        except urllib.error.HTTPError as e:
+            if e.code == 429:
+                rate_limited_sync("api.openf1.org", e.headers.get('Retry-After'))
         except Exception as e:
             print(f"Ошибка получения ссылок OpenF1: {e}")
 
@@ -725,18 +731,19 @@ def create_f1_style_classification_image(
 
 
 def create_season_image(season: int, races: list[dict]) -> BytesIO:
-    safe_races = races if races else []
-    if not safe_races: safe_races = [
-        {"round": 0, "event_name": bot_text("Нет данных"), "country": "", "date": date.today().isoformat()}]
-
+    from app.utils.bot_calendar import event_tags
+    from app.services.reminder_status import session_phase
+    from app.utils.classification_card import _text
+    now = datetime.now(timezone.utc)
     races_with_dates = []
-    today = date.today()
-    for r in safe_races:
+    for race in races or []:
+        if race.get("is_testing"):
+            continue
         try:
-            rd = date.fromisoformat(r.get("date", ""))
-        except:
-            rd = today
-        races_with_dates.append((r, rd))
+            day = date.fromisoformat(race.get("date") or "")
+        except (ValueError, TypeError):
+            day = None
+        races_with_dates.append((race, day))
 
     temp_img = Image.new("RGB", (100, 100))
     draw_tmp = ImageDraw.Draw(temp_img)
@@ -769,20 +776,18 @@ def create_season_image(season: int, races: list[dict]) -> BytesIO:
         row_idx = i if i < rows_per_col else i - rows_per_col
         row_y = start_y + row_idx * (row_height + line_spacing)
 
-        finished = rd < today
-        fill = (35, 30, 30) if finished else (35, 45, 40)
-        accent = (180, 50, 50) if finished else (50, 180, 100)
-
-        draw.rounded_rectangle((col_x, row_y, col_x + col_width, row_y + row_height), radius=20, fill=fill)
-        draw.rounded_rectangle((col_x, row_y, col_x + 10, row_y + row_height), radius=20, fill=accent)
-
-        round_text = f"{int(r.get('round', 0)):02d}"
-        ev = r.get("event_name", "")
-        dt = rd.strftime("%d.%m")
-
-        draw.text((col_x + 25, row_y + 35), round_text, font=FONT_ROW, fill=(100, 100, 120))
-        draw.text((col_x + 100, row_y + 35), ev, font=FONT_ROW, fill=(255, 255, 255))
-        draw.text((col_x + col_width - 120, row_y + 35), dt, font=FONT_ROW, fill=(200, 200, 200))
+        phase, _ = session_phase(r, "race", now)
+        finished = phase == "finished" or (phase == "unknown" and rd and rd < now.date())
+        accent = "#99a6bb" if finished else "#50d292"
+        if phase in ("cancelled", "postponed"):
+            accent = "#ff7974"
+        draw.rounded_rectangle((col_x, row_y, col_x + col_width, row_y + row_height), radius=20, fill=CARD_BG_COLOR)
+        draw.rounded_rectangle((col_x, row_y, col_x + 10, row_y + row_height), radius=5, fill=accent)
+        dt = rd.strftime("%d.%m") if rd else "—"
+        _text(draw, (col_x + 24, row_y + 34), f"{int(r.get('round') or 0):02d}", 42, 62, "#c8cfda", True)
+        _text(draw, (col_x + 98, row_y + 14), r.get("event_name") or "—", 41, col_width-270, bold=True)
+        _text(draw, (col_x + 98, row_y + 65), event_tags(r, now, show_phase=True), 27, col_width-270, accent)
+        _text(draw, (col_x + col_width - 24, row_y + 34), dt, 42, 132, "#e5e9f2", True, "rt")
 
     buf = BytesIO()
     img.save(buf, format="PNG")

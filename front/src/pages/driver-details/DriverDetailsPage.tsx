@@ -13,22 +13,22 @@ import { PageFeedback } from "../../components/PageFeedback";
 import { getFlagUrlForNationality, nationalityLabel } from "../../constants/flags";
 
 type SeasonStats = {
-  position: number;
-  points: number;
+  position: number | null;
+  points: number | null;
   grand_prix_races: number;
   grand_prix_points: number;
   grand_prix_wins: number;
   grand_prix_podiums: number;
   grand_prix_poles: number;
   grand_prix_top10s: number;
-  fastest_laps: number;
+  fastest_laps: number | null;
   dnfs: number;
-  sprint_races: number;
-  sprint_points: number;
-  sprint_wins: number;
-  sprint_podiums: number;
-  sprint_poles: number;
-  sprint_top10s: number;
+  sprint_races: number | null;
+  sprint_points: number | null;
+  sprint_wins: number | null;
+  sprint_podiums: number | null;
+  sprint_poles: number | null;
+  sprint_top10s: number | null;
 };
 
 type CareerStats = {
@@ -161,7 +161,7 @@ function DriverDetailsPage() {
     </header>
     <dl className="entrant-season-summary" aria-label={translatePage("Сезон {{0}}", [(data.season)])}>
       <StatRow label={translatePage("Место в зачёте")} value={ss.position || '—'} />
-      <StatRow label={translatePage("Очки сезона")} value={ss.points} />
+      <StatRow label={translatePage("Очки сезона")} value={ss.points ?? translatePage('Уточняется')} />
       <StatRow label={translatePage("Победы в Гран-при")} value={ss.grand_prix_wins} />
     </dl>
     <EntrantSections />
@@ -176,16 +176,16 @@ function DriverDetailsPage() {
         <dl>
           <StatRow label={translatePage("Очки в Гран-при")} value={ss.grand_prix_points} />
           <StatRow label={translatePage("Поулы")} value={ss.grand_prix_poles} />
-          <StatRow label={translatePage("Быстрые круги")} value={ss.fastest_laps} />
+          <StatRow label={translatePage("Быстрые круги")} value={ss.fastest_laps ?? translatePage('Уточняется')} />
           <StatRow label={translatePage("Сходы")} value={ss.dnfs} />
         </dl>
-        {ss.sprint_races > 0 && <details className="entrant-sprints"><summary>{translatePage("Спринты ")}<span>{entrantValue(ss.sprint_points)}{translatePage(" очк.")}</span></summary><dl>
-          <StatRow label={translatePage("Спринты")} value={ss.sprint_races} />
-          <StatRow label={translatePage("Очки в спринтах")} value={ss.sprint_points} />
-          <StatRow label={translatePage("Победы")} value={ss.sprint_wins} />
-          <StatRow label={translatePage("Подиумы")} value={ss.sprint_podiums} />
-          <StatRow label={translatePage("Поулы")} value={ss.sprint_poles} />
-          <StatRow label={translatePage("Финиши в топ-10")} value={ss.sprint_top10s} />
+        {ss.sprint_races == null ? <p role="status">{translatePage('Спринты')} · {translatePage('Данные уточняются')}</p> : ss.sprint_races > 0 && <details className="entrant-sprints"><summary>{translatePage("Спринты ")}<span>{entrantValue(ss.sprint_points)}{translatePage(" очк.")}</span></summary><dl>
+          <StatRow label={translatePage("Спринты")} value={ss.sprint_races ?? translatePage('Уточняется')} />
+          <StatRow label={translatePage("Очки в спринтах")} value={ss.sprint_points ?? translatePage('Уточняется')} />
+          <StatRow label={translatePage("Победы")} value={ss.sprint_wins ?? translatePage('Уточняется')} />
+          <StatRow label={translatePage("Подиумы")} value={ss.sprint_podiums ?? translatePage('Уточняется')} />
+          <StatRow label={translatePage("Поулы")} value={ss.sprint_poles ?? translatePage('Уточняется')} />
+          <StatRow label={translatePage("Финиши в топ-10")} value={ss.sprint_top10s ?? translatePage('Уточняется')} />
         </dl></details>}
       </section>
       <section className="entrant-stat-section" aria-labelledby="entrant-career-title">

@@ -8,10 +8,17 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
+# In seconds after worker startup. Keep the 24h and 6h phases distinct on
+# subsequent days too, and run retention even on workers restarted daily.
+START_OFFSETS = {
+    'backup': 7, 'champions': 83, 'warmup_sessions': 137,
+    'auth_retention': 191, 'delivery_retention': 251, 'pirelli_motorsport': 367,
+}
+
 
 async def run(*, broadcast_only: bool = False):
     import logging
-    from datetime import datetime, timezone
+    from datetime import datetime, timedelta, timezone
 
     import aiohttp
     from aiogram import Bot
@@ -45,6 +52,7 @@ async def run(*, broadcast_only: bool = False):
     from app.utils.process_lock import ProcessLock
 
     logging.basicConfig(level=logging.INFO, format='%(asctime)s | %(levelname)s | %(name)s | %(message)s')
+    logging.getLogger('apscheduler.executors').setLevel(logging.WARNING)
     settings = get_settings()
     instance = uuid.uuid4().hex
     stop = asyncio.Event()
@@ -128,6 +136,8 @@ async def run(*, broadcast_only: bool = False):
                 for name, interval, function, args, kwargs, immediate in jobs:
                     await operations.register_job(name, interval)
                     options = {'next_run_time': started} if immediate else {}
+                    if name in START_OFFSETS:
+                        options['next_run_time'] = started + timedelta(seconds=START_OFFSETS[name])
                     scheduler.add_job(tracked, 'interval', seconds=interval, id=name,
                         args=[name, function, args, kwargs], max_instances=1, coalesce=True,
                         misfire_grace_time=60, **options)
@@ -157,9 +167,15 @@ async def run(*, broadcast_only: bool = False):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--check', action='store_true', help='Probe the persisted worker heartbeat')
+    parser.add_argument('--diagnostics', action='store_true', help='Print job, disk and source health as JSON')
     parser.add_argument('--broadcast-only', action='store_true',
                         help='Deliver confirmed broadcasts without running scheduled notifications')
     args = parser.parse_args()
+    if args.diagnostics:
+        import json
+        from app.services.operations import diagnostics
+        print(json.dumps(asyncio.run(diagnostics())))
+        return
     if args.check:
         from app.db import DB_PATH
         from app.services.operations import worker_ready

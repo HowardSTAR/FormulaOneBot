@@ -18,6 +18,7 @@ type TelegramWebApp = {
   isVerticalSwipesEnabled?: boolean;
   disableVerticalSwipes?: () => void;
   enableVerticalSwipes?: () => void;
+  BackButton?: { show(): void; hide(): void; onClick(callback: () => void): void; offClick(callback: () => void): void };
   setHeaderColor?: (color: string) => void;
   setBackgroundColor?: (color: string) => void;
 };
@@ -82,7 +83,7 @@ export function initTelegram(): boolean {
   try {
     tg.ready?.();
     tg.expand?.();
-    const bgColor = "#0b0d12";
+    const bgColor = document.documentElement.dataset.theme === 'dark' ? '#141518' : '#f5f5f7';
     tg.setHeaderColor?.(bgColor);
     tg.setBackgroundColor?.(bgColor);
   } catch (e) {
@@ -103,4 +104,14 @@ export function initTelegram(): boolean {
     console.warn("Telegram fullscreen setup error", e);
   }
   return true;
+}
+
+export function bindTelegramBack(show: boolean, back: () => void) {
+  const app = getTelegramWebApp();
+  const button = app?.BackButton;
+  if (!app?.initData || !button || !app.isVersionAtLeast?.('6.1')) return;
+  if (!show) { button.hide(); return; }
+  button.onClick(back);
+  button.show();
+  return () => { button.offClick(back); button.hide(); };
 }

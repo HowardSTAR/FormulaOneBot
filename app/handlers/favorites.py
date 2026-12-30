@@ -5,6 +5,10 @@ from aiogram import Router, F
 from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton, CallbackQuery, Message
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 from aiogram.filters import Command
+from aiogram.fsm.context import FSMContext
+
+from app.utils.bot_dialogs import close_prompt, open_privately
+from app.utils.safe_send import safe_answer_callback
 
 from app.db import (
     get_favorite_drivers, add_favorite_driver, remove_favorite_driver,
@@ -13,6 +17,7 @@ from app.db import (
 from app.f1_data import get_driver_standings_async, get_constructor_standings_async, sort_standings_zero_last
 
 router = Router()
+router.callback_query.filter((F.message.chat.type == "private") | (F.data == "close_menu"))
 
 
 # --- ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ ---
@@ -106,6 +111,8 @@ async def _build_teams_keyboard(telegram_id: int) -> tuple[InlineKeyboardMarkup,
 @router.message(F.text == "⭐ Избранное")
 @router.message(Command("favorites"))
 async def cmd_favorites(message: Message):
+    if message.chat.type != "private":
+        return await open_privately(message, "favorites")
     kb = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text=bot_text("👤 Пилоты"), callback_data="fav_drivers")],
         [InlineKeyboardButton(text=bot_text("🏎 Команды"), callback_data="fav_teams")],
@@ -116,6 +123,7 @@ async def cmd_favorites(message: Message):
 
 @router.callback_query(F.data == "fav_main")
 async def cb_fav_main(call: CallbackQuery):
+    await safe_answer_callback(call)
     kb = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text=bot_text("👤 Пилоты"), callback_data="fav_drivers")],
         [InlineKeyboardButton(text=bot_text("🏎 Команды"), callback_data="fav_teams")],
@@ -126,18 +134,21 @@ async def cb_fav_main(call: CallbackQuery):
 
 @router.callback_query(F.data == "fav_drivers")
 async def cb_fav_drivers(call: CallbackQuery):
+    await safe_answer_callback(call)
     markup, text = await _build_drivers_keyboard(call.from_user.id)
     await call.message.edit_text(text=text, reply_markup=markup, parse_mode="Markdown")
 
 
 @router.callback_query(F.data == "fav_teams")
 async def cb_fav_teams(call: CallbackQuery):
+    await safe_answer_callback(call)
     markup, text = await _build_teams_keyboard(call.from_user.id)
     await call.message.edit_text(text=text, reply_markup=markup, parse_mode="Markdown")
 
 
 @router.callback_query(F.data.startswith("toggle_driver_"))
 async def cb_toggle_driver(call: CallbackQuery):
+    await safe_answer_callback(call)
     code = call.data.replace("toggle_driver_", "")
     user_id = call.from_user.id
 
@@ -156,6 +167,7 @@ async def cb_toggle_driver(call: CallbackQuery):
 
 @router.callback_query(F.data.startswith("toggle_team_"))
 async def cb_toggle_team(call: CallbackQuery):
+    await safe_answer_callback(call)
     team_name = call.data.replace("toggle_team_", "")
     user_id = call.from_user.id
 
@@ -173,6 +185,7 @@ async def cb_toggle_team(call: CallbackQuery):
 # 1. Спрашиваем про пилотов
 @router.callback_query(F.data == "ask_clear_drivers")
 async def ask_clear_drivers(call: CallbackQuery):
+    await safe_answer_callback(call)
     kb = InlineKeyboardMarkup(inline_keyboard=[
         [
             InlineKeyboardButton(text=bot_text("✅ Да, удалить"), callback_data="confirm_clear_drivers", style="danger"),
@@ -199,6 +212,7 @@ async def confirm_clear_drivers(call: CallbackQuery):
 # 3. Спрашиваем про команды
 @router.callback_query(F.data == "ask_clear_teams")
 async def ask_clear_teams(call: CallbackQuery):
+    await safe_answer_callback(call)
     kb = InlineKeyboardMarkup(inline_keyboard=[
         [
             InlineKeyboardButton(text=bot_text("✅ Да, удалить"), callback_data="confirm_clear_teams", style="danger"),
@@ -223,5 +237,12 @@ async def confirm_clear_teams(call: CallbackQuery):
 
 
 @router.callback_query(F.data == "close_menu")
-async def cb_close_menu(call: CallbackQuery):
-    await call.message.delete()
+async def cb_close_menu(call: CallbackQuery, state: FSMContext):
+    # Older year prompts used the same close button as the generic menu.
+    from app.handlers.drivers import DriversYearState
+    from app.handlers.teams import TeamsYearState
+    rows = call.message.reply_markup.inline_keyboard if call.message.reply_markup else []
+    buttons = [button.callback_data or "" for row in rows for button in row]
+    states = [item for key, item in (("drivers_current_", DriversYearState.year), ("teams_current_", TeamsYearState.year))
+              if any(button.startswith(key) for button in buttons)]
+    await close_prompt(call, state, *states)

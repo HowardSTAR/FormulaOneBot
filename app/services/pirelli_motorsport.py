@@ -16,15 +16,17 @@ import subprocess
 import tempfile
 import unicodedata
 from collections import Counter
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
 
 import httpx
 from lxml import html
+from lxml.etree import ParserError
 from PIL import Image, ImageOps
 
 from app.db import db
+from app.services.source_budget import CoolingDown, cooldowns, rate_limited, wait_turn
 from app.utils.process_lock import ProcessLock
 
 INTERVAL = 21600
@@ -46,9 +48,10 @@ def snapshot_path() -> Path:
     return db.db_path.parent / 'pirelli-motorsport.json'
 
 
-def read_snapshot() -> dict:
+def read_snapshot(directory: Path | None = None) -> dict:
     try:
-        data = json.loads(snapshot_path().read_text())
+        path = snapshot_path() if directory is None else directory / 'pirelli-motorsport.json'
+        data = json.loads(path.read_text())
         return data if isinstance(data, dict) and data.get('version') == VERSION and isinstance(data.get('stages'), dict) else {'version': VERSION, 'stages': {}, 'articles': {}}
     except (OSError, ValueError):
         return {'version': VERSION, 'stages': {}, 'articles': {}}
@@ -68,27 +71,11 @@ def write_snapshot(data: dict) -> None:
     temporary.replace(path)
 
 
-class SourceThrottle:
-    """Share one request budget across the parallel history lookups in a refresh."""
-    def __init__(self):
-        self.lock = asyncio.Lock()
-        self.next_request = 0.0
-
-    async def __call__(self, request: httpx.Request) -> None:
-        if request.url.host != 'api.jolpi.ca':
-            return
-        async with self.lock:
-            loop = asyncio.get_running_loop()
-            delay = self.next_request - loop.time()
-            if delay > 0:
-                await asyncio.sleep(delay)
-            self.next_request = loop.time() + .6
-
-
 async def fetch(client: httpx.AsyncClient, url: str, limit: int = 3_000_000) -> bytes:
     parsed = urlsplit(url)
     if parsed.scheme != 'https' or parsed.hostname not in HOSTS or parsed.port not in (None, 443) or parsed.username or parsed.password:
         raise ValueError('Untrusted motorsport source')
+    await wait_turn(parsed.hostname)
     # Do not follow an allowlisted site's redirect onto an untrusted host.
     async with client.stream('GET', url, follow_redirects=False) as response:
         response.raise_for_status()
@@ -270,7 +257,8 @@ async def circuit_records(client: httpx.AsyncClient, season: int, round_num: int
             raise ValueError('Circuit history pagination limit exceeded')
         return [r for r in races if (int(r['season']), int(r['round'])) < (season, round_num)]
 
-    races, fastest = await asyncio.gather(history('results/1'), history('fastest/1/results'))
+    races = await history('results/1')
+    fastest = await history('fastest/1/results')
     if not races:
         return None
     def winners(key: str) -> dict:
@@ -302,6 +290,72 @@ async def refresh_profiles(season: int | None = None) -> None:
         await _refresh_profiles(season)
 
 
+def _updated(profile: dict) -> list[str]:
+    return [value for value in (profile.get('compoundsUpdated') or profile.get('published'),
+                                profile.get('ratingsUpdated') or profile.get('ratingPublished'),
+                                profile.get('recordsUpdated')) if value]
+
+
+def _stamp(value: str | None) -> float:
+    try:
+        dt = datetime.fromisoformat(value)
+        return dt.replace(tzinfo=dt.tzinfo or timezone.utc).timestamp()
+    except (ValueError, TypeError, OSError, OverflowError):
+        return 0
+
+
+def _state(profile: dict, stale=False) -> str:
+    fields = [profile.get('compounds'), profile.get('ratings'), profile.get('recordsUpdated')]
+    if not any(fields):
+        return 'empty'
+    return 'complete' if all(fields) and not stale else 'partial'
+
+
+def source_status(directory: Path | None = None) -> dict:
+    """Expose counts, ages and round numbers only, never provider errors or URLs."""
+    data = read_snapshot(directory)
+    stages = data['stages']
+    season = data.get('season') or max((p.get('season', 0) for p in stages.values()), default=None)
+    rounds = data.get('rounds', [p['round'] for p in stages.values() if p.get('season') == season and p.get('round')])
+    now = datetime.now(timezone.utc).timestamp()
+    expired = now - _stamp(data.get('checked')) > INTERVAL * 2
+    affected = set(data.get('affectedRounds', rounds if data.get('errors') else []))
+    ages = []
+    available = False
+    for number in rounds:
+        profile = stages.get(f'{season}:{number}', {})
+        state = _state(profile, expired)
+        available |= state != 'empty'
+        if state != 'complete':
+            affected.add(number)
+        ages.extend(max(0, int(now - _stamp(value))) for value in _updated(profile) if _stamp(value))
+    return {'season': season, 'checked': data.get('checked'), 'affected_rounds': sorted(affected),
+            'oldest_age_seconds': max(ages, default=None), 'errors_count': len(data.get('errors', [])),
+            'state': 'empty' if not available else 'partial' if affected or data.get('errors') else 'complete'}
+
+
+def _parse_article(body: bytes, schedule: list, season: int) -> list[dict]:
+    tree, meta, paragraphs = article_document(body)
+    if not meta:
+        raise ValueError('Pirelli article metadata is unavailable')
+    published = str(meta.get('datePublished', ''))
+    if not published.startswith(str(season)) or not str(meta.get('inLanguage', '')).startswith('en'):
+        return []
+    matches = []
+    for event in schedule:
+        exact = article_matches(meta, event, season)
+        compounds = compound_selection(paragraphs, event, exact, season)
+        if not exact and not compounds:
+            continue
+        preview = None
+        if exact:
+            previews = tree.xpath('//a[contains(translate(@data-filename,"ABCDEFGHIJKLMNOPQRSTUVWXYZ","abcdefghijklmnopqrstuvwxyz"),"preview")]/@data-sourcepath')
+            preview = next((u for u in previews if re.search(r'preview[-_]en\.(?:jpg|png)', u, re.I) and 'visual' not in u.lower()), None)
+        matches.append({'round': event['round'], 'compounds': compounds, 'published': published,
+                        'modified': str(meta.get('dateModified', published)), 'preview': preview})
+    return matches
+
+
 async def _refresh_profiles(season: int | None = None) -> None:
     from app.f1_data import get_season_schedule_short_async
     now = datetime.now(timezone.utc)
@@ -310,89 +364,125 @@ async def _refresh_profiles(season: int | None = None) -> None:
     if not schedule:
         raise RuntimeError('Pirelli refresh needs the season schedule')
     data = read_snapshot()
-    errors = []
-    async with httpx.AsyncClient(timeout=20, event_hooks={'request': [SourceThrottle()]}, headers={'User-Agent': 'TurboTears/1.0 (circuit facts; official sources)'}) as client:
+    events = {event['round']: event for event in schedule}
+    # Revisions invalidate both parsed article matches and old round identities.
+    identity = hashlib.sha256(json.dumps([(season, n, e['event_name'], e['location'])
+                                          for n, e in events.items()]).encode()).hexdigest()
+    for number, event in events.items():
+        key = f'{season}:{number}'
+        if data['stages'].get(key, {}).get('eventName') != event['event_name']:
+            data['stages'][key] = dict(season=season, round=number, eventName=event['event_name'],
+                                       name=event['location'], ratings=[], compounds=[], sources=[])
+    errors, affected = [], set()
+    retry = data.setdefault('retryAt', {})
+    if data.get('recordsRetryAt'):
+        retry.setdefault('api.jolpi.ca', data['recordsRetryAt'])
+    retry.update(cooldowns(db.db_path.parent))
+    blocked = {host for host, until in retry.items() if _stamp(until) > now.timestamp()}
+    press, images, history = 'press.pirelli.com', 'content.presspage.com', 'api.jolpi.ca'
+
+    async def failure(exc, host, rounds):
+        affected.update(rounds)
+        if isinstance(exc, CoolingDown):
+            retry[host] = exc.until.isoformat()
+            blocked.add(host)
+        elif isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code == 429:
+            until = await rate_limited(host, exc.response.headers.get('Retry-After'))
+            retry[host] = datetime.fromtimestamp(until, timezone.utc).isoformat()
+            blocked.add(host)
+        code = exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else type(exc).__name__
+        errors.append(f'{host} {code}')
+
+    issues = (httpx.HTTPError, ValueError, KeyError, TypeError, RuntimeError, subprocess.SubprocessError, OSError, ParserError)
+    async with httpx.AsyncClient(timeout=20, headers={'User-Agent': 'TurboTears/1.0 (circuit facts; official sources)'}) as client:
         urls = []
-        for index in (f'https://press.pirelli.com/?h=1&t={season}%20tyre%20compound%20choices', 'https://press.pirelli.com/?h=1&t=Formula%201'):
-            tree = html.fromstring(await fetch(client, index))
-            urls.extend(tree.xpath('//a[contains(@class,"text_latestnews_more")]/@href'))
-        if not urls:
+        if press in blocked:
+            errors.append(f'{press} waiting for Retry-After')
+            affected.update(events)
+        else:
+            for index in (f'https://press.pirelli.com/?h=1&t={season}%20tyre%20compound%20choices', 'https://press.pirelli.com/?h=1&t=Formula%201'):
+                try:
+                    tree = html.fromstring(await fetch(client, index))
+                    urls.extend(tree.xpath('//a[contains(@class,"text_latestnews_more")]/@href'))
+                except issues as exc:
+                    await failure(exc, press, events)
+                    if press in blocked:
+                        break
+        if not urls and not errors:
             raise RuntimeError('Pirelli publication index contains no article links')
         articles = data.setdefault('articles', {})
+        # Store only extracted matches. Keep erroring articles eligible on the
+        # next run. Images may be amended without changing the article date.
+        cache = {url: row for url, row in data.get('articleCache', {}).items()
+                 if row.get('identity') == identity and now.timestamp() - _stamp(row.get('checked')) < 86400}
         for url in list(dict.fromkeys(urls))[:60]:
+            if press in blocked:
+                break
             try:
-                tree, meta, paragraphs = article_document(await fetch(client, url))
-                if not meta:
-                    raise ValueError('Pirelli article metadata is unavailable')
-                published = str(meta.get('datePublished', ''))
-                if not published.startswith(str(season)) or meta.get('inLanguage', '').startswith('en') is False:
+                if url not in cache:
+                    matches = _parse_article(await fetch(client, url), schedule, season)
+                    cache[url] = {'identity': identity, 'matches': matches, 'checked': now.isoformat()}
+            except issues as exc:
+                await failure(exc, press, events)
+                continue
+            for match in cache[url]['matches']:
+                number = match['round']
+                event = events[number]
+                profile = data['stages'][f'{season}:{number}']
+                published = match['published']
+                if match['compounds'] and published >= profile.get('published', ''):
+                    profile.update(compounds=match['compounds'], published=published, compoundSource=url,
+                                   compoundsUpdated=cache[url]['checked'])
+                if not match['preview'] or published < profile.get('ratingPublished', ''):
                     continue
-                for event in schedule:
-                    exact = article_matches(meta, event, season)
-                    compounds = compound_selection(paragraphs, event, exact, season)
-                    if not exact and not compounds:
-                        continue
-                    key = f"{season}:{event['round']}"
-                    profile = data['stages'].setdefault(key, {'season': season, 'round': event['round'], 'eventName': event['event_name'], 'name': event['location'], 'ratings': [], 'compounds': [], 'sources': []})
-                    # Event identity must agree even if a calendar has been revised.
-                    if profile['eventName'] != event['event_name']:
-                        profile.clear()
-                        profile.update(season=season, round=event['round'], eventName=event['event_name'], name=event['location'], ratings=[], compounds=[], sources=[])
-                    if compounds and published >= profile.get('published', ''):
-                        profile.update(compounds=compounds, published=published, compoundSource=url)
-                    if exact:
-                        previews = tree.xpath('//a[contains(translate(@data-filename,"ABCDEFGHIJKLMNOPQRSTUVWXYZ","abcdefghijklmnopqrstuvwxyz"),"preview")]/@data-sourcepath')
-                        previews = [u for u in dict.fromkeys(previews) if re.search(r'preview[-_]en\.(?:jpg|png)', u, re.I) and 'visual' not in u.lower()]
-                        signature = str(meta.get('dateModified', published))
-                        if previews and published >= profile.get('ratingPublished', ''):
-                            image_body = await fetch(client, previews[0], 8_000_000)
-                            signature = f'{VERSION}:{signature}:{hashlib.sha256(image_body).hexdigest()}'
-                            if articles.get(url) == signature:
-                                continue
-                            try:
-                                values = await asyncio.to_thread(parse_infographic, image_body, season, [event['location'], event['event_name'].replace(' Grand Prix', '')])
-                                for optional in ('pressures', 'pitLoss'):
-                                    if optional not in values:
-                                        profile.pop(optional, None)
-                                profile.update(values, ratingSource=url, ratingPublished=published)
-                                articles[url] = signature
-                            except (ValueError, RuntimeError, subprocess.SubprocessError, OSError) as exc:
-                                errors.append(f'{url}: {exc}')
-            except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
-                errors.append(f'{url}: {exc}')
-        # Every round is warmed automatically. Completed-round history is stable;
-        # future rounds are refreshed daily in case this circuit hosts two races.
+                host = urlsplit(match['preview']).hostname
+                if host not in HOSTS:
+                    errors.append('Untrusted preview source')
+                    affected.add(number)
+                    continue
+                if host in blocked:
+                    affected.add(number)
+                    if not any(host in error for error in errors):
+                        errors.append(f'{host} waiting for Retry-After')
+                    continue
+                try:
+                    image_body = await fetch(client, match['preview'], 8_000_000)
+                    signature = f"{VERSION}:{match['modified']}:{hashlib.sha256(image_body).hexdigest()}"
+                    if articles.get(url) != signature or profile.get('ratingSource') != url or not profile.get('ratings'):
+                        values = await asyncio.to_thread(parse_infographic, image_body, season,
+                            [event['location'], event['event_name'].replace(' Grand Prix', '')])
+                        for optional in ('pressures', 'pitLoss'):
+                            if optional not in values:
+                                profile.pop(optional, None)
+                        profile.update(values, ratingSource=url, ratingPublished=published)
+                        articles[url] = signature
+                    profile['ratingsUpdated'] = now.isoformat()
+                except issues as exc:
+                    await failure(exc, host, [number])
+        data['articleCache'] = cache
+
         priority = sorted(schedule, key=lambda e: (abs((datetime.fromisoformat(e['date']).date() - now.date()).days), -e['round']))
         for event in priority:
-            if data.get('recordsRetryAt') and datetime.fromisoformat(data['recordsRetryAt']) > now:
-                errors.append('Circuit history is waiting for source Retry-After')
-                break
-            key = f"{season}:{event['round']}"
-            existing = data['stages'].get(key, {})
-            updated = existing.get('recordsUpdated')
+            number = event['round']
+            profile = data['stages'][f'{season}:{number}']
             ttl = 7 * 86400 if event.get('date', '') < now.date().isoformat() else 86400
-            if updated and existing.get('eventName') == event['event_name'] and (now - datetime.fromisoformat(updated)).total_seconds() < ttl:
+            if now.timestamp() - _stamp(profile.get('recordsUpdated')) < ttl:
+                continue
+            if history in blocked:
+                affected.add(number)
+                if not any(history in error for error in errors):
+                    errors.append(f'{history} waiting for Retry-After')
                 continue
             try:
-                records = await circuit_records(client, season, event['round'])
+                records = await circuit_records(client, season, number)
                 if records:
-                    profile = data['stages'].setdefault(key, {'season': season, 'round': event['round'], 'eventName': event['event_name'], 'ratings': [], 'compounds': [], 'sources': []})
-                    if profile.get('eventName') != event['event_name']:
-                        profile.clear()
-                        profile.update(season=season, round=event['round'], eventName=event['event_name'], ratings=[], compounds=[])
                     profile.update(records, recordsUpdated=now.isoformat())
-            except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
-                errors.append(f'history {key}: {exc}')
-                if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code == 429:
-                    retry = exc.response.headers.get('Retry-After', '3600')
-                    seconds = min(86400, max(60, int(retry))) if retry.isdigit() and len(retry) < 7 else 3600
-                    data['recordsRetryAt'] = (now + timedelta(seconds=seconds)).isoformat()
-                    break
-    data.update(checked=now.isoformat(), errors=errors[-20:])
+            except issues as exc:
+                await failure(exc, history, [number])
+    data.update(checked=now.isoformat(), errors=errors[-20:], affectedRounds=sorted(affected), season=season,
+                rounds=list(events), recordsRetryAt=retry.get(history))
     write_snapshot(data)
     if errors:
-        # The worker's operations view must report a partial failure, rather than
-        # marking an OCR/transport failure as a successful automatic update.
         raise RuntimeError(f'Pirelli refresh partially failed: {"; ".join(errors[:3])}')
 
 
@@ -404,18 +494,22 @@ async def get_profile(season: int, round_num: int) -> dict:
     event = next((e for e in schedule if e['round'] == round_num), None)
     data = read_snapshot()
     profile = data['stages'].get(f'{season}:{round_num}')
-    if not event or not profile or profile.get('eventName') != event['event_name']:
-        return {'status': 'unavailable', 'season': season, 'round': round_num, 'profile': None}
+    if not event or not profile or profile.get('eventName') != event['event_name'] or _state(profile) == 'empty':
+        return {'status': 'unavailable', 'dataStatus': 'empty', 'season': season, 'round': round_num, 'profile': None}
     profile = dict(profile)
     profile['sources'] = [{'title': title, 'href': profile[key]} for key, title in [('compoundSource', 'Pirelli · выбор составов'), ('ratingSource', 'Pirelli · профиль трассы'), ('historySource', 'Jolpica · история гонок на этой трассе')] if profile.get(key)]
     checked = data.get('checked')
-    try:
-        stale = bool(data.get('errors')) or not checked or (datetime.now(timezone.utc) - datetime.fromisoformat(checked)).total_seconds() > INTERVAL * 2
-    except (ValueError, TypeError):
-        stale = True
+    age = datetime.now(timezone.utc).timestamp() - _stamp(checked)
+    affected = data.get('affectedRounds')
+    stale = (age > INTERVAL * 2 or data.get('season', season) != season or
+             bool(data.get('errors') and (affected is None or round_num in affected)))
+    profile.setdefault('ratings', [])
+    profile.setdefault('compounds', [])
     profile['stale'] = stale
-    profile['updatedAt'] = checked
-    return {'status': 'stale' if stale else 'ok', 'season': season, 'round': round_num, 'profile': profile}
+    profile['dataStatus'] = _state(profile, stale)
+    profile['updatedAt'] = max(_updated(profile), key=_stamp, default=None)
+    return {'status': 'stale' if stale else 'ok', 'dataStatus': profile['dataStatus'],
+            'season': season, 'round': round_num, 'profile': profile}
 
 
 def main():

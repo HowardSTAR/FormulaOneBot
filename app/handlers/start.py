@@ -19,7 +19,14 @@ async def cmd_start(message: Message, state: FSMContext):
         return
     await state.clear()
     user_id = await get_or_create_user(message.from_user.id)
-    argument = (getattr(message, 'text', None) or '').partition(' ')[2].strip()
+    parts = (getattr(message, "text", None) or getattr(message, "caption", None) or "").split(maxsplit=1)
+    argument = parts[1].strip() if len(parts) == 2 else ""
+    if argument == "settings":
+        from app.handlers.settings import cmd_settings
+        return await cmd_settings(message, state)
+    if argument == "favorites":
+        from app.handlers.favorites import cmd_favorites
+        return await cmd_favorites(message)
     if argument.startswith('share_'):
         from app.services.engagement import arrival, public_share
         from app.utils.mini_app_links import mini_app_button

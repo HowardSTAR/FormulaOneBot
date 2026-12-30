@@ -1,4 +1,3 @@
-import { useLanguage as usePageLanguage } from '../helpers/language';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { AUTH_CHANGED_EVENT, useAuthState } from '../helpers/auth';
@@ -23,8 +22,7 @@ const destinations = [
 ] as const;
 
 export function HomeDock() {
-  const { t: translatePage } = usePageLanguage();
-  const { t } = useLanguage();
+  const { t: translatePage } = useLanguage();
   const { pathname, search } = useLocation();
   const mobile = useMediaQuery('(max-width: 899px)');
   const allowed = !/^\/(admin|race-game|reaction-game|reflex-grid-game)(\/|$)/.test(pathname);
@@ -77,6 +75,6 @@ export function HomeDock() {
         <button type="button" className="home-dock-close" onClick={() => { setHidden(true); close(); }} aria-label={translatePage("Скрыть подсказку")}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6" /></svg></button>
       </div>}
     </aside>}
-    <GlassSwitch className="home-dock-nav" label={t('Основная навигация')} selected={selected} items={destinations.map(item => ({ ...item, label: t(item.label), state: item.id === 'menu' ? { menuFrom: pathname + search } : undefined }))} />
+    <GlassSwitch className="home-dock-nav" label={translatePage('Основная навигация')} selected={selected} items={destinations.map(item => ({ ...item, label: translatePage(item.label), caption: translatePage(({ home: 'Главная', calendar: 'Этапы', predictions: 'Прогноз', community: 'Клуб', menu: 'Меню' })[item.id]), state: item.id === 'menu' ? { menuFrom: pathname + search } : undefined }))} />
   </div>;
 }

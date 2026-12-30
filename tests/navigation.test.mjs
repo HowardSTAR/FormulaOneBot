@@ -9,17 +9,17 @@ test('Guest has all public sections but no protected links', () => {
   for (const path of ['/history','/drivers','/constructors','/season','/compare','/predictions','/wiki','/reaction-game','/reflex-grid-game','/race-game','/contact-admin']) assert.ok(values.includes(path), path);
   for (const path of ['/notifications','/favorites','/voting','/settings','/admin','/prediction-analytics']) assert.ok(!values.includes(path), path);
 });
-test('Email account opens personal features through My profile', () => {
+test('Email accounts get the same personal links as Telegram accounts', () => {
   const values = paths({signedIn:true, personalized:false, role:'user'});
   assert.ok(values.includes('/profile'));
-  assert.ok(!values.includes('/settings'));
-  assert.ok(!values.includes('/notifications'));
-  assert.ok(!values.includes('/favorites'));
+  for (const path of ['/settings','/notifications','/favorites','/voting']) assert.ok(values.includes(path), path);
+  const desktop = desktopLinks(navigationFor({signedIn:true, personalized:false, role:'user'}));
+  for (const path of ['/settings','/notifications','/favorites','/voting']) assert.ok(desktop.some(link => link.to === path));
 });
 test('Telegram member gets personal sections, not administration', () => {
   const values = paths({signedIn:true, personalized:true, role:'user'});
   for (const path of ['/profile','/notifications','/voting']) assert.ok(values.includes(path));
-  for (const path of ['/settings','/favorites']) assert.ok(!values.includes(path));
+  for (const path of ['/settings','/favorites']) assert.ok(values.includes(path));
   assert.ok(!values.includes('/admin'));
   assert.ok(!values.includes('/prediction-analytics'));
 });
@@ -70,7 +70,7 @@ for (const auth of [
   assert.equal(new Set(values).size, values.length);
   for (const path of ['/','/season','/predictions','/compare','/history','/community','/?view=games','/?view=guide','/?view=subscription','/contact-admin','/account']) assert.ok(values.includes(path), path);
   for (const path of ['/settings','/profile']) assert.equal(values.includes(path), auth.signedIn, path);
-  for (const path of ['/notifications','/favorites','/voting']) assert.equal(values.includes(path), auth.personalized, path);
+  for (const path of ['/notifications','/favorites','/voting']) assert.equal(values.includes(path), auth.signedIn, path);
   const isAdmin = ['admin','superadmin'].includes(auth.role);
   assert.equal(Boolean(nav.management), isAdmin);
   for (const path of ['/admin','/prediction-analytics']) assert.equal(values.includes(path), isAdmin, path);

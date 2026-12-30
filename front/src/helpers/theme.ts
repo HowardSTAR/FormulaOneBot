@@ -20,7 +20,13 @@ const listeners = new Set<() => void>();
 function applyTheme(value: Theme) {
   theme = value;
   document.documentElement.dataset.theme = value;
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', value === 'dark' ? '#141518' : '#f5f5f7');
+  const color = value === 'dark' ? '#141518' : '#f5f5f7';
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', color);
+  const tg = (window as unknown as { Telegram?: { WebApp?: { initData?: string; setHeaderColor?(color: string): void; setBackgroundColor?(color: string): void } } }).Telegram?.WebApp;
+  if (tg?.initData) {
+    try { tg.setHeaderColor?.(color); tg.setBackgroundColor?.(color); }
+    catch { /* Older clients only support the default palette. */ }
+  }
   listeners.forEach(listener => listener());
 }
 

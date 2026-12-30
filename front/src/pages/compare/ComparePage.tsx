@@ -144,7 +144,7 @@ function ComparePage() {
     void apiRequest<MultiCompareResponse>("/api/compare/multi", {
       drivers: selectedDriverCodes.join(","),
       season: year,
-    })
+    }, 'GET', 60_000)
       .then((response) => {
         if (requestId !== requestSequenceRef.current) return;
         if (response.error || !response.series || !response.labels) {
@@ -186,7 +186,7 @@ function ComparePage() {
     void apiRequest<MultiCompareResponse>("/api/compare/teams/multi", {
       teams: selectedTeams.join(","),
       season: year,
-    })
+    }, 'GET', 60_000)
       .then((response) => {
         if (requestId !== requestSequenceRef.current) return;
         if (response.error || !response.series || !response.labels) {
@@ -350,7 +350,11 @@ function ComparePage() {
   const pointsLead = leader && runnerUp
     ? Math.max(0, leader.total_points - runnerUp.total_points)
     : 0;
-  const averageGap = labels.length > 0 ? pointsLead / labels.length : 0;
+  const pairedGaps = leader && runnerUp ? leader.history.flatMap((points, index) => {
+    const other = runnerUp.history[index];
+    return points == null || other == null ? [] : [Math.abs(points - other)];
+  }) : [];
+  const averageGap = pairedGaps.length ? pairedGaps.reduce((sum, gap) => sum + gap, 0) / pairedGaps.length : null;
   const hasResults = visibleSeries.length > 0 && labels.length > 0;
   const isLoadingOptions = tab === "drivers" ? loadingDrivers : loadingTeams;
   const selectedCount = tab === "drivers" ? selectedDriverCodes.length : selectedTeams.length;
@@ -413,18 +417,18 @@ function ComparePage() {
 
       {error && <div className="comparison-error" role="alert"><p>{translatePage(error)}</p><button type="button" onClick={() => { if (optionsError) { if (tab === "drivers") void loadDriversList(year); else void loadTeamsList(year); } else setRetry(value => value + 1); }}>{translatePage("Повторить")}</button></div>}
       <section className="comparison-results" aria-label={translatePage("Результаты сравнения")} aria-busy={comparing}>
-        {(isLoadingOptions || comparing) && !hasResults && <div className="comparison-loading" role="status"><div className="comparison-skeleton" /><p>{translatePage("Загружаем результаты…")}</p></div>}
+        {(isLoadingOptions || comparing) && !hasResults && <div className="comparison-loading" role="status"><div className="comparison-skeleton" /><p>{translatePage(comparing ? "Собираем результаты сезона. Первая загрузка может занять до минуты." : "Загружаем результаты…")}</p></div>}
         {hasResults && !isLoadingOptions && <>
           <div className="comparison-summary">
             <div><h2>{pointsLead === 0 && runnerUp ? translatePage("Равенство по очкам") : translatePage("Лидер сравнения")}</h2><p className="comparison-leader">{pointsLead === 0 && runnerUp ? translatePage("{{0}} и {{1}}", [(leader.name), (runnerUp.name)]) : leader?.name}</p><p>{runnerUp ? translatePage("Разрыв между первыми двумя: {{0}} очк.", [(pointsLead.toFixed(pointsLead % 1 ? 1 : 0))]) : translatePage("Индивидуальная аналитика сезона")}</p></div>
-            <dl className="comparison-facts"><div><dt>{translatePage("Гонок в выборке")}</dt><dd>{labels.length}</dd></div><div><dt>{translatePage("Средний разрыв")}</dt><dd>{averageGap.toFixed(1)} <span>{translatePage("очк. / гонку")}</span></dd></div></dl>
+            <dl className="comparison-facts"><div><dt>{translatePage("Гонок в выборке")}</dt><dd>{runnerUp ? pairedGaps.length : leader?.race_samples ?? labels.length} / {labels.length}</dd></div><div><dt>{translatePage("Средний разрыв")}</dt><dd>{averageGap?.toFixed(1) ?? '—'} <span>{translatePage("очк. / гонку")}</span></dd></div></dl>
           </div>
           <section className="comparison-ranking" aria-labelledby="comparison-table-title">
             <h2 id="comparison-table-title">{translatePage("Сводная таблица")}</h2>
             <p id="comparison-metrics-note" className="comparison-note">{translatePage("Лидерство в гонке и квалификации — лучший результат среди выбранных участников, включая ничьи. Очки чемпионата включают спринты и корректировки; среднее — только основные гонки.")}</p>
             <div className="comparison-table-scroll" role="region" aria-label={translatePage("Сводная таблица участников")} tabIndex={0}>
               <table aria-describedby="comparison-metrics-note"><thead><tr><th scope="col">{tab === "drivers" ? translatePage("Пилот") : translatePage("Команда")}</th><th scope="col">{translatePage("Лидерство")}<br />{translatePage("в гонках")}</th><th scope="col">{translatePage("Лидерство")}<br />{translatePage("в квалификациях")}</th><th scope="col">{translatePage("Средние очки")}<br />{translatePage("за гонку")}</th><th scope="col">{translatePage("Очки")}<br />{translatePage("чемпионата")}</th></tr></thead>
-                <tbody>{rankedSeries.map((series, index) => <tr key={series.code}><th scope="row"><div className="comparison-table-identity"><span className="comparison-rank">{index + 1}</span><i style={{ background: series.color }} aria-hidden="true" /><span>{series.name}<small>{tab === "drivers" ? series.code : series.teamName}</small></span></div></th><td>{series.race_wins}</td><td>{series.quali_samples ? translatePage("{{0}} из {{1}}", [(series.quali_wins), (series.quali_samples)]) : "—"}</td><td>{series.average_points.toFixed(1)}</td><td><strong>{series.total_points.toFixed(series.total_points % 1 ? 1 : 0)}</strong></td></tr>)}</tbody>
+                <tbody>{rankedSeries.map((series, index) => <tr key={series.code}><th scope="row"><div className="comparison-table-identity"><span className="comparison-rank">{index + 1}</span><i style={{ background: series.color }} aria-hidden="true" /><span>{series.name}<small>{tab === "drivers" ? series.code : series.teamName}</small></span></div></th><td>{series.race_wins}</td><td>{series.quali_samples ? translatePage("{{0}} из {{1}}", [(series.quali_wins), (series.quali_samples)]) : "—"}</td><td>{series.average_points?.toFixed(1) ?? '—'}<small>{translatePage('Гонок учтено {{0}}', [series.race_samples ?? series.history.filter(value => value != null).length])}</small></td><td><strong>{series.total_points.toFixed(series.total_points % 1 ? 1 : 0)}</strong></td></tr>)}</tbody>
               </table>
             </div>
           </section>

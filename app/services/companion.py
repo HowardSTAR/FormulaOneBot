@@ -33,6 +33,15 @@ async def preferences(user_id):
     return dict(row) if row else None
 
 
+async def join_web_inbox(conn, user_id):
+    """Start receiving new events without resetting an existing membership."""
+    await conn.execute(
+        "INSERT OR IGNORE INTO web_notification_members(user_id,joined_at) "
+        "SELECT id,? FROM users WHERE id=? AND archived_at IS NULL",
+        (time(), user_id),
+    )
+
+
 async def save(user_id, *, interest=None, channel=None, topics=None, sessions=None, sound=None):
     async with db.transaction() as conn:
         await conn.execute(
@@ -44,12 +53,8 @@ async def save(user_id, *, interest=None, channel=None, topics=None, sessions=No
                updated_at=CURRENT_TIMESTAMP WHERE id=? AND archived_at IS NULL""",
             (interest, channel, topics, sessions, sound, user_id),
         )
-        if interest not in (None, "skipped"):
-            await conn.execute(
-                "INSERT OR IGNORE INTO web_notification_members(user_id,joined_at) "
-                "SELECT id,? FROM users WHERE id=? AND archived_at IS NULL",
-                (time(), user_id),
-            )
+        if channel in ("web", "inbox") or interest not in (None, "skipped"):
+            await join_web_inbox(conn, user_id)
 
 
 def topic_for(key):

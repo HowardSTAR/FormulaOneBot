@@ -1,11 +1,25 @@
-/* Hidden panels contribute intrinsic height without exposing focusable content. */
-.home-banner-stage { display: grid; min-width: 0; min-height: 20rem; }
-.home-banner-panel { grid-area: 1 / 1; min-width: 0; display: grid; visibility: hidden; pointer-events: none; }
-.home-banner-panel[data-active] { visibility: visible; pointer-events: auto; }
-.home-banner-panel > .home-section-hero { height: 100%; }
-.home-banner-panel > .home-spotlight { display: grid; grid-template-rows: minmax(0, 1fr) auto; }
-/* The desktop uses the existing simultaneous race/favorites composition. */
-@media (min-width: 1200px) {
-  .home-screen[data-overview] .home-banner-stage, .home-screen[data-overview] .home-banner-panel[data-active] { display: contents; }
-  .home-screen[data-overview] .home-banner-panel:not([data-active]) { display: none; }
+@media (max-width: 899px) {
+  .home-screen[data-section=season] { row-gap: 12px; }
+  .home-showcase .home-favorite-card { min-height: 0; padding-block: 12px; }
+  .home-showcase .home-race { padding-block: 8px; gap: 12px; }
+}
+@media (max-height: 710px) and (max-width: 899px) {
+  .home-showcase .home-race { gap: 6px; padding-block: 4px; }
+  .home-showcase .home-race .home-circuit { height: 104px; }
+  .home-showcase .home-race-date strong { font-size: 2rem; }
+  .home-screen .home-showcase .home-race h2 { font-size: 1.4rem; }
+  .home-screen .home-schedule > summary { min-height: 62px; padding: 8px 12px; }
+}
+.home-weekend-actions { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 8px; margin-bottom: 12px; }
+.home-screen .home-weekend-actions a { display: flex; justify-content: center; align-items: center; text-align: center; border-radius: 14px; padding: 6px; min-height: 46px; color: var(--design-ink); background: var(--design-tint); font-weight: 600; font-size: .9375rem; line-height: 1.25; overflow-wrap: anywhere; }
+.home-screen .home-weekend-actions a:last-child { background: var(--design-ink); color: var(--design-surface); }
+.home-screen .home-weekend-actions a:hover { text-decoration: underline; }
+.home-screen .home-recent { display: grid; align-content: center; gap: 6px; padding: 14px 8px; border-bottom: 1px solid var(--design-card-edge); }
+.home-recent span { font-size: .875rem; color: var(--design-muted); }
+.home-recent b { font-size: 1.25rem; font-variant-numeric: tabular-nums; }
+.home-recent strong { color: var(--design-accent); }
+.home-screen[data-overview] .home-recent + .home-personalize { min-height: 0; height: auto; }
+
+@media (max-width: 359px) {
+  .home-screen .home-race .home-eyebrow { font-size: .75rem; padding-right: 88px; }
 }

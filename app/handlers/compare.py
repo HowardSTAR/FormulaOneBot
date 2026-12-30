@@ -18,6 +18,7 @@ from aiogram.types import BufferedInputFile, InlineKeyboardMarkup, InlineKeyboar
 from app.db import get_favorite_drivers
 from app.f1_data import get_season_schedule_short_async, get_driver_standings_async, get_constructor_standings_async
 from app.services.bot_comparison import load_points_series
+from app.utils.bot_dialogs import read_year, year_reply
 from app.utils.default import validate_f1_year
 from app.utils.image_render import create_comparison_image
 from app.utils.loader import Loader
@@ -151,12 +152,12 @@ async def _load_participants(message, state, year):
     await message.answer(_picker_text(data), reply_markup=_picker(data), parse_mode="HTML")
 
 
-@router.message(CompareState.waiting_for_year)
+@router.message(CompareState.waiting_for_year, year_reply)
 async def process_compare_year(message: Message, state: FSMContext):
-    if not (message.text or "").strip().isdigit():
-        await message.answer(bot_text("Введите год числом, например 1997, или нажмите «Текущий сезон»."))
+    year = await read_year(message)
+    if year is None:
         return
-    await _load_participants(message, state, int(message.text.strip()))
+    await _load_participants(message, state, year)
 
 
 @router.callback_query(F.data.startswith("cmp:"))

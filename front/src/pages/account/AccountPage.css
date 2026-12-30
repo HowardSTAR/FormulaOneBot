@@ -151,3 +151,6 @@
 .account-email-divider::before, .account-email-divider::after {
   content: ""; flex: 1; height: 1px; background: var(--design-control);
 }
+
+.account-disconnect-device { display: flex; align-items: center; gap: .6rem; min-height: 44px; font-size: .9rem; }
+.account-disconnect-device input[type=checkbox] { width: 1.2rem; height: 1.2rem; flex-shrink: 0; }

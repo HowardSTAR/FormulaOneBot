@@ -9,6 +9,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from typing import Literal, Optional, List
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import pandas as pd
 from dotenv import load_dotenv
@@ -30,7 +31,6 @@ load_dotenv()
 
 from app.db import (
     db,
-    get_favorite_drivers, get_favorite_teams,
     get_favorites_for_user_id, toggle_favorite_team as toggle_saved_team,
     get_user_settings, update_user_setting, get_or_create_user,
     save_race_vote_for_user_id, save_driver_vote_for_user_id, get_votes_for_user_id, get_race_vote_stats, get_driver_vote_stats,
@@ -54,7 +54,7 @@ from app.api.web_notifications_api import router as web_notifications_router
 from app.api.calendar_api import router as calendar_router
 from app.api.weekend_api import router as weekend_router
 from app.f1_data import (
-    points_for_race_position,
+    cache_result,
     get_season_schedule_short_async,
     get_weekend_schedule,
     get_driver_standings_async,
@@ -74,6 +74,7 @@ from app.f1_data import (
     get_season_schedule_short,
 )
 from app.services import published_calendar as calendars
+from app.services.classification import confirmed_positions, finite_number, points_confirmed
 from app.services.race_schedule import (
     build_next_race_payload, last_completed_race, latest_started_weekend_round, parse_utc_iso,
 )
@@ -90,6 +91,7 @@ from app.services.prediction_service import (
     save_user_prediction,
 )
 from app.utils.default import DRIVER_CODE_TO_FILE
+from app.utils.singleflight import SingleFlight
 from app.utils.image_render import _get_team_logo, get_car_image_path
 from app.utils.portrait_render import render_compact_portrait_webp, render_head_crop_png_bytes
 
@@ -231,8 +233,8 @@ class FavoriteItem(BaseModel):
 
 
 class SettingsRequest(BaseModel):
-    timezone: str
-    notify_before: int
+    timezone: str = Field(min_length=1, max_length=128)
+    notify_before: int = Field(strict=True)
     notifications_enabled: bool = False
     reminder_sessions: Optional[int] = Field(default=None, ge=0, le=31, strict=True)
     results_spoiler: Optional[bool] = None
@@ -240,6 +242,22 @@ class SettingsRequest(BaseModel):
     notification_channel: Literal["telegram", "web", "inbox"] | None = None
     race_recap_enabled: Optional[bool] = Field(default=None, strict=True)
     notify_before_minutes: Optional[List[int]] = Field(default=None, max_length=5)
+
+    @field_validator("timezone")
+    @classmethod
+    def validate_timezone(cls, value):
+        try:
+            ZoneInfo(value)
+        except (ValueError, ZoneInfoNotFoundError, OSError):
+            raise ValueError("Выберите действующий часовой пояс.") from None
+        return value
+
+    @field_validator("notify_before")
+    @classmethod
+    def validate_legacy_interval(cls, value):
+        from app.session_reminders import interval_mask
+        interval_mask([value])
+        return value
 
     @field_validator("notify_before_minutes", mode="before")
     @classmethod
@@ -317,10 +335,14 @@ async def api_save_companion(settings: CompanionRequest, user_id: int = Depends(
     preference = await preferences(user_id)
     if preference is None:
         raise HTTPException(404, "Account not found")
-    if settings.channel == "telegram" and not preference["telegram_id"]:
-        raise HTTPException(409, "Link your Telegram account first")
+    _check_notification_channel(settings.channel, preference["telegram_id"])
     await save(user_id, **settings.model_dump(exclude_unset=True))
     return {"status": "ok"}
+
+
+def _check_notification_channel(channel, telegram_id):
+    if channel == "telegram" and not telegram_id:
+        raise HTTPException(409, "Для уведомлений в Telegram сначала привяжите аккаунт.")
 
 
 @web_app.get("/api/settings")
@@ -372,11 +394,19 @@ async def api_account_settings(user_id: int = Depends(get_prediction_user_id)):
 
 @web_app.post("/api/account/settings")
 async def api_save_account_settings(settings: SettingsRequest, user_id: int = Depends(get_prediction_user_id)):
+    from app.services.companion import join_web_inbox
     from app.session_reminders import interval_mask
     minutes = settings.notify_before_minutes
     mask = interval_mask(minutes) if minutes is not None else None
     legacy = minutes[0] if minutes else settings.notify_before
     async with db.transaction() as conn:
+        async with conn.execute("SELECT telegram_id FROM users WHERE id=? AND archived_at IS NULL", (user_id,)) as cursor:
+            account = await cursor.fetchone()
+        if account is None:
+            raise HTTPException(404, "Account not found")
+        _check_notification_channel(settings.notification_channel, account["telegram_id"])
+        if settings.notification_channel in ("inbox", "web"):
+            await join_web_inbox(conn, user_id)
         await conn.execute("UPDATE users SET timezone=?,notify_before=?,notify_before_mask=COALESCE(?,notify_before_mask),notifications_enabled=?,reminder_sessions=COALESCE(?,reminder_sessions),results_spoiler=COALESCE(?,results_spoiler),race_recap_enabled=COALESCE(?,race_recap_enabled),notification_topics=COALESCE(?,notification_topics),notification_channel=COALESCE(?,notification_channel),updated_at=CURRENT_TIMESTAMP WHERE id=?",
                               (settings.timezone,legacy,mask,int(settings.notifications_enabled),settings.reminder_sessions,
                                settings.results_spoiler,settings.race_recap_enabled,settings.notification_topics,settings.notification_channel,user_id))
@@ -955,11 +985,12 @@ async def api_drivers(
     df = await get_driver_standings_async(season, round_number)
 
     if df.empty:
-        return {"season": season, "round": round_number, "drivers": []}
+        return {"season": season, "round": round_number, "drivers": [], "preseason": False}
 
-    if "position" in df.columns:
-        df["position"] = pd.to_numeric(df["position"], errors="coerce")
+    preseason = bool(df.attrs.get("preseason", False))
+    if "position" in df.columns and not preseason:
         df = sort_standings_zero_last(df)
+        df["position"] = pd.to_numeric(df["position"], errors="coerce")
 
     df = df.fillna("")
 
@@ -975,7 +1006,7 @@ async def api_drivers(
 
         driver_id = getattr(row, "driverId", "") or (driver_code.lower() if driver_code else "")
         results.append({
-            "position": getattr(row, "position", ""),
+            "position": None if preseason else getattr(row, "position", ""),
             "points": getattr(row, "points", 0),
             "code": driver_code,
             "name": f"{getattr(row, 'givenName', '')} {getattr(row, 'familyName', '')}",
@@ -986,7 +1017,7 @@ async def api_drivers(
             "driverId": driver_id,
         })
 
-    return {"season": season, "round": df.attrs.get("round", round_number), "drivers": results}
+    return {"season": season, "round": df.attrs.get("round", round_number), "drivers": results, "preseason": preseason}
 
 
 @web_app.get('/api/championship-title')
@@ -1060,11 +1091,12 @@ async def api_constructors(
     df = await get_constructor_standings_async(season, round_number)
 
     if df.empty:
-        return {"season": season, "round": round_number, "constructors": []}
+        return {"season": season, "round": round_number, "constructors": [], "preseason": False}
 
-    if "position" in df.columns:
-        df["position"] = pd.to_numeric(df["position"], errors="coerce")
+    preseason = bool(df.attrs.get("preseason", False))
+    if "position" in df.columns and not preseason:
         df = sort_standings_zero_last(df)
+        df["position"] = pd.to_numeric(df["position"], errors="coerce")
 
     df = df.fillna("")
 
@@ -1076,14 +1108,14 @@ async def api_constructors(
     for row in df.itertuples(index=False):
         team_name = getattr(row, "constructorName", "")
         results.append({
-            "position": getattr(row, "position", ""),
+            "position": None if preseason else getattr(row, "position", ""),
             "points": getattr(row, "points", 0),
             "name": team_name,
             "constructorId": getattr(row, "constructorId", "") or "",
             "is_favorite": favorite_team_name(team_name) in favorite_teams
         })
 
-    return {"season": season, "round": df.attrs.get("round", round_number), "constructors": results}
+    return {"season": season, "round": df.attrs.get("round", round_number), "constructors": results, "preseason": preseason}
 
 
 @web_app.get("/api/car-image")
@@ -1286,6 +1318,8 @@ def _get_latest_started_quali_round(schedule: list, now: datetime) -> Optional[i
     """Последний этап, квалификация которого уже началась согласно расписанию."""
     started_rounds: list[int] = []
     for event in schedule:
+        if event.get("is_cancelled") or event.get("qualifying_status") == "cancelled":
+            continue
         qualifying_at = parse_utc_iso(event.get("quali_start_utc"))
         if qualifying_at is not None:
             if qualifying_at <= now:
@@ -1311,97 +1345,101 @@ def _empty_results_payload_during_active_weekend(schedule: list, now: datetime, 
     return {"results": [], "race_info": race_info, "season": season, "round": started_round}
 
 
-def _build_race_results(df: pd.DataFrame, fav_drivers: set, fav_teams: set) -> tuple[list[dict], bool]:
-    """
-    Преобразует DataFrame результатов гонки в API-список.
-    Возвращает (results, data_incomplete).
-    """
-    results: list[dict] = []
-    data_incomplete = "DataComplete" in df.columns and not df["DataComplete"].fillna(False).all()
+async def _classification_favorites(user_id: int | None) -> tuple[set[str], set[str]]:
+    if user_id is None:
+        return set(), set()
+    drivers, teams = await get_favorites_for_user_id(user_id)
+    return {str(code).strip().upper() for code in drivers}, set(teams)
 
-    if "Position" in df.columns:
-        df = df.sort_values("Position")
-    winner_elapsed = None
-    if "Time" in df.columns and "Position" in df.columns:
-        winner_rows = df[pd.to_numeric(df["Position"], errors="coerce").eq(1)]
-        if not winner_rows.empty:
-            winner_value = winner_rows.iloc[0].get("Time")
-            if winner_value is not None and not pd.isna(winner_value):
-                try:
-                    candidate = pd.to_timedelta(winner_value).total_seconds()
-                    if candidate >= 3600:
-                        winner_elapsed = candidate
-                except (TypeError, ValueError):
-                    pass
 
-    for row in df.itertuples(index=False):
+def _result_text(value) -> str:
+    if value is None or pd.isna(value):
+        return ""
+    text = str(value).strip()
+    return "" if text.lower() in {"nan", "nat", "none", "-", "—"} else text
+
+
+def _result_time(raw, position, winner_elapsed, sprint) -> str | None:
+    if raw is None or pd.isna(raw):
+        return None
+    if not isinstance(raw, (pd.Timedelta, timedelta)):
+        text = _result_text(raw)
+        if not text or text.startswith("+"):
+            return text or None
         try:
-            pos = int(getattr(row, "Position", 0))
-            code = getattr(row, "Abbreviation", "") or getattr(row, "DriverNumber", "")
-            given = getattr(row, "FirstName", "")
-            family = getattr(row, "LastName", "")
-            full_name = f"{given} {family}".strip() or code
-            team = getattr(row, "TeamName", "")
-            if not hasattr(row, "Points"):
-                data_incomplete = True
-            points = float(getattr(row, "Points", 0))
-            if not math.isfinite(points):
-                data_incomplete = True
-                points = 0
+            if position == 1 and ":" in text and "days" not in text:
+                return text
+            raw = pd.to_timedelta(text) if ":" in text else timedelta(seconds=float(text))
+        except (ValueError, TypeError, OverflowError):
+            return None
+    total = raw.total_seconds()
+    if total <= 0 or not math.isfinite(total):
+        return None
+    if position > 1:
+        # FastF1 supplies a gap. Some historical providers supply elapsed race times.
+        if not sprint and winner_elapsed is not None and total >= 3600:
+            total -= winner_elapsed
+        if total < 0:
+            return None
+        return f"+{total:.3f}" if sprint else f"+{total:.3f} с"
+    hours, minutes = int(total // 3600), int(total // 60) % 60
+    seconds = total % 60
+    return f"{hours}:{minutes:02d}:{seconds:06.3f}" if hours else f"{minutes}:{seconds:06.3f}"
 
-            raw_time = getattr(row, "Time", None)
-            time_text = None
-            if raw_time is not None and not pd.isna(raw_time):
-                if isinstance(raw_time, (pd.Timedelta, timedelta)):
-                    total_seconds = raw_time.total_seconds()
-                    if total_seconds > 0:
-                        if pos > 1 and winner_elapsed is not None and total_seconds >= 3600:
-                            delta = total_seconds - winner_elapsed
-                            time_text = f"+{delta:.3f} с" if delta >= 0 else None
-                        elif pos > 1 and total_seconds < 3600:
-                            time_text = f"+{total_seconds:.3f} с"
-                        else:
-                            hours = int(total_seconds // 3600)
-                            minutes = int(total_seconds // 60) % 60
-                            seconds = total_seconds % 60
-                            time_text = f"{hours}:{minutes:02d}:{seconds:06.3f}" if hours else f"{minutes}:{seconds:06.3f}"
-                else:
-                    time_text = str(raw_time).strip() or None
-            raw_status = getattr(row, "Status", None)
-            status = str(raw_status).strip() if raw_status is not None and not pd.isna(raw_status) else None
 
-            if code == "?" or (full_name and "?" in str(full_name)):
-                data_incomplete = True
-            if full_name and full_name.strip() == "":
-                data_incomplete = True
-
-            results.append({
-                "position": pos,
-                "code": code,
-                "name": full_name,
-                "team": team,
-                "points": points,
-                "time": time_text if pos == 1 else None,
-                "gap": time_text if pos > 1 else None,
-                "status": status,
-                "grid_position": _optional_grid_position(getattr(row, "GridPosition", None)),
-                "is_favorite_driver": code in fav_drivers,
-                "is_favorite_team": isinstance(team, str) and favorite_team_name(team) in fav_teams
-            })
-        except Exception:
+def _build_race_results(df: pd.DataFrame, fav_drivers: set, fav_teams: set, *, sprint=False) -> tuple[list[dict], bool]:
+    """Serialize a classification without manufacturing missing points or times."""
+    results = []
+    data_incomplete = not points_confirmed(df)
+    if "Position" not in df:
+        return [], True
+    df = df.sort_values("Position", key=lambda column: pd.to_numeric(column, errors="coerce"))
+    winner_elapsed = None
+    for row in df.itertuples(index=False):
+        pos = _optional_grid_position(row.Position)
+        if pos is None:
+            data_incomplete = True
             continue
-
-    if len(results) >= 10 and all(row["points"] == 0 for row in results if 1 <= row["position"] <= 10):
-        data_incomplete = True
+        code = _result_text(getattr(row, "Abbreviation", None)) or _result_text(getattr(row, "DriverNumber", None))
+        given = _result_text(getattr(row, "FirstName", None))
+        family = _result_text(getattr(row, "LastName", None))
+        full_name = f"{given} {family}".strip() or code
+        if not code or "?" in code or "?" in full_name:
+            data_incomplete = True
+        team = _result_text(getattr(row, "TeamName", None))
+        status = _result_text(getattr(row, "Status", None))
+        raw_time = getattr(row, "Time", None)
+        if status.casefold() in {"retired", "dnf", "dns", "dsq", "did not start", "disqualified", "withdrawn"}:
+            raw_time = None
+        if pos == 1 and isinstance(raw_time, (pd.Timedelta, timedelta)) and pd.notna(raw_time):
+            if raw_time.total_seconds() >= 3600:
+                winner_elapsed = raw_time.total_seconds()
+        time_text = _result_time(raw_time, pos, winner_elapsed, sprint)
+        points = finite_number(getattr(row, "Points", getattr(row, "points", None)))
+        complete = getattr(row, "DataComplete", True)
+        if pd.isna(complete) or not complete:
+            points = None
+        laps = finite_number(getattr(row, "Laps", getattr(row, "NumberOfLaps", None)))
+        results.append({
+            "position": pos,
+            "code": code,
+            "name": full_name,
+            "team": team,
+            "points": points,
+            "time": time_text if pos == 1 else None,
+            "gap": time_text if pos > 1 else None,
+            "status": status or None,
+            **({"laps": int(laps)} if laps is not None and laps >= 0 and laps.is_integer() else {}),
+            "grid_position": _optional_grid_position(getattr(row, "GridPosition", None)),
+            "is_favorite_driver": code.upper() in fav_drivers,
+            "is_favorite_team": any(_team_matches(name, team) for name in fav_teams),
+        })
     return results, data_incomplete
 
 
 def _optional_grid_position(value):
-    try:
-        number = float(value)
-        return int(number) if math.isfinite(number) and number.is_integer() and number > 0 else None
-    except (TypeError, ValueError):
-        return None
+    number = finite_number(value)
+    return int(number) if number is not None and number.is_integer() and number > 0 else None
 
 
 @web_app.get("/api/race-impact")
@@ -1429,15 +1467,83 @@ async def api_race_impact(season: int = Query(ge=1950, le=2100), round_num: int 
 
 def _unstarted_session(season, event, kind, now):
     # Historical providers may only know the race date. Published seasons have exact starts.
+    status_key = kind.replace("quali", "qualifying") + "_status"
+    if event and (event.get("is_cancelled") or event.get(status_key) == "cancelled"):
+        return True
     if season not in calendars.PUBLISHED:
         return False
     start = parse_utc_iso(event.get(f"{kind}_start_utc")) if event else None
-    return not start or start > now or event.get("is_cancelled", False)
+    return not start or start > now
+
+
+async def _published_top(season: int, round_num: int, session: str, practice: int | None):
+    if session in {"race", "sprint"}:
+        loader = get_sprint_results_async if session == "sprint" else get_race_results_async
+        frame = await loader(season, round_num)
+        if not points_confirmed(frame) or not {"Abbreviation", "Position"}.issubset(frame):
+            return []
+        positions = confirmed_positions(zip(frame["Position"], frame["Abbreviation"]))
+    else:
+        if session == "quali":
+            matched, rows = await get_quali_for_round_async(season, round_num, limit=100)
+            if matched != round_num:
+                return []
+        elif session == "sprint-quali":
+            rows = await get_sprint_quali_results_async(season, round_num, limit=100)
+        else:
+            rows = await get_practice_results_async(season, round_num, practice, limit=100)
+        positions = confirmed_positions((row.get("position"), row.get("driver")) for row in rows or [])
+    top = []
+    for place in (1, 2, 3):
+        if place not in positions:
+            break
+        top.append(positions[place])
+    return top
+
+
+@cache_result(ttl=120, key_prefix="latest_result_v1", is_complete=lambda result: bool(result["session"]))
+async def _latest_result(season: int):
+    now = datetime.now(timezone.utc)
+    remaining = 3
+    for year in (season, season - 1):
+        candidates = []
+        for event in await get_season_schedule_short_async(year) or []:
+            if not event.get("round") or event.get("is_testing") or event.get("is_cancelled"):
+                continue
+            for kind in ("race", "quali", "sprint", "sprint_quali", "practice1", "practice2", "practice3"):
+                status_key = kind.replace("quali", "qualifying") + "_status"
+                if event.get(status_key) == "cancelled":
+                    continue
+                start = parse_utc_iso(event.get(kind + "_start_utc"))
+                practice = int(kind[-1]) if kind.startswith("practice") else None
+                # The practice provider also returns live laps before the session ends.
+                if start and start <= now - timedelta(minutes=60 if practice else 0):
+                    slug = "practice" if practice else kind.replace("_", "-")
+                    candidates.append((start, event, slug, practice))
+        for _, event, session, practice in sorted(candidates, key=lambda item: item[0], reverse=True):
+            remaining -= 1
+            try:
+                top = await _published_top(year, event["round"], session, practice)
+            except Exception:
+                top = []
+            if top:
+                return {"season": year, "round": event["round"], "session": session, "practice": practice,
+                        "race_name": event.get("event_name"), "top": top}
+            if remaining == 0:
+                break
+        if remaining == 0:
+            break
+    return {"season": season, "round": None, "session": None, "practice": None, "race_name": None, "top": []}
+
+
+@web_app.get("/api/latest-result")
+async def api_latest_result():
+    return await _latest_result(datetime.now(timezone.utc).year)
 
 
 @web_app.get("/api/race-results")
 async def api_race_results(
-        user_id: Optional[int] = Depends(get_optional_user_id),
+        user_id: Optional[int] = Depends(get_optional_voter_id),
         season: Optional[int] = Query(None),
         round_number: Optional[int] = Query(None, alias="round"),
 ):
@@ -1462,7 +1568,7 @@ async def api_race_results(
         df = await get_race_results_async(season, round_num)
     else:
         for r in schedule:
-            if not r.get("race_start_utc"):
+            if r.get("is_cancelled") or not r.get("race_start_utc"):
                 continue
             try:
                 race_dt = datetime.fromisoformat(r["race_start_utc"])
@@ -1498,11 +1604,7 @@ async def api_race_results(
     if df is None or df.empty:
         return {"results": [], "race_info": race_info, "season": season, "round": round_num}
 
-    fav_drivers = set()
-    fav_teams = set()
-    if user_id:
-        fav_drivers = set(await get_favorite_drivers(user_id))
-        fav_teams = set(await get_favorite_teams(user_id))
+    fav_drivers, fav_teams = await _classification_favorites(user_id)
 
     results, data_incomplete = _build_race_results(df, fav_drivers, fav_teams)
 
@@ -1546,7 +1648,7 @@ async def api_race_results(
 
 @web_app.get("/api/sprint-results")
 async def api_sprint_results(
-        user_id: Optional[int] = Depends(get_optional_user_id),
+        user_id: Optional[int] = Depends(get_optional_voter_id),
         season: Optional[int] = Query(None),
         round_number: Optional[int] = Query(None, alias="round"),
 ):
@@ -1568,7 +1670,7 @@ async def api_sprint_results(
     else:
         passed_rounds = []
         for r in schedule:
-            if not _is_sprint_weekend_event(r):
+            if r.get("is_cancelled") or r.get("sprint_status") == "cancelled" or not _is_sprint_weekend_event(r):
                 continue
             try:
                 if r.get("sprint_start_utc"):
@@ -1604,84 +1706,15 @@ async def api_sprint_results(
 
         race_info = next((r for r in schedule if r.get("round") == round_num), None)
 
-    fav_drivers = set()
-    fav_teams = set()
-    if user_id:
-        fav_drivers = set(await get_favorite_drivers(user_id))
-        fav_teams = set(await get_favorite_teams(user_id))
+    fav_drivers, fav_teams = await _classification_favorites(user_id)
 
-    results = []
-    if "Position" in df.columns:
-        df = df.sort_values("Position")
-
-    def _duration_text(value) -> str:
-        if value is None:
-            return "—"
-        try:
-            if pd.isna(value):
-                return "—"
-        except (TypeError, ValueError):
-            pass
-        if isinstance(value, (pd.Timedelta, timedelta)):
-            total = value.total_seconds()
-            if total < 0:
-                return "—"
-            hours = int(total // 3600)
-            minutes = int((total % 3600) // 60)
-            seconds = total % 60
-            return f"{hours}:{minutes:02d}:{seconds:06.3f}" if hours else f"{minutes}:{seconds:06.3f}"
-        text = str(value).replace("0 days ", "").strip()
-        return text if text and text.lower() not in {"nan", "nat"} else "—"
-
-    def _gap_text(value, position: int) -> str:
-        if position == 1:
-            return "—"
-        try:
-            if isinstance(value, (pd.Timedelta, timedelta)):
-                return f"+{value.total_seconds():.3f}"
-        except (TypeError, ValueError):
-            return "—"
-        text = _duration_text(value)
-        if text == "—":
-            return text
-        if text.startswith("0:"):
-            text = text[2:]
-        return text if text.startswith("+") else f"+{text}"
-
-    for row in df.itertuples(index=False):
-        try:
-            pos = int(getattr(row, "Position", 0))
-            code = getattr(row, "Abbreviation", "") or getattr(row, "DriverNumber", "")
-            given = getattr(row, "FirstName", "")
-            family = getattr(row, "LastName", "")
-            full_name = f"{given} {family}".strip() or code
-            team = getattr(row, "TeamName", "")
-            points = float(getattr(row, "Points", 0))
-            raw_time = getattr(row, "Time", None)
-            time_text = _duration_text(raw_time)
-            status = str(getattr(row, "Status", "") or "").strip() or "Классифицирован"
-            if points == 0:
-                points = points_for_race_position(pos)
-            results.append({
-                "position": pos,
-                "code": code,
-                "name": full_name,
-                "team": team,
-                "points": points,
-                "time": time_text,
-                "gap": _gap_text(raw_time, pos),
-                "status": status,
-                "is_favorite_driver": code in fav_drivers,
-                "is_favorite_team": isinstance(team, str) and favorite_team_name(team) in fav_teams
-            })
-        except Exception:
-            continue
-
+    results, data_incomplete = _build_race_results(df, fav_drivers, fav_teams, sprint=True)
     return {
         "season": season,
         "round": round_num,
         "race_info": race_info,
         "results": results,
+        "data_incomplete": data_incomplete,
     }
 
 
@@ -1709,6 +1742,7 @@ def _build_quali_payload(
         results.append({
             "position": position,
             "driver": row.get("driver", "?"),
+            **({"team": row["team"]} if row.get("team") else {}),
             "name": row.get("name", ""),
             "best": row.get("best", "-"),
             "segment": _segment_by_position(position),
@@ -1739,6 +1773,8 @@ def _available_practice_sessions(event: dict | None) -> list[int]:
 
 
 def _session_has_started(event: dict, session_number: int, now_utc: datetime) -> bool:
+    if event.get("is_cancelled") or event.get(f"practice{session_number}_status") == "cancelled":
+        return False
     raw_start = event.get(f"practice{session_number}_start_utc")
     if raw_start:
         try:
@@ -1756,7 +1792,7 @@ def _session_has_started(event: dict, session_number: int, now_utc: datetime) ->
 
 @web_app.get("/api/practice-results")
 async def api_practice_results(
-    user_id: Optional[int] = Depends(get_optional_user_id),
+    user_id: Optional[int] = Depends(get_optional_voter_id),
     season: Optional[int] = Query(None),
     round_number: Optional[int] = Query(None, alias="round"),
     session_number: int = Query(1, alias="session", ge=1, le=3),
@@ -1775,7 +1811,7 @@ async def api_practice_results(
         latest_candidates = [
             race
             for race in (schedule or [])
-            if 1 in _available_practice_sessions(race)
+            if not race.get("is_cancelled") and 1 in _available_practice_sessions(race)
             and _session_has_started(race, 1, now_utc)
         ]
         if latest_candidates:
@@ -1800,7 +1836,7 @@ async def api_practice_results(
 
     available_sessions = _available_practice_sessions(event)
     if (
-        session_number not in available_sessions
+        event.get("is_cancelled") or session_number not in available_sessions
         or not _session_has_started(event, session_number, now_utc)
     ):
         results = []
@@ -1841,12 +1877,7 @@ async def api_practice_results(
                 data_fallback = True
                 break
 
-    favorite_drivers: set[str] = set()
-    if user_id:
-        favorite_drivers = {
-            str(code).upper()
-            for code in await get_favorite_drivers(user_id)
-        }
+    favorite_drivers, favorite_teams = await _classification_favorites(user_id)
 
     return {
         "season": season,
@@ -1861,6 +1892,7 @@ async def api_practice_results(
             {
                 **row,
                 "is_favorite_driver": str(row.get("driver") or "").upper() in favorite_drivers,
+                "is_favorite_team": any(_team_matches(team, row.get("team")) for team in favorite_teams),
             }
             for row in results
         ],
@@ -1869,7 +1901,7 @@ async def api_practice_results(
 
 @web_app.get("/api/quali-results")
 async def api_quali_results(
-        user_id: Optional[int] = Depends(get_optional_user_id),
+        user_id: Optional[int] = Depends(get_optional_voter_id),
         season: Optional[int] = Query(None),
         round_number: Optional[int] = Query(None, alias="round"),
 ):
@@ -1972,8 +2004,8 @@ async def api_quali_results(
     if not user_id:
         return base_payload
 
-    fav_drivers = {str(code).upper() for code in (await get_favorite_drivers(user_id))}
-    if not fav_drivers:
+    fav_drivers, fav_teams = await _classification_favorites(user_id)
+    if not fav_drivers and not fav_teams:
         return base_payload
 
     results_with_favs = []
@@ -1982,6 +2014,7 @@ async def api_quali_results(
         results_with_favs.append({
             **row,
             "is_favorite_driver": driver_code in fav_drivers,
+            "is_favorite_team": any(_team_matches(team, row.get("team")) for team in fav_teams),
         })
 
     return {
@@ -1992,7 +2025,7 @@ async def api_quali_results(
 
 @web_app.get("/api/sprint-quali-results")
 async def api_sprint_quali_results(
-        user_id: Optional[int] = Depends(get_optional_user_id),
+        user_id: Optional[int] = Depends(get_optional_voter_id),
         season: Optional[int] = Query(None),
         round_number: Optional[int] = Query(None, alias="round"),
 ):
@@ -2014,7 +2047,7 @@ async def api_sprint_quali_results(
     else:
         passed_rounds = []
         for r in schedule:
-            if not _is_sprint_weekend_event(r):
+            if r.get("is_cancelled") or r.get("sprint_qualifying_status") == "cancelled" or not _is_sprint_weekend_event(r):
                 continue
             try:
                 sq_dt = None
@@ -2052,9 +2085,7 @@ async def api_sprint_quali_results(
             return {"results": [], "race_info": None, "season": season, "round": None}
 
         race_info = next((r for r in schedule if r.get("round") == round_num), None)
-    fav_drivers = set()
-    if user_id:
-        fav_drivers = {str(code).upper() for code in (await get_favorite_drivers(user_id))}
+    fav_drivers, fav_teams = await _classification_favorites(user_id)
     results = []
     for r in sq_results:
         pos = r.get("position", 0)
@@ -2062,10 +2093,12 @@ async def api_sprint_quali_results(
         results.append({
             "position": pos,
             "driver": driver_code,
+            **({"team": r["team"]} if r.get("team") else {}),
             "name": r.get("name", ""),
             "best": r.get("best", "-"),
             "segment": _segment_by_position(pos),
             "is_favorite_driver": str(driver_code).upper() in fav_drivers,
+            "is_favorite_team": any(_team_matches(team, r.get("team")) for team in fav_teams),
         })
 
     return {
@@ -2157,175 +2190,129 @@ def _get_passed_races(schedule: list, now: datetime) -> list:
     return passed
 
 
-async def _build_driver_comparison(driver_codes: list[str], season: int):
-    """Load one season once and build comparable series for any number of drivers."""
-    schedule = await get_season_schedule_short_async(season)
+_comparison_loads = SingleFlight()
+
+
+async def _comparison_rounds(season: int, *, include_qualifying: bool):
+    return await _comparison_loads.run(
+        f"{season}:{include_qualifying}",
+        lambda: _load_comparison_rounds(season, include_qualifying=include_qualifying),
+    )
+
+
+async def _load_comparison_rounds(season: int, *, include_qualifying: bool):
+    """Check race availability first. Schedule only the qualifying rounds we can use."""
+    schedule = await get_season_schedule_short_async(season) or []
     if not schedule:
         return {"error": f"Нет расписания на {season} год"}
-
+    schedule = [r for r in schedule if not r.get("is_cancelled") and not r.get("is_testing") and r.get("round")]
     now = datetime.now(timezone.utc)
-    passed_races = _get_passed_races(schedule, now)
-    preloaded_race_results: dict[int, pd.DataFrame] = {}
-
-    # Если гонка уже стартовала, но еще не прошёл буфер +1ч, и результаты уже доступны,
-    # включаем этап в сравнение сразу.
-    latest_started_race = None
-    for r in schedule:
-        race_start_utc = r.get("race_start_utc")
-        if not race_start_utc:
-            continue
+    passed = _get_passed_races(schedule, now)
+    preloaded = {}
+    latest = next((r for r in reversed(schedule) if (start := parse_utc_iso(r.get("race_start_utc"))) and start <= now), None)
+    if latest and latest not in passed:
+        # A published result can arrive during the post-start buffer.
         try:
-            race_dt = datetime.fromisoformat(race_start_utc)
-            if race_dt.tzinfo is None:
-                race_dt = race_dt.replace(tzinfo=timezone.utc)
-            if race_dt <= now:
-                latest_started_race = r
-            else:
-                break
+            frame = await get_race_results_async(season, latest["round"])
         except Exception:
-            continue
+            frame = None
+        if points_confirmed(frame):
+            passed.append(latest)
+            preloaded[latest["round"]] = frame
+    if not passed:
+        return {"error": f"В {season} году ещё не было прошедших гонок для сравнения."}
 
-    if latest_started_race is not None:
-        passed_rounds = {int(r.get("round", 0)) for r in passed_races}
-        latest_round = int(latest_started_race.get("round") or 0)
-        if latest_round > 0 and latest_round not in passed_rounds:
-            latest_df = await get_race_results_async(season, latest_round)
-            if latest_df is not None and not latest_df.empty:
-                passed_races.append(latest_started_race)
-                preloaded_race_results[latest_round] = latest_df
+    slots = asyncio.Semaphore(3)
 
-    if not passed_races:
-        return {"error": f"В {season} году еще не было прошедших гонок для сравнения."}
+    async def load(round_num, *, qualifying=False):
+        async with slots:
+            if qualifying:
+                return await get_quali_for_round_async(season, round_num, limit=100)
+            if round_num in preloaded:
+                return preloaded[round_num]
+            return await get_race_results_async(season, round_num)
 
-    labels: list[str] = []
-    quali_tasks = []
-    rounds: list[int] = []
-    missing_race_rounds: list[int] = []
-    race_tasks = []
-
-    for race in passed_races:
-        round_num = race["round"]
-        rounds.append(round_num)
-        labels.append(race.get("event_name", f"Этап {round_num}").replace(" Grand Prix", "").replace("Gp", ""))
-        if round_num not in preloaded_race_results:
-            missing_race_rounds.append(round_num)
-            race_tasks.append(get_race_results_async(season, round_num))
-        quali_tasks.append(get_quali_for_round_async(season, round_num, limit=100))
-
-    loaded_race_results = await asyncio.gather(*race_tasks, return_exceptions=True)
-    race_by_round: dict[int, pd.DataFrame | Exception] = dict(preloaded_race_results)
-    for rn, loaded in zip(missing_race_rounds, loaded_race_results):
-        race_by_round[rn] = loaded
-    race_results = [race_by_round.get(rn, pd.DataFrame()) for rn in rounds]
-    if any(not isinstance(frame, pd.DataFrame) or frame.empty for frame in race_results):
-        return {"error": "Часть протоколов гонок недоступна. Неполную выборку нельзя считать нулевыми результатами."}
-    quali_results = await asyncio.gather(*quali_tasks, return_exceptions=True)
-
-    # Championship totals must use the same source as /api/drivers: race-only
-    # sums omit sprints and can miss retrospective championship adjustments.
-    standings = await get_driver_standings_async(season, None)
-    if standings is None or standings.empty:
-        return {"error": "Официальный зачёт недоступен. Попробуйте обновить сравнение позже."}
-    championship_points = {
-        str(row.get("driverCode", "")).upper(): float(row["points"])
-        for _, row in standings.iterrows()
-        if pd.notna(row.get("points"))
-    }
-    if any(code not in championship_points for code in driver_codes):
-        return {"error": "Не для всех выбранных пилотов доступны очки официального зачёта."}
-
-    histories: dict[str, list[float]] = {code: [] for code in driver_codes}
-    race_wins: dict[str, int] = {code: 0 for code in driver_codes}
-    quali_wins: dict[str, int] = {code: 0 for code in driver_codes}
-    quali_samples = 0
-
-    for df, quali_payload in zip(race_results, quali_results):
-        round_points: dict[str, float] = {code: 0.0 for code in driver_codes}
-        grid_positions: dict[str, int] = {}
-
-        if df is not None and not isinstance(df, Exception) and not df.empty:
-            if "Abbreviation" in df.columns:
-                df = df.copy()
-                df["Abbreviation"] = df["Abbreviation"].fillna("").astype(str).str.upper()
-            else:
-                df = df.copy()
-                df["Abbreviation"] = ""
-
-            for code in driver_codes:
-                row = df[df["Abbreviation"] == code]
-                if row.empty:
-                    continue
-                race_row = row.iloc[0]
-                points_value = race_row.get("Points", 0)
-                points = 0.0 if pd.isna(points_value) else float(points_value)
-                if "Points" not in race_row.index or pd.isna(points_value):
-                    return {"error": "В протоколе отсутствуют подтверждённые очки. Обновите сравнение позже."}
-                round_points[code] = points
-
-                grid = race_row.get(
-                    "GridPosition",
-                    race_row.get("Grid", None),
+    races = await asyncio.gather(*(load(r["round"]) for r in passed), return_exceptions=True)
+    ready = {r["round"]: frame for r, frame in zip(passed, races) if points_confirmed(frame)}
+    qualifying_results = {}
+    if include_qualifying:
+        rounds = [r["round"] for r in passed if r["round"] in ready and r.get("qualifying_status") != "cancelled"]
+        payloads = await asyncio.gather(*(load(rn, qualifying=True) for rn in rounds), return_exceptions=True)
+        for rn, payload in zip(rounds, payloads):
+            if isinstance(payload, tuple) and len(payload) == 2 and payload[0] == rn:
+                payload = payload[1]
+            if isinstance(payload, list):
+                qualifying_results[rn] = confirmed_positions(
+                    (row.get("position"), row.get("driver")) for row in payload if isinstance(row, dict)
                 )
-                if grid is not None and not pd.isna(grid):
-                    try:
-                        grid_positions[code] = int(float(grid))
-                    except (TypeError, ValueError):
-                        pass
-
-        for code in driver_codes:
-            histories[code].append(round_points[code])
-
-        best_points = max(round_points.values(), default=0)
-        if best_points > 0:
-            for code, points in round_points.items():
-                if points == best_points:
-                    race_wins[code] += 1
-
-        # Direct qualifying results take precedence over the race grid.
-        qualifying_positions: dict[str, int] = {}
-        if not isinstance(quali_payload, Exception):
-            q_rows = []
-            if isinstance(quali_payload, tuple) and len(quali_payload) >= 2:
-                q_rows = quali_payload[1] or []
-            elif isinstance(quali_payload, list):
-                q_rows = quali_payload
-            for q_row in q_rows:
-                code = str(q_row.get("driver", "")).upper()
-                if code not in histories:
-                    continue
-                try:
-                    qualifying_positions[code] = int(q_row.get("position"))
-                except (TypeError, ValueError):
-                    continue
-
-        # Starting grid penalties must not masquerade as qualifying results.
-        positions_for_comparison = qualifying_positions
-        if all(code in positions_for_comparison for code in driver_codes):
-            quali_samples += 1
-            best_position = min(positions_for_comparison.values())
-            for code, position in positions_for_comparison.items():
-                if position == best_position:
-                    quali_wins[code] += 1
-
     return {
-        "labels": labels,
-        "series": [
-            {
-                "code": code,
-                "history": histories[code],
-                "race_wins": race_wins[code],
-                "quali_wins": quali_wins[code],
-                "quali_samples": quali_samples,
-                "total_points": championship_points[code],
-                "average_points": (
-                    round(sum(histories[code]) / len(histories[code]), 3)
-                    if histories[code]
-                    else 0
-                ),
-            }
-            for code in driver_codes
-        ],
+        "labels": [(r.get("event_name") or f"Этап {r['round']}").replace(" Grand Prix", "").replace("Gp", "")
+                   for r in passed],
+        "races": [ready.get(r["round"]) for r in passed],
+        "qualifying": qualifying_results,
     }
+
+
+def _comparison_series(data, codes, totals, histories):
+    race_wins = dict.fromkeys(codes, 0)
+    quali_wins = dict.fromkeys(codes, 0)
+    quali_samples = 0
+    for points in zip(*histories.values()):
+        if None not in points and max(points) > 0:
+            best = max(points)
+            for code, value in zip(histories, points):
+                if value == best:
+                    race_wins[code] += 1
+    for positions in data["qualifying"].values():
+        if all(code in positions.values() for code in codes):
+            quali_samples += 1
+            best_position = min(place for place, code in positions.items() if code in histories)
+            quali_wins[positions[best_position]] += 1
+
+    series = []
+    for code in codes:
+        scores = [points for points in histories[code] if points is not None]
+        series.append({
+            "code": code,
+            "history": histories[code],
+            "race_wins": race_wins[code],
+            "race_samples": len(scores),
+            "quali_wins": quali_wins[code],
+            "quali_samples": quali_samples,
+            "total_points": totals[code],
+            "average_points": round(sum(scores) / len(scores), 3) if scores else None,
+        })
+    return {
+        "labels": data["labels"], "series": series,
+        "data_incomplete": any(None in values for values in histories.values()),
+    }
+
+
+async def _build_driver_comparison(driver_codes: list[str], season: int):
+    data = await _comparison_rounds(season, include_qualifying=True)
+    if "error" in data:
+        return data
+    # Official totals include sprints and retrospective championship adjustments.
+    standings = await get_driver_standings_async(season, None)
+    if standings is None or standings.empty or standings.attrs.get("preseason"):
+        return {"error": "Официальный зачёт недоступен. Попробуйте обновить сравнение позже."}
+    totals = {
+        str(row.get("driverCode", "")).upper(): finite_number(row.get("points"))
+        for _, row in standings.iterrows()
+    }
+    if any(totals.get(code) is None for code in driver_codes):
+        return {"error": "Не для всех выбранных пилотов доступны очки официального зачёта."}
+    histories = {code: [] for code in driver_codes}
+    for frame in data["races"]:
+        points = {}
+        if frame is not None and "Abbreviation" in frame:
+            scores = frame["Points" if "Points" in frame else "points"]
+            for name, value in zip(frame["Abbreviation"], scores):
+                code = _result_text(name).upper()
+                points[code] = None if code in points else finite_number(value)
+        for code in histories:
+            histories[code].append(points.get(code))
+    return _comparison_series(data, driver_codes, totals, histories)
 
 
 @web_app.get("/api/compare/multi")
@@ -2373,126 +2360,76 @@ async def api_compare(d1: str, d2: str, season: int | None = None):
     }
 
 
-# Маппинг названий команд: Ergast/API -> возможные FastF1 TeamName
-TEAM_NAME_ALIASES: dict[str, tuple[str, ...] | list[str]] = {
-    RED_BULL_NAME: RED_BULL_ALIASES,
-    "RB F1 Team": ["Racing Bulls", "Visa Cash App RB", "Racing Bulls Honda RBPT", "RB", "Visa Cash App Racing Bulls"],
-    "Alpine F1 Team": ["Alpine"],
-    "Sauber": ["Stake F1 Team Kick Sauber", "Kick Sauber", "Alfa Romeo Sauber", "Sauber", "Stake F1 Team"],
+# Exact, case-insensitive aliases. "RB" must never match "Red Bull ... RBPT".
+TEAM_NAME_ALIASES = {
+    RED_BULL_NAME: (*RED_BULL_ALIASES, "red_bull", "Red Bull Racing Honda", "Red Bull Racing RBPT"),
+    "RB F1 Team": ("Racing Bulls", "Visa Cash App RB", "Racing Bulls Honda RBPT", "RB",
+                    "Visa Cash App Racing Bulls", "RB Honda RBPT", "Racing Bulls Ford"),
+    "Alpine F1 Team": ("Alpine", "Alpine Renault", "Alpine Mercedes"),
+    "Sauber": ("Stake F1 Team Kick Sauber", "Kick Sauber", "Alfa Romeo Sauber", "Stake F1 Team"),
+    "Haas F1 Team": ("Haas", "Haas Ferrari", "MoneyGram Haas F1 Team"),
+    "McLaren": ("McLaren Mercedes",),
+    "Williams": ("Williams Mercedes",),
+    "Aston Martin": ("Aston Martin Mercedes", "Aston Martin Honda", "aston_martin"),
+    "Cadillac": ("Cadillac Ferrari", "Cadillac F1 Team"),
 }
 
 
+def _team_key(value) -> str:
+    return " ".join(unicodedata.normalize("NFKC", _result_text(value)).casefold().split())
+
+
+_TEAM_ALIASES = {
+    _team_key(value): _team_key(name)
+    for name, aliases in TEAM_NAME_ALIASES.items() for value in aliases
+}
+
+
+def _team_identity(value) -> str:
+    key = _team_key(value)
+    return _TEAM_ALIASES.get(key, key)
+
+
 def _team_matches(selected: str, row_value: str) -> bool:
-    """Проверяет, соответствует ли выбранная команда значению из результатов гонки."""
-    if not selected or (row_value is None or (isinstance(row_value, float) and pd.isna(row_value))):
-        return False
-    sel = str(selected).strip().lower()
-    row = str(row_value).strip().lower()
-    if sel == row:
-        return True
-    if sel in row or row in sel:
-        return True
-    aliases = TEAM_NAME_ALIASES.get(selected.strip(), [])
-    for alias in aliases:
-        if alias.strip().lower() == row:
-            return True
-        if alias.strip().lower() in row or row in alias.strip().lower():
-            return True
-    return False
+    selected_key = _team_identity(selected)
+    return bool(selected_key and selected_key == _team_identity(row_value))
 
 
-def _team_points_for_comparison(df: pd.DataFrame, team_name: str) -> float:
-    """Return one constructor's points from a race result table."""
-    if df is None or isinstance(df, Exception) or df.empty:
-        return 0.0
-    col = "TeamName" if "TeamName" in df.columns else "Constructor"
-    if col not in df.columns:
-        return 0.0
-    mask = df[col].apply(lambda value: _team_matches(team_name, value))
-    team_rows = df[mask]
-    if team_rows.empty:
-        return 0.0
-    pts_col = "Points" if "Points" in df.columns else ("points" if "points" in df.columns else None)
-    points = team_rows[pts_col].fillna(0).astype(float).sum() if pts_col else 0
-    if pts_col is None and "Position" in team_rows.columns:
-        for position in team_rows["Position"]:
-            if position is not None and pd.notna(position):
-                try:
-                    points += points_for_race_position(int(position))
-                except (TypeError, ValueError):
-                    pass
-    return float(points)
+def _team_points_for_comparison(df: pd.DataFrame, team_name: str, constructor_id: str = "") -> float | None:
+    if not points_confirmed(df):
+        return None
+    values = []
+    for row in df.itertuples(index=False):
+        race_id = _team_key(getattr(row, "constructorId", None)) or _team_key(getattr(row, "ConstructorId", None))
+        name = getattr(row, "TeamName", getattr(row, "Constructor", None))
+        # Prefer the same season's constructor identifier when both feeds carry it.
+        if constructor_id and race_id:
+            matches = constructor_id == race_id
+        else:
+            matches = _team_matches(team_name, name) or _team_matches(constructor_id, name)
+        if matches:
+            values.append(float(getattr(row, "Points", getattr(row, "points", None))))
+    return sum(values) if values else None
 
 
 async def _build_team_comparison(team_names: list[str], season: int):
-    """Load a season once and build comparison series for any number of teams."""
-    schedule = await get_season_schedule_short_async(season)
-    if not schedule:
-        return {"error": f"Нет расписания на {season} год"}
-
-    now = datetime.now(timezone.utc)
-    passed_races = _get_passed_races(schedule, now)
-
-    if not passed_races:
-        return {"error": f"В {season} году ещё не было прошедших гонок для сравнения."}
-
-    labels: list[str] = []
-    tasks = []
-    for race in passed_races:
-        round_num = race["round"]
-        labels.append(race.get("event_name", f"Этап {round_num}").replace(" Grand Prix", "").replace("Gp", ""))
-        tasks.append(get_race_results_async(season, round_num))
-
-    results = await asyncio.gather(*tasks, return_exceptions=True)
-    if any(not isinstance(frame, pd.DataFrame) or frame.empty or not ({"Points", "points"} & set(frame.columns)) for frame in results):
-        return {"error": "Часть протоколов гонок недоступна. Обновите сравнение позже."}
+    data = await _comparison_rounds(season, include_qualifying=False)
+    if "error" in data:
+        return data
     standings = await get_constructor_standings_async(season, None)
-    if standings is None or standings.empty:
+    if standings is None or standings.empty or standings.attrs.get("preseason"):
         return {"error": "Официальный зачёт команд недоступен. Попробуйте позже."}
-    championship_points = {}
+    totals, histories = {}, {}
     for name in team_names:
-        matches = standings[standings["constructorName"].apply(lambda value: _team_matches(name, value))]
-        if len(matches) != 1 or pd.isna(matches.iloc[0].get("points")):
+        matches = [row for _, row in standings.iterrows()
+                   if _team_matches(name, row.get("constructorName")) or _team_matches(name, row.get("constructorId"))]
+        if len(matches) != 1 or (points := finite_number(matches[0].get("points"))) is None:
             return {"error": "Не для всех выбранных команд доступны очки официального зачёта."}
-        championship_points[name] = float(matches.iloc[0]["points"])
-    histories: dict[str, list[float]] = {name: [] for name in team_names}
-    race_wins: dict[str, int] = {name: 0 for name in team_names}
-
-    for df in results:
-        round_points = {
-            name: (
-                _team_points_for_comparison(df, name)
-                if isinstance(df, pd.DataFrame)
-                else 0.0
-            )
-            for name in team_names
-        }
-        for name, points in round_points.items():
-            histories[name].append(points)
-        best_points = max(round_points.values(), default=0)
-        if best_points > 0:
-            for name, points in round_points.items():
-                if points == best_points:
-                    race_wins[name] += 1
-
-    return {
-        "labels": labels,
-        "series": [
-            {
-                "code": name,
-                "history": histories[name],
-                "race_wins": race_wins[name],
-                "quali_wins": 0,
-                "total_points": championship_points[name],
-                "average_points": (
-                    round(sum(histories[name]) / len(histories[name]), 3)
-                    if histories[name]
-                    else 0
-                ),
-            }
-            for name in team_names
-        ],
-    }
+        totals[name] = points
+        constructor_id = _team_key(matches[0].get("constructorId"))
+        histories[name] = [_team_points_for_comparison(frame, matches[0].get("constructorName"), constructor_id)
+                           for frame in data["races"]]
+    return _comparison_series(data, team_names, totals, histories)
 
 
 @web_app.get("/api/compare/teams/multi")

@@ -9,7 +9,7 @@ import { PersonalDestinations } from './PersonalDestinations';
 import { HomeIcon } from './HomeIcon';
 import './personal-home.css';
 
-function PersonalCards({ timezone, personalized }: { timezone: string; personalized: boolean }) {
+function PersonalCards({ timezone }: { timezone: string }) {
   const { t: translatePage, locale: interfaceLocale } = usePageLanguage();
   const [prediction, setPrediction] = useState<PersonalPrediction | null>(null);
   const [failed, setFailed] = useState<string[]>([]);
@@ -49,7 +49,7 @@ function PersonalCards({ timezone, personalized }: { timezone: string; personali
       {prediction?.event_name && <p className="personal-home-event">{prediction.event_name}</p>}
       {prediction && Number.isFinite(deadline) && <dl className="personal-home-facts"><div><dt>{translatePage("Приём прогнозов до")}</dt><dd><time dateTime={new Date(deadline).toISOString()}>{new Date(deadline).toLocaleString(interfaceLocale, { timeZone: timezone, day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}</time><span>{formatTimezoneLabel(timezone)}</span></dd></div></dl>}
       <PersonalDestinations />
-      {personalized && <Link className="personal-home-favorites" to="/favorites"><HomeIcon name="favorite" />{translatePage("Избранные пилоты и команда")}<HomeIcon name="chevronRight" /></Link>}
+      <Link className="personal-home-favorites" to="/favorites"><HomeIcon name="favorite" />{translatePage("Избранные пилоты и команда")}<HomeIcon name="chevronRight" /></Link>
     </div>
   </>;
 }
@@ -64,6 +64,6 @@ export function PersonalHome({ auth, timezone }: { auth: AuthState; timezone: st
   }, []);
   if (!auth.loaded) return <section className="personal-home" aria-busy="true"><p>{translatePage("Загружаем личный раздел…")}</p></section>;
   return <section className="personal-home" aria-label={translatePage("Мой уик-энд")}>
-    {auth.signedIn ? <PersonalCards key={identityVersion} timezone={timezone} personalized={auth.personalized} /> : <div className="personal-home-guest"><span>{translatePage("Ваш прогноз на следующий этап")}</span><Link to="/predictions">{translatePage("Попробовать →")}</Link></div>}
+    {auth.signedIn ? <PersonalCards key={identityVersion} timezone={timezone} /> : <div className="personal-home-guest"><span>{translatePage("Ваш прогноз на следующий этап")}</span><Link to="/predictions">{translatePage("Попробовать →")}</Link></div>}
   </section>;
 }

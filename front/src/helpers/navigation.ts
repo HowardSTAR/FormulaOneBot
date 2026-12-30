@@ -14,13 +14,16 @@ const predictions = item('/predictions', 'Прогнозы', 'predictions');
 const community = item('/community', 'Сообщество', 'social');
 const wiki = item('/wiki', 'Wiki Formula 1™', 'wiki');
 const profile = item('/profile', 'Мой профиль', 'account', ['/profile', '/account', '/favorites', '/settings']);
-const notifications = item('/notifications', 'Уведомления', 'notifications', undefined, 'personalized');
+const notifications = item('/notifications', 'Уведомления', 'notifications', undefined, 'signedIn');
 const feedback = item('/contact-admin', 'Обратная связь', 'contact');
 const admin = item('/admin', 'Админ-панель', 'admin', undefined, 'admin');
 const predictionAnalytics = item('/prediction-analytics', 'Аналитика предсказаний', 'predictionAnalytics', undefined, 'admin');
-const voting = item('/voting', 'Голосование', 'vote', undefined, 'personalized');
+const voting = item('/voting', 'Голосование', 'vote', undefined, 'signedIn');
 const primary = [home, weekend, calendar, predictions];
-const general = [community, wiki, profile, notifications, feedback];
+const general = [
+  community, wiki, profile, item('/favorites', 'Избранное', 'favorite', undefined, 'signedIn'),
+  notifications, item('/settings', 'Настройки', 'settings', undefined, 'signedIn'), feedback,
+];
 const personal = [admin, predictionAnalytics, voting];
 const groups: NavigationGroup[] = [
   { id: 'peloton', label: 'Пелотон', icon: 'peloton', items: [
@@ -47,7 +50,7 @@ const desktopSections: NavigationSection[] = [
   { id: 'personal', label: 'Личное и справка', items: [
     { id: 'personal', label: 'Мой профиль', icon: 'account', items: [
       item('/profile', 'Профиль', 'account', undefined, 'signedIn'), item('/account', 'Аккаунт', 'account'),
-      item('/favorites', 'Избранное', 'favorite', undefined, 'personalized'), notifications,
+      item('/favorites', 'Избранное', 'favorite', undefined, 'signedIn'), notifications,
       item('/settings', 'Настройки', 'settings', undefined, 'signedIn'),
     ] },
     { id: 'help', label: 'Помощь', icon: 'help', items: [feedback], actions: [{ id: 'onboarding', label: 'Короткое знакомство', icon: 'wiki' }] },
@@ -60,14 +63,14 @@ const sectionRoots = new Set([
   '/', '/menu', '/next-race', '/account', '/settings', '/favorites',
   ...[...primary, ...general, ...personal, ...groups.flatMap(group => group.items)].map(link => link.to),
 ]);
-export const isSectionRoot = (pathname: string) => sectionRoots.has(pathname.replace(/\/+$/, '') || '/');
+export const isSectionRoot = (pathname: string) => pathname.startsWith('/?view=') || sectionRoots.has(pathname.replace(/\/+$/, '') || '/');
 
 export function navigationFor(auth: Pick<AuthState, 'signedIn' | 'personalized' | 'role'>) {
   const allowed = (link: NavigationItem) => !link.access || (link.access === 'admin' ? auth.role === 'admin' || auth.role === 'superadmin' : auth[link.access]);
   const filterGroup = (group: NavigationGroup): NavigationGroup => ({ ...group, items: group.items.filter(allowed) });
   const filteredManagement = filterGroup(management);
   return {
-    primary, general: general.filter(allowed), personal: personal.filter(allowed), groups: groups.map(filterGroup),
+    primary, general: [...general.filter(allowed), desktopHome('games'), desktopHome('guide'), desktopHome('subscription')], personal: personal.filter(allowed), groups: groups.map(filterGroup),
     sections: desktopSections.map(section => ({ ...section, items: section.items.flatMap<NavigationItem | NavigationGroup>(entry => {
       if ('to' in entry) return allowed(entry) ? [entry] : [];
       const group = filterGroup(entry);

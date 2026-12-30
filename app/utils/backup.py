@@ -4,6 +4,8 @@ import shutil
 import json
 import os
 import sqlite3
+import tempfile
+from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -25,16 +27,14 @@ def create_backup():
     with ProcessLock(directory / '.backup.lock'):
         now = datetime.now(timezone.utc)
         path = directory / f"backup_{now.strftime('%Y%m%dT%H%M%S%fZ')}.db.gz"
-        raw = path.with_suffix('.sqlite.partial')
-        partial = path.with_suffix('.gz.partial')
-        try:
-            source = sqlite3.connect(db.db_path.resolve().as_uri() + '?mode=ro', uri=True, timeout=30)
-            target = sqlite3.connect(raw)
-            try:
+        # SQLite may create WAL/SHM even for a read-only integrity check.
+        # Keep every temporary artifact on this filesystem for atomic publication.
+        with tempfile.TemporaryDirectory(prefix='.snapshot-', dir=directory) as work:
+            raw = Path(work) / 'snapshot.sqlite.partial'
+            partial = Path(work) / 'snapshot.gz.partial'
+            uri = db.db_path.resolve().as_uri() + '?mode=ro'
+            with closing(sqlite3.connect(uri, uri=True, timeout=30)) as source, closing(sqlite3.connect(raw)) as target:
                 source.backup(target)
-            finally:
-                source.close()
-                target.close()
             verify_backup(raw)
             with raw.open('rb') as source, gzip.open(partial, 'wb', compresslevel=6) as target:
                 shutil.copyfileobj(source, target)
@@ -44,12 +44,9 @@ def create_backup():
             partial.replace(path)
             manifest = {'name': path.name, 'sha256': digest, 'bytes': path.stat().st_size,
                         'created': now.timestamp(), 'verified': True}
-            metadata = path.with_suffix('.json.partial')
+            metadata = Path(work) / 'manifest.json.partial'
             metadata.write_text(json.dumps(manifest), encoding='utf-8')
             metadata.replace(path.with_suffix('.json'))
-        finally:
-            raw.unlink(missing_ok=True)
-            partial.unlink(missing_ok=True)
         clean_old_backups(keep)
         return manifest
 

@@ -1,8 +1,9 @@
 from app.utils.localized_text import BOT_LANGUAGE, bot_text
 import asyncio
+import math
+import re
 
 import pandas as pd
-from collections import defaultdict
 from datetime import datetime, timezone
 from html import escape
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -22,9 +23,10 @@ from app.db import (
 from app.f1_data import (
     get_season_schedule_short_async, get_weekend_schedule, get_race_results_async,
     get_constructor_standings_async, get_driver_standings_async,
-    get_quali_for_round_async, _get_latest_quali_async,
-    points_for_race_position,
+    get_quali_for_round_async,
 )
+from app.utils.bot_calendar import calendar_preview, weekend_summary
+from app.utils.bot_dialogs import close_prompt, read_year, year_reply
 from app.utils.default import SESSION_NAME_RU, validate_f1_year
 from app.utils.image_render import (
     create_f1_style_classification_image, create_season_image
@@ -34,9 +36,9 @@ from app.utils.safe_send import safe_answer_callback
 from app.utils.time_tools import telegram_time
 
 from app.services.published_calendar import latest_year
-from app.services.race_schedule import (
-    build_next_race_payload, last_completed_race, should_reset_previous_results,
-)
+from app.services.race_report import favorites_text
+from app.services.race_schedule import build_next_race_payload, last_completed_race
+from app.services.reminder_status import parse_utc, session_phase
 
 router = Router()
 
@@ -60,7 +62,9 @@ async def _notify_callback_user(callback: CallbackQuery, text: str, show_alert: 
             pass
 
 
-async def _send_next_race_message(message: Message, user_id: int, season: int | None = None, is_edit: bool = False):
+async def _send_next_race_message(message: Message, user_id: int | None, season: int | None = None, is_edit: bool = False):
+    if message.chat.type != ChatType.PRIVATE:
+        user_id = None
     payload = await build_next_race_payload(season, user_id)
 
     if payload["status"] != "ok":
@@ -71,24 +75,10 @@ async def _send_next_race_message(message: Message, user_id: int, season: int | 
             await message.answer(text)
         return
 
-    time_block = (bot_text("\n⏰ Старт гонки: {{0}}\n", telegram_time(payload['race_start_utc'], fallback=payload['local']))
-                  + bot_text("До старта: {{0}}", telegram_time(payload['race_start_utc'], relative=True))) if payload['local'] else f"📅 {payload['date']}"
-
-    text = (
-        bot_text('🗓 Ближайший этап сезона {{0}}:\n\n{{1}}. {{2}}\n📍 {{3}}, {{4}}\n{{5}}\n\nУведомлю о результатах после финиша.', f"{payload['season']}", f"{payload['round']:02d}", f"{payload['event_name']}", f"{payload['country']}", f"{payload['location']}", f'{time_block}')
-    )
-
-    is_group = message.chat.type in (ChatType.GROUP, ChatType.SUPERGROUP)
-    keyboard = [
-        [InlineKeyboardButton(text=bot_text("📅 Расписание уикенда"),
-                              callback_data=f"weekend_{payload['season']}_{payload['round']}", style="primary")],
-        [InlineKeyboardButton(text=bot_text("⏱ Квалификация"), callback_data=f"quali_{payload['season']}_{payload['round']}"),
-         InlineKeyboardButton(text=bot_text("🏁 Гонка"), callback_data=f"race_{payload['season']}_{payload['round']}")],
-        [InlineKeyboardButton(text=bot_text("❌ Закрыть"), callback_data="close_menu")],
-    ]
-    if not is_group:
-        keyboard[-1].append(InlineKeyboardButton(text=bot_text("⚙️ Настройки"), callback_data=f"settings_race_{payload['season']}"))
-    kb = InlineKeyboardMarkup(inline_keyboard=keyboard)
+    events = await get_season_schedule_short_async(payload["season"]) or []
+    event = next((r for r in events if r.get("round") == payload["round"]), payload)
+    settings = await get_user_settings(user_id) if user_id else None
+    text, kb = weekend_summary(payload["season"], event, settings, datetime.now(timezone.utc))
 
     if is_edit:
         await message.edit_text(text, reply_markup=kb, parse_mode="HTML")
@@ -110,6 +100,7 @@ async def next_race_btn(message: Message):
 
 @router.callback_query(F.data.startswith("back_to_race_"))
 async def back_to_race(callback: CallbackQuery, state: FSMContext):
+    await safe_answer_callback(callback)
     await state.clear()
     try:
         season = int(callback.data.split("_")[-1])
@@ -136,6 +127,7 @@ async def weekend_schedule(callback: CallbackQuery):
         await safe_answer_callback(callback, bot_text("Ошибка данных"))
         return
 
+    await safe_answer_callback(callback)
     sessions = await asyncio.to_thread(get_weekend_schedule, season, round_num)
     if callback.message.chat.type in (ChatType.GROUP, ChatType.SUPERGROUP):
         user_tz = "Europe/Moscow"
@@ -143,12 +135,12 @@ async def weekend_schedule(callback: CallbackQuery):
         settings = await get_user_settings(callback.from_user.id)
         user_tz = settings.get("timezone", "Europe/Moscow")
 
-    lines = []
-    for s in sessions:
+    lines = [] if sessions else [bot_text("Нет расписания")]
+    for s in sessions or []:
         ru_name = SESSION_NAME_RU.get(s["name"], s["name"])
         # Для расписания в боте используем format_race_time (UTC+X)
         time_str = telegram_time(s.get("utc_iso"), user_tz)
-        lines.append(f"• {bot_text(ru_name)}\n  {time_str}")
+        lines.append(f"• {escape(bot_text(ru_name))}\n  {time_str}")
 
     text = bot_text('📅 Расписание уикенда (Сезон {{0}}, Этап {{1}}):\n\n', f'{season}', f'{round_num}') + "\n\n".join(lines)
 
@@ -164,7 +156,6 @@ async def weekend_schedule(callback: CallbackQuery):
     kb = InlineKeyboardMarkup(inline_keyboard=kb_rows)
 
     await callback.message.edit_text(text, parse_mode="HTML", reply_markup=kb)
-    await safe_answer_callback(callback)
 
 
 @router.callback_query(F.data.regexp(r"^schedule_card:[0-9]{4}:[0-9]{1,2}$"), F.message.chat.type == "private")
@@ -181,7 +172,7 @@ async def weekend_schedule_card(callback: CallbackQuery):
     settings = await get_user_settings(callback.from_user.id)
     try:
         zone = ZoneInfo(settings["timezone"])
-    except (KeyError, ZoneInfoNotFoundError):
+    except (KeyError, TypeError, ValueError, ZoneInfoNotFoundError):
         zone = ZoneInfo("Europe/Moscow")
     events = await get_season_schedule_short_async(season)
     event = next((event for event in events or [] if event.get("round") == round_num), {})
@@ -199,60 +190,36 @@ async def weekend_schedule_card(callback: CallbackQuery):
     lines = [f"<b>{escape(name)}</b>"]
     for session in sessions:
         label = session["name"] if english else SESSION_NAME_RU.get(session["name"], session["name"])
-        local = datetime.fromisoformat(session["utc_iso"]).astimezone(zone)
-        lines.append(f"{escape(label)} · {local:%d.%m, %H:%M}")
+        start = parse_utc(session.get("utc_iso"))
+        if start:
+            local = start.astimezone(zone)
+            offset = local.strftime("%z")
+            lines.append(f"{escape(label)} · {local:%d.%m, %H:%M} (UTC{offset[:3]}:{offset[3:]})")
     lines.append(escape(str(zone)))
     await callback.message.answer_photo(BufferedInputFile(photo, filename="weekend.png"),
                                         caption="\n".join(lines), parse_mode="HTML", disable_notification=True)
 
 
-@router.callback_query(F.data.startswith("quali_"))
+@router.callback_query(F.data.regexp(r"^quali_[0-9]{4}_[0-9]{1,2}$"))
 async def quali_callback(callback: CallbackQuery) -> None:
-    try:
-        parts = callback.data.split("_")
-        season = int(parts[1])
-        round_from_btn = int(parts[2]) if len(parts) > 2 else None
-    except Exception:
-        season = datetime.now().year
-        round_from_btn = None
-
+    _, season, requested = callback.data.split("_")
+    season, requested = int(season), int(requested)
     async with Loader(callback.message, bot_text('⏳ Загружаю результаты квалификации...')):
-        # Сначала пробуем квалификацию именно этого этапа (по кнопке), затем «последнюю»
-        if round_from_btn is not None:
-            latest_round, results = await get_quali_for_round_async(season, round_from_btn, limit=100)
-        else:
-            latest_round, results = None, []
-
         schedule = await get_season_schedule_short_async(season)
-        now = datetime.now(timezone.utc)
-
-        if round_from_btn is not None and not results:
-            target_round = next((r for r in (schedule or []) if r.get("round") == round_from_btn), None)
-            qutc = (target_round or {}).get("quali_start_utc")
-            if qutc:
-                try:
-                    qdt = datetime.fromisoformat(qutc)
-                    if qdt.tzinfo is None:
-                        qdt = qdt.replace(tzinfo=timezone.utc)
-                    if now < qdt:
-                        await _notify_callback_user(callback, bot_text('Квалификация еще не прошла'), show_alert=True)
-                        return
-                except Exception:
-                    pass
-
-        if not results:
-            latest_round, results = await _get_latest_quali_async(season, limit=100)
-
-        if not latest_round or not results:
-            await _notify_callback_user(callback, bot_text('Квалификация еще не прошла'), show_alert=True)
+        event = next((r for r in schedule or [] if r.get("round") == requested), None)
+        if not event:
+            await _notify_callback_user(callback, bot_text("Нет расписания"), show_alert=True)
             return
-
-        if should_reset_previous_results(schedule or [], now, latest_round):
+        phase, _ = session_phase(event, "quali", datetime.now(timezone.utc))
+        if phase in ("before", "cancelled", "postponed"):
+            await _notify_callback_user(callback, bot_text('Данных по квалификации еще нет'), show_alert=True)
+            return
+        latest_round, results = await get_quali_for_round_async(season, requested, limit=100)
+        if latest_round != requested or not results:
             await _notify_callback_user(callback, bot_text('Данных по квалификации еще нет'), show_alert=True)
             return
 
-        race_info = next((r for r in (schedule or []) if r.get("round") == latest_round), None)
-        event_name = (race_info or {}).get("event_name", "") or bot_text('Этап {{0}}', f'{latest_round:02d}')
+        event_name = event.get("event_name", "") or bot_text('Этап {{0}}', f'{latest_round:02d}')
 
         driver_standings = await get_driver_standings_async(season, latest_round)
         code_to_team: dict[str, str] = {}
@@ -264,7 +231,9 @@ async def quali_callback(callback: CallbackQuery) -> None:
                     code_to_team[code] = team
 
         fav_driver_codes: set[str] = set()
-        if callback.message.chat.type not in (ChatType.GROUP, ChatType.SUPERGROUP):
+        spoiler = False
+        if callback.message.chat.type == ChatType.PRIVATE:
+            spoiler = (await get_user_settings(callback.from_user.id)).get("results_spoiler", False)
             fav_driver_codes = {str(c).upper() for c in await get_favorite_drivers(callback.from_user.id)}
 
         rows_for_image: list[dict] = []
@@ -299,322 +268,115 @@ async def quali_callback(callback: CallbackQuery) -> None:
         ])
 
         await callback.message.answer_photo(
-            photo=photo,
+            photo=photo, has_spoiler=bool(spoiler),
             caption=bot_text('⏱ Результаты квалификации. Сезон {{0}}, этап {{1}}.', f'{season}', f'{latest_round}'),
             reply_markup=kb
         )
     await safe_answer_callback(callback)
 
 
-@router.callback_query(F.data.startswith("race_"))
+def _classification_rows(frame):
+    """Provisional positions may be shown, but never invent unconfirmed points."""
+    provisional = "DataComplete" in frame and not frame["DataComplete"].fillna(False).all()
+    rows = []
+    for record in frame.to_dict("records"):
+        def text(key):
+            value = record.get(key)
+            return str(value).strip() if value is not None and pd.notna(value) else ""
+
+        code = (text("Abbreviation") or text("DriverNumber")).upper()
+        name = text("FullName") or (text("FirstName") + " " + text("LastName")).strip() or code
+        if not code or "?" in code or "?" in name:
+            return [], True
+        try:
+            position = int(record.get("Position"))
+        except (ValueError, TypeError, OverflowError):
+            return [], True
+        try:
+            points = float(record.get("Points"))
+            if not math.isfinite(points):
+                provisional = True
+        except (ValueError, TypeError, OverflowError):
+            provisional = True
+            points = None
+        rows.append({"pos": position, "driver": name, "driver_code": code, "team": text("TeamName"), "points": points})
+    if provisional:
+        for row in rows:
+            row["points"] = None
+    return sorted(rows, key=lambda row: row["pos"]), provisional
+
+
+@router.callback_query(F.data.regexp(r"^race_[0-9]{4}_[0-9]{1,2}$"))
 async def race_callback(callback: CallbackQuery) -> None:
-    try:
-        parts = callback.data.split("_")
-        season = int(parts[1])
-    except Exception:
-        season = datetime.now().year
-
-    async with Loader(callback.message, bot_text('⏳ Загружаю результаты гонки...')):
-        schedule = await get_season_schedule_short_async(season)
-        if not schedule:
-            await _notify_callback_user(callback, bot_text('Нет расписания'), show_alert=True)
-            return
-
+    _, year, *selected = callback.data.split("_")
+    season = int(year)
+    private = callback.message.chat.type == ChatType.PRIVATE
+    async with Loader(callback.message, bot_text("⏳ Загружаю результаты гонки...")):
+        schedule = await get_season_schedule_short_async(season) or []
         now = datetime.now(timezone.utc)
-        race_info = last_completed_race(schedule, now)
-        if race_info is None:
-            await _notify_callback_user(callback, bot_text('Гонка еще не прошла'), show_alert=True)
+        event = (next((r for r in schedule if r.get("round") == int(selected[0])), None)
+                 if selected else last_completed_race(schedule, now))
+        if not event or event.get("is_testing"):
+            await _notify_callback_user(callback, bot_text("Нет расписания"), show_alert=True)
             return
 
-        last_round = race_info["round"]
-        if should_reset_previous_results(schedule, now, last_round):
-            await _notify_callback_user(callback, bot_text('Данных по гонке еще нет'), show_alert=True)
-            return
-
-        race_results = await get_race_results_async(season, last_round)
-        if race_results is None or race_results.empty:
-            await _notify_callback_user(callback, bot_text('Этап еще не прошел'), show_alert=True)
-            return
-
-        constructor_standings = await get_constructor_standings_async(season, round_number=last_round)
-
-        if callback.message.chat.type in (ChatType.GROUP, ChatType.SUPERGROUP):
-            fav_drivers = []
-            fav_teams = []
-        else:
-            fav_drivers = await get_favorite_drivers(callback.from_user.id)
-            fav_teams = await get_favorite_teams(callback.from_user.id)
-
-        fav_driver_codes = {str(c).upper() for c in fav_drivers}
-
-        # --- ОФОРМЛЕНИЕ ---
-        df = race_results
-        if "Position" in df.columns:
-            df = df.sort_values("Position")
-
-        data_incomplete = False
-        for row in df.itertuples(index=False):
-            code = getattr(row, "Abbreviation", "") or getattr(row, "DriverNumber", "?")
-            given = getattr(row, "FirstName", "") or ""
-            family = getattr(row, "LastName", "") or ""
-            full = f"{given} {family}".strip() or code
-            if code == "?" or "?" in str(full):
-                data_incomplete = True
-                break
-        if data_incomplete:
-            await _notify_callback_user(callback, bot_text('Результаты обрабатываются. Данные скоро появятся ⏳'), show_alert=True)
-            return
-
-        driver_standings = await get_driver_standings_async(season, last_round)
-        code_to_team: dict[str, str] = {}
-        if not driver_standings.empty and "driverCode" in driver_standings.columns:
-            for row in driver_standings.itertuples(index=False):
-                c = str(getattr(row, "driverCode", "") or "").strip().upper()
-                team = str(getattr(row, "constructorName", "") or "").strip()
-                if c:
-                    code_to_team[c] = team
-
-        min_time_sec: float | None = None
-        time_secs: list[float] = []
-        has_time = "Time" in df.columns
-        if has_time:
-            for row in df.itertuples(index=False):
-                t = getattr(row, "Time", None)
-                if t is not None and pd.notna(t):
-                    try:
-                        sec = pd.to_timedelta(t).total_seconds()
-                        if sec > 0:
-                            time_secs.append(sec)
-                    except Exception:
-                        pass
-            min_time_sec = min(time_secs) if time_secs else None
-
-        rows_for_image: list[dict] = []
-        for row in df.itertuples(index=False):
-            pos = getattr(row, "Position", None)
-            if pos is None:
-                continue
-            try:
-                pos_int = int(pos)
-            except Exception:
-                continue
-
-            code = getattr(row, "Abbreviation", None) or getattr(row, "DriverNumber", "?")
-            given = getattr(row, "FirstName", "") or ""
-            family = getattr(row, "LastName", "") or ""
-            full_name = f"{given} {family}".strip() or code
-            team = getattr(row, "TeamName", None) or code_to_team.get(str(code or "").upper(), "")
-
-            gap_str = "-"
-            if has_time and min_time_sec is not None:
-                t = getattr(row, "Time", None)
-                if t is not None and pd.notna(t):
-                    try:
-                        sec = pd.to_timedelta(t).total_seconds()
-                        if sec > 0:
-                            if sec <= min_time_sec:
-                                h = int(sec // 3600)
-                                m = int((sec % 3600) // 60)
-                                s = sec % 60
-                                if h > 0:
-                                    gap_str = f"{h}:{m:02d}:{s:05.2f}"
-                                else:
-                                    gap_str = f"{m}:{s:05.2f}"
-                            else:
-                                gap_str = f"+{sec - min_time_sec:.3f}"
-                    except Exception:
-                        pass
-
-            pts_val = getattr(row, "Points", None)
-            pts = int(float(pts_val)) if pts_val is not None and pd.notna(pts_val) else 0
-            if pts == 0:
-                pts = points_for_race_position(pos_int)
-
-            rows_for_image.append({
-                "pos": pos_int,
-                "driver": full_name,
-                "team": team or "",
-                "gap_or_time": gap_str,
-                "points": pts,
-                "driver_code": str(code or "").strip().upper(),
-            })
-
-        if not rows_for_image:
-            if callback.message:
-                await callback.message.answer(bot_text("Пока нет данных по результатам гонки 🤔"))
+        phase, _ = session_phase(event, "race", now)
+        if phase in ("before", "cancelled", "postponed", "unknown"):
+            settings = await get_user_settings(callback.from_user.id) if private else None
+            text, keyboard = weekend_summary(season, event, settings, now)
             await safe_answer_callback(callback)
+            await callback.message.answer(text, reply_markup=keyboard, parse_mode="HTML")
+            return
+
+        round_num = event["round"]
+        results = await get_race_results_async(season, round_num)
+        rows, provisional = _classification_rows(results) if results is not None else ([], True)
+        if not rows:
+            await _notify_callback_user(callback, bot_text("Результаты обрабатываются. Данные скоро появятся ⏳"), show_alert=True)
             return
 
         await safe_answer_callback(callback)
+        settings = await get_user_settings(callback.from_user.id) if private else {}
+        codes = {str(c).upper() for c in await get_favorite_drivers(callback.from_user.id)} if private else set()
+        teams = await get_favorite_teams(callback.from_user.id) if private else []
+        favorites = ""
+        if not provisional and (codes or teams):
+            drivers = await get_driver_standings_async(season, round_num) if codes else None
+            constructors = await get_constructor_standings_async(season, round_number=round_num) if teams else None
+            favorites = favorites_text(rows, {"drivers": sorted(codes), "teams": teams}, drivers, constructors,
+                                       round_num=round_num)
 
-        event_name = (race_info or {}).get("event_name", "") or bot_text('Этап {{0}}', f'{last_round:02d}')
-
+        event_name = event.get("event_name") or bot_text("Этап {{0}}", str(round_num))
         img_buf = await asyncio.to_thread(
             create_f1_style_classification_image,
             event_name=event_name,
-            session_type="RACE CLASSIFICATION",
-            rows=rows_for_image,
-            season=season,
-            favorite_driver_codes=fav_driver_codes,
+            session_type="PRELIMINARY RACE CLASSIFICATION" if provisional else "RACE CLASSIFICATION",
+            rows=rows, season=season, favorite_driver_codes=codes,
         )
+        photo = BufferedInputFile(img_buf.getvalue(), filename="race_results.png")
 
-        photo = BufferedInputFile(
-            img_buf.getvalue(),
-            filename="race_results.png",
-        )
-
-    fav_block = ""
-    fav_driver_lines: list[str] = []
-    for r in rows_for_image:
-        code = str(r.get("driver_code", "") or "").strip().upper()
-        if code and code in fav_driver_codes:
-            pos = r.get("pos", "?")
-            pts = r.get("points", 0)
-            fav_driver_lines.append(bot_text('• {{0}}: P{{1}} (+{{2}} очк.)', str(code), str(pos), str(pts)))
-    if fav_driver_lines:
-        fav_block = bot_text('⭐️ Твои избранные пилоты:\n<tg-spoiler>') + "\n".join(fav_driver_lines) + "</tg-spoiler>"
-
-    if fav_teams:
-        constructor_results_by_name: dict[str, list] = defaultdict(list)
-        for row in race_results.itertuples(index=False):
-            team_name = getattr(row, "TeamName", None)
-            if team_name:
-                constructor_results_by_name[team_name].append(row)
-
-        constructor_standings_by_name = {}
-        if constructor_standings is not None and not constructor_standings.empty:
-            for row in constructor_standings.itertuples(index=False):
-                team_name = getattr(row, "constructorName", None)
-                if team_name:
-                    constructor_standings_by_name[team_name] = row
-
-        fav_lines: list[str] = []
-
-        fav_lines.append(bot_text('🏎 Твои избранные команды:\n'))
-        for team_name in fav_teams:
-            team_rows = constructor_results_by_name.get(team_name)
-
-            if team_rows is None:
-                tn_lower = team_name.lower()
-                for key, rows in constructor_results_by_name.items():
-                    key_lower = key.lower()
-                    if tn_lower in key_lower or key_lower in tn_lower:
-                        team_rows = rows
-                        break
-
-            standings_row = constructor_standings_by_name.get(team_name)
-
-            if (not team_rows) and standings_row is None:
-                continue
-
-            primary = None
-            secondary = None
-            if team_rows:
-                valid_rows = []
-                for r in team_rows:
-                    pos = getattr(r, "Position", None)
-                    try:
-                        pos_val = int(float(pos))
-                    except (TypeError, ValueError):
-                        continue
-                    valid_rows.append((pos_val, r))
-
-                valid_rows.sort(key=lambda x: x[0])
-
-                if valid_rows:
-                    primary = valid_rows[0][1]
-                if len(valid_rows) > 1:
-                    secondary = valid_rows[1][1]
-
-            team_race_pts = None
-            if team_rows:
-                total = 0.0
-                has_pts = False
-                for r in team_rows:
-                    pts = getattr(r, "Points", None)
-                    try:
-                        total += float(pts)
-                        has_pts = True
-                    except (TypeError, ValueError):
-                        continue
-                if has_pts:
-                    team_race_pts = int(total)
-
-            total_pts = None
-            if standings_row is not None:
-                try:
-                    total_pts = int(float(getattr(standings_row, "points", 0)))
-                except (TypeError, ValueError):
-                    total_pts = None
-
-            part = f"\n• {team_name}\n"
-            detail_lines = []
-
-            def _format_driver_info(row):
-                if row is None:
-                    return None
-                code = getattr(row, "Abbreviation", None) or getattr(row, "DriverNumber", "?")
-                given = getattr(row, "FirstName", "") or ""
-                family = getattr(row, "LastName", "") or ""
-                full_name = f"{given} {family}".strip() or code
-                pos = getattr(row, "Position", None)
-                try:
-                    pos_int = int(float(pos))
-                except (TypeError, ValueError):
-                    pos_int = None
-                if pos_int is None:
-                    return None
-                return pos_int, code, full_name
-
-            info1 = _format_driver_info(primary)
-            info2 = _format_driver_info(secondary)
-
-            if info1:
-                pos1, code1, full1 = info1
-                detail_lines.append(bot_text('<i>Лучшая машина:</i> P{{0}} — {{1}} ({{2}})', str(pos1), str(code1), str(full1)))
-            if info2:
-                pos2, code2, full2 = info2
-                detail_lines.append(bot_text('<i>Вторая машина:</i> P{{0}} — {{1}} ({{2}})', str(pos2), str(code2), str(full2)))
-
-            if team_race_pts is not None:
-                detail_lines.append(bot_text('<i>Команда набрала</i> {{0}} очк.', str(team_race_pts)))
-            if total_pts is not None:
-                detail_lines.append(bot_text('<i>Всего в чемпионате:</i> {{0}}', str(total_pts)))
-
-            if detail_lines:
-                details_text = ";\n".join(detail_lines)
-                part += f"<span class=\"tg-spoiler\">{details_text}</span>"
-
-            fav_lines.append(part + "\n")
-
-        if fav_lines:
-            teams_block = "──────────\n\n" + "".join(fav_lines)
-            fav_block = (fav_block + "\n\n" + teams_block) if fav_block else teams_block
-
-    caption = bot_text("🏁 Результаты последней гонки (таблица на картинке).")
-    if fav_block:
-        caption += "\n\n" + fav_block
-
-    if callback.message:
-        try:
-            await callback.message.delete()
-        except Exception:
-            pass
-        kb = InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text=bot_text("🔙 Вернуться"), callback_data=f"back_to_race_{season}")]
-        ])
-        user_settings = await get_user_settings(callback.from_user.id)
-        await callback.message.answer_photo(
-            photo=photo,
-            caption=caption,
-            parse_mode="HTML",
-            has_spoiler=bool(user_settings.get("results_spoiler")),
-            reply_markup=kb
-        )
+    english = BOT_LANGUAGE.get() == "en"
+    label = "Race results" if english else "Итоги гонки"
+    if provisional:
+        label = "Provisional positions · points pending" if english else "Предварительные позиции · очки уточняются"
+    caption = f"🏁 <b>{label}</b>\n{season} · {round_num:02d} · {escape(str(event_name))}"
+    if favorites:
+        details = f"\n\n<tg-spoiler>{escape(favorites)}</tg-spoiler>"
+        if len((caption + details).encode("utf-16-le")) // 2 <= 1024:
+            caption += details
+    keyboard = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text=bot_text("🔙 Вернуться"), callback_data=f"back_to_race_{season}")]
+    ])
+    await callback.message.answer_photo(photo=photo, caption=caption, parse_mode="HTML",
+                                        has_spoiler=bool(settings.get("results_spoiler")), reply_markup=keyboard)
+    try:
+        await callback.message.delete()
+    except Exception:
+        pass
 
 
 # --- Календарь ---
-async def _send_races_for_year(message: Message, season: int) -> None:
+async def _send_races_for_year(message: Message, season: int, *, user_id=None, full=False) -> None:
     async with Loader(message, bot_text('📅 Загружаю календарь гонок за {{0}} год...', str(season))):
         races = await get_season_schedule_short_async(season)
 
@@ -622,6 +384,14 @@ async def _send_races_for_year(message: Message, season: int) -> None:
             await message.answer(bot_text('Нет данных по календарю сезона {{0}}.', f'{season}'))
             return
 
+        if not full:
+            tz = "Europe/Moscow"
+            if message.chat.type == ChatType.PRIVATE:
+                settings = await get_user_settings(user_id or message.from_user.id)
+                tz = settings.get("timezone") or tz
+            text, keyboard = calendar_preview(season, races, tz, datetime.now(timezone.utc))
+            await message.answer(text, reply_markup=keyboard, parse_mode="HTML")
+            return
         try:
             img_buf = await asyncio.to_thread(create_season_image, season, races)
         except Exception:
@@ -629,9 +399,16 @@ async def _send_races_for_year(message: Message, season: int) -> None:
             return
 
         photo = BufferedInputFile(img_buf.getvalue(), filename=f"season_{season}.png")
-        caption = bot_text('📅 Календарь сезона {{0}}\n\n🟥 — гонка уже прошла\n🟩 — предстоящие гонки', f'{season}')
-
+        caption = f"📅 {'Season calendar' if BOT_LANGUAGE.get() == 'en' else 'Календарь сезона'} · {season}"
         await message.answer_photo(photo=photo, caption=caption, parse_mode="HTML")
+
+
+@router.callback_query(F.data.regexp(r"^season_image:[0-9]{4}$"))
+async def full_calendar(callback: CallbackQuery):
+    await safe_answer_callback(callback)
+    season = int(callback.data.split(":")[1])
+    if 1950 <= season <= latest_year(datetime.now().year):
+        await _send_races_for_year(callback.message, season, full=True)
 
 
 @router.message(Command("races"))
@@ -639,6 +416,9 @@ async def cmd_races(message: Message) -> None:
     season = _parse_season_from_text(message.text or "")
     if len((message.text or "").split()) == 1:
         season = latest_year(season)
+    elif season != latest_year(datetime.now().year) and (error := validate_f1_year(season)):
+        await message.answer(error)
+        return
     await _send_races_for_year(message, season)
 
 
@@ -660,21 +440,14 @@ async def btn_races_ask_year(message: Message, state: FSMContext) -> None:
 
 @router.callback_query(F.data == "close_calendar")
 async def btn_close_calendar(callback: CallbackQuery, state: FSMContext):
-    await state.clear()
-    try:
-        await callback.message.delete()
-    except Exception:
-        pass
+    await close_prompt(callback, state, RacesYearState.year)
 
 
-@router.message(RacesYearState.year)
+@router.message(RacesYearState.year, year_reply)
 async def races_year_from_text(message: Message, state: FSMContext):
-    if not message.text.isdigit():
-        await message.answer(bot_text("Пожалуйста, введите год числом."))
+    year = await read_year(message)
+    if year is None:
         return
-
-    year = int(message.text)
-
     error_msg = None if year == latest_year(datetime.now().year) else validate_f1_year(year)
     if error_msg:
         await message.answer(error_msg)
@@ -692,11 +465,13 @@ async def races_year_current(callback: CallbackQuery, state: FSMContext) -> None
         season = int(callback.data.split("_")[-1])
     except:
         season = datetime.now().year
-    if callback.message: await _send_races_for_year(callback.message, season)
     await safe_answer_callback(callback)
+    if callback.message:
+        await _send_races_for_year(callback.message, season, user_id=callback.from_user.id)
 
 
 def _parse_season_from_text(text: str) -> int:
     parts = text.strip().split(maxsplit=1)
-    if len(parts) == 2 and parts[1].isdigit(): return int(parts[1])
+    if len(parts) == 2 and re.fullmatch(r"[0-9]{4}", parts[1]):
+        return int(parts[1])
     return datetime.now().year

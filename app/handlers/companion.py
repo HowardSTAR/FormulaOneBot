@@ -5,7 +5,7 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 
-from app.db import get_or_create_user
+from app.db import get_or_create_user, get_user_settings
 from app.services.companion import CHANNELS, INTERESTS, TOPICS, preferences, save
 from app.utils.bot_language import telegram_language
 from app.utils.mini_app_links import destination_buttons
@@ -113,7 +113,7 @@ async def change_alerts(callback: CallbackQuery, state: FSMContext):
             if action == "save":
                 await save(user_id, **{name: draft[name] for name in ("channel", "topics", "sessions", "sound")})
             from app.handlers.settings import _show_main_settings
-            await _show_main_settings(callback, state, callback.from_user.id, is_edit=True)
+            await _show_main_settings(callback, state, callback.from_user.id, is_edit=True, saved=action == "save")
             return
         if action == "save":
             await save(user_id, **{name: draft[name] for name in ("interest", "channel", "topics", "sessions", "sound")})
@@ -131,7 +131,8 @@ async def change_alerts(callback: CallbackQuery, state: FSMContext):
             links.insert(0, ("Enable device push" if en else "Включить push на устройстве", "/notifications", {}))
         keyboard = await destination_buttons(callback.bot, links)
         if action == "save":
-            message = "Preferences saved." if en else "Настройки сохранены."
+            from app.handlers.settings import saved_summary
+            message = saved_summary(await get_user_settings(callback.from_user.id), en)
         else:
             message = "You can configure reminders later with /setup." if en else "Напоминания можно настроить позже через /setup."
         await callback.message.edit_text(message, reply_markup=keyboard)

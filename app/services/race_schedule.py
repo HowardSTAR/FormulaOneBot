@@ -20,6 +20,8 @@ def latest_started_weekend_round(schedule: list[dict], now: datetime) -> int | N
     """Find the latest started weekend in a chronologically ordered schedule."""
     latest_round = None
     for race in schedule:
+        if race.get("is_cancelled"):
+            continue
         starts = [
             parsed
             for key in (
@@ -51,6 +53,8 @@ def last_completed_race(schedule: list[dict], now: datetime) -> dict | None:
     """Use the existing result windows: one hour after a race, nine after testing."""
     finished = None
     for race in schedule:
+        if race.get("is_cancelled"):
+            continue
         start = parse_utc_iso(race.get("race_start_utc"))
         if start is None:
             continue
@@ -92,7 +96,7 @@ async def build_next_race_payload(season: int | None = None, user_id: int | None
         schedule_sorted = sorted(items, key=lambda x: int(x.get("round", 0) or 0))
         result: list[dict] = []
         for race in schedule_sorted:
-            if race.get("is_testing") or (automatic and race.get("is_cancelled")):
+            if race.get("is_testing") or race.get("is_cancelled"):
                 continue
             anchor = _race_anchor_utc(race)
             if anchor is not None and anchor >= grace_window_start:
@@ -110,10 +114,13 @@ async def build_next_race_payload(season: int | None = None, user_id: int | None
 
     # Защита от "застывшего" кеша расписания: если внезапно "сезон завершен",
     # пробуем один раз взять свежее расписание напрямую (без async-cache).
-    if not future_races and season >= now_utc.year:
+    if not future_races and season >= now_utc.year and any(
+        not race.get("is_cancelled") and not race.get("is_testing") for race in schedule
+    ):
         fresh_schedule = await asyncio.to_thread(get_season_schedule_short, season)
         if fresh_schedule:
-            future_races = _select_future_races(fresh_schedule)
+            cancelled = {race.get("round") for race in schedule if race.get("is_cancelled")}
+            future_races = _select_future_races([r for r in fresh_schedule if r.get("round") not in cancelled])
 
     if not future_races:
         return {"status": "season_finished", "season": season}

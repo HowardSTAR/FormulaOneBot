@@ -155,6 +155,41 @@ async def test_results_wait_for_complete_classification_then_retry(prediction_de
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("issue", ["missing_p1", "duplicate_position", "duplicate_code", "quali_p2", "duplicate_pole"])
+async def test_bad_positions_do_not_settle_or_publish_before_retry(prediction_delivery, issue, monkeypatch):
+    database, now, _, bot = prediction_delivery
+    valid = n.get_race_results_async.return_value
+    invalid = valid.copy()
+    qualifying = n.get_quali_for_round_async.return_value
+    if issue == "missing_p1":
+        invalid["Position"] += 1
+    elif issue == "duplicate_position":
+        invalid.loc[1, "Position"] = 1
+    elif issue == "duplicate_code":
+        invalid.loc[2, "Abbreviation"] = "ver"
+    elif issue == "quali_p2":
+        n.get_quali_for_round_async.return_value = (17, [{"position": 2, "driver": "NOR"}])
+    else:
+        n.get_quali_for_round_async.return_value = (17, [{"position": 1, "driver": code} for code in ("NOR", "VER")])
+    n.get_race_results_async.return_value = invalid
+    score = AsyncMock(wraps=n.score_prediction_round)
+    monkeypatch.setattr(n, "score_prediction_round", score)
+    await n.check_and_notify_predictions(bot, not_before=now)
+    score.assert_not_awaited()
+    n.get_prediction_race_facts.assert_not_awaited()
+    bot.send_message.assert_not_awaited()
+    assert not (await get_notification_state(now.year, 17))["results_sent"]
+    assert (await (await database.conn.execute("SELECT points FROM race_predictions")).fetchone())["points"] is None
+    assert not await (await database.conn.execute("SELECT 1 FROM prediction_round_results")).fetchone()
+    n.get_race_results_async.return_value = valid
+    n.get_quali_for_round_async.return_value = qualifying
+    for _ in range(2):
+        await n.check_and_notify_predictions(bot, not_before=now)
+    score.assert_awaited_once()
+    bot.send_message.assert_awaited_once()
+
+
+@pytest.mark.asyncio
 async def test_enqueue_failure_retries_saved_score_after_restart(prediction_delivery, monkeypatch):
     _, now, _, bot = prediction_delivery
     original = n.enqueue

@@ -2,7 +2,7 @@ import { useLanguage as usePageLanguage } from '../helpers/language';
 import { useEffect, useState } from "react";
 import type { ReactElement } from "react";
 import { Navigate, useLocation } from "react-router-dom";
-import { getWebsiteUserStrict, hasTelegramAuth } from "../helpers/auth";
+import { AUTH_CHANGED_EVENT, getWebsiteUserStrict, hasTelegramAuth } from "../helpers/auth";
 import { PageFeedback } from './PageFeedback';
 
 type RequirePersonalAccountProps = {
@@ -18,6 +18,11 @@ export function RequirePersonalAccount({
   const telegramMiniApp = hasTelegramAuth();
   const location = useLocation();
   const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    const refresh = () => setAttempt(value => value + 1);
+    window.addEventListener(AUTH_CHANGED_EVENT, refresh);
+    return () => window.removeEventListener(AUTH_CHANGED_EVENT, refresh);
+  }, []);
   const requestKey = `${attempt}:${requireTelegram}`;
   const [result, setResult] = useState<{ key: string; status: "allowed" | "denied" | "error" } | null>(null);
   const status = telegramMiniApp ? "allowed" : result?.key === requestKey ? result.status : "loading";

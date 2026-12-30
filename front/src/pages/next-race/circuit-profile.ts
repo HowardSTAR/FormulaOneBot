@@ -1,6 +1,8 @@
 export type CircuitProfile = {
   name: string; season: number; round: number; eventName: string;
   published?: string; ratingPublished?: string; updatedAt?: string; stale?: boolean;
+  compoundsUpdated?: string; ratingsUpdated?: string; recordsUpdated?: string;
+  dataStatus?: 'complete' | 'partial' | 'empty';
   compounds: string[]; ratings: { label: string; value: number }[];
   team?: { name: string; wins: number }; driver?: { name: string; wins: number };
   opened?: number; firstRace?: number; historyThrough?: number;
@@ -18,7 +20,9 @@ export function ratingTone(value: number): 'low' | 'medium' | 'high' {
   return value <= 2 ? 'low' : value === 3 ? 'medium' : 'high';
 }
 
-export function profileDate(value?: string): string {
+export function profileDate(value?: string, locale = 'ru-RU'): string {
   const timestamp = value ? Date.parse(value) : NaN;
-  return Number.isFinite(timestamp) ? new Date(timestamp).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' }) : '';
+  return Number.isFinite(timestamp) ? new Date(timestamp).toLocaleDateString(locale, {
+    day: 'numeric', month: 'long', year: 'numeric', timeZone: value?.length === 10 ? 'UTC' : undefined,
+  }) : '';
 }

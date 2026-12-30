@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { apiRequest, ApiError, invalidateApiReads } from "./api";
+import { apiRequest, ApiError, invalidateApiReads, readCookie } from "./api";
 import { SingleFlight } from './singleFlight';
 
 export function hasTelegramAuth(): boolean {
@@ -21,6 +21,7 @@ export type WebsiteUser = {
 export const AUTH_CHANGED_EVENT = "turbotears-auth-changed";
 const pendingUser = new SingleFlight();
 let identityVersion = 0;
+let snapshot: { key: string; user: WebsiteUser | null; expires: number } | undefined;
 
 export function getWebsiteUser(): Promise<WebsiteUser | null> {
   return pendingUser.run(String(identityVersion), async () => {
@@ -34,9 +35,15 @@ export function getWebsiteUser(): Promise<WebsiteUser | null> {
 
 /** A failed request is not the same as a signed-out visitor. */
 export function getWebsiteUserStrict(): Promise<WebsiteUser | null> {
-  return pendingUser.run(`strict:${identityVersion}`, async () => {
-    try { return await apiRequest<WebsiteUser>('/api/auth/me'); }
-    catch (error) { if (error instanceof ApiError && error.status === 401) return null; throw error; }
+  const version = identityVersion;
+  const key = `${version}:${readCookie('turbotears_csrf') ?? ''}`;
+  if (snapshot?.key === key && snapshot.expires > Date.now()) return Promise.resolve(snapshot.user);
+  return pendingUser.run(`strict:${key}`, async () => {
+    let user: WebsiteUser | null;
+    try { user = await apiRequest<WebsiteUser>('/api/auth/me'); }
+    catch (error) { if (!(error instanceof ApiError && error.status === 401)) throw error; user = null; }
+    if (version === identityVersion) snapshot = { key, user, expires: Date.now() + 2000 };
+    return user;
   });
 }
 
@@ -50,6 +57,7 @@ export function notifyAuthChanged(): void {
 }
 
 function invalidateIdentity(): void {
+  snapshot = undefined;
   identityVersion += 1;
   pendingUser.clear();
   invalidateApiReads();

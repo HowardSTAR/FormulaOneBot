@@ -1,0 +1,13 @@
+[Unit]
+Description=TurboTears host and HTTP metrics
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I /usr/local/lib/f1hub/host_metrics.py
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/opt/f1hub/data
+TimeoutStartSec=90

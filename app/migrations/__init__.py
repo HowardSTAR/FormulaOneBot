@@ -54,9 +54,11 @@ async def migrate(database):
                 raise
         from app.migrations.social_login import install as install_social_login, install_links
         await install_social_login(conn)
+        from app.migrations.delivery_media import install as install_delivery_media
         from app.migrations.collections import install
         await conn.execute("BEGIN IMMEDIATE")
         try:
+            await install_delivery_media(conn)
             await install_links(conn)
             await install(conn)
             await conn.commit()
@@ -93,10 +95,13 @@ async def require_current(conn):
     blocks_table = await (await conn.execute(
         "SELECT 1 FROM sqlite_master WHERE type='table' AND name='telegram_blocks'"
     )).fetchone()
+    media_view = await (await conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='view' AND name='delivery_payloads'"
+    )).fetchone()
     social_login = await (await conn.execute(
         "SELECT 1 FROM pragma_table_info('users') WHERE name='oauth_key' "
         "AND (SELECT COUNT(*) FROM sqlite_master WHERE type='table' "
         "AND name IN ('oauth_identities','oauth_pairings','oauth_connections','oauth_counts','oauth_tracking','oauth_request_totals','oauth_request_tracking'))=7"
     )).fetchone()
-    if version != LATEST_VERSION or blocks_table is None or social_login is None:
+    if version != LATEST_VERSION or blocks_table is None or social_login is None or media_view is None:
         raise RuntimeError('Database migration required: python -m app.migrate')

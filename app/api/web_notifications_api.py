@@ -10,21 +10,29 @@ from app.services.web_notifications import connection, push_config, validate_sub
 
 router = APIRouter(prefix="/api/web-notifications", tags=["web-notifications"])
 
+Category = Literal['all', 'results', 'predictions', 'voting', 'reminders', 'admin']
+
+
+def _visible(category: Category) -> str:
+    visible = "(event_key NOT LIKE 'admin-error:%' OR EXISTS(SELECT 1 FROM users u WHERE u.id=web_notifications.user_id AND u.role IN ('admin','superadmin') AND u.archived_at IS NULL))"
+    category_filter = {'results': "(url LIKE '%-results%' OR event_key LIKE 'weekly-race:%' OR event_key LIKE 'weekly-overtaken:%')", 'predictions': "url LIKE '/predictions%'", 'voting': "url LIKE '/voting%'", 'reminders': "event_key LIKE 'reminder:%'", 'admin': "event_key LIKE 'admin-error:%'"}.get(category, '1=1')
+    visible += f" AND ({category_filter})"
+    return visible
+
+
 @router.get('/unread-count')
 async def unread_count(user_id: int = Depends(require_hybrid_user_id)):
     # Homepage inspection must not subscribe users or mark messages as read.
     async with connection() as conn:
-        row = await (await conn.execute("SELECT COUNT(*) FROM web_notifications WHERE user_id=? AND read_at IS NULL AND (event_key NOT LIKE 'admin-error:%' OR EXISTS(SELECT 1 FROM users u WHERE u.id=web_notifications.user_id AND u.role IN ('admin','superadmin') AND u.archived_at IS NULL))", (user_id,))).fetchone()
+        row = await (await conn.execute(f"SELECT COUNT(*) FROM web_notifications WHERE user_id=? AND read_at IS NULL AND {_visible('all')}", (user_id,))).fetchone()
         return {'unread': row[0]}
 
 @router.get("")
-async def inbox(before: int = Query(0, ge=0), user_id: int = Depends(require_hybrid_user_id), category: Literal['all', 'results', 'predictions', 'voting', 'reminders', 'admin'] = 'all'):
+async def inbox(before: int = Query(0, ge=0), user_id: int = Depends(require_hybrid_user_id), category: Category = 'all'):
     async with connection() as conn:
         await conn.execute("INSERT OR IGNORE INTO web_notification_members VALUES(?,?)", (user_id,time.time()))
         await conn.commit()
-        visible = "(event_key NOT LIKE 'admin-error:%' OR EXISTS(SELECT 1 FROM users u WHERE u.id=web_notifications.user_id AND u.role IN ('admin','superadmin') AND u.archived_at IS NULL))"
-        category_filter = {'results': "(url LIKE '%-results%' OR event_key LIKE 'weekly-race:%' OR event_key LIKE 'weekly-overtaken:%')", 'predictions': "url LIKE '/predictions%'", 'voting': "url LIKE '/voting%'", 'reminders': "event_key LIKE 'reminder:%'", 'admin': "event_key LIKE 'admin-error:%'"}.get(category, '1=1')
-        visible += f" AND ({category_filter})"
+        visible = _visible(category)
         rows = await (await conn.execute(f"SELECT id,title,body,url,created_at,read_at,event_key,e.expires FROM web_notifications LEFT JOIN web_notification_expirations e ON e.notification_id=web_notifications.id WHERE user_id=? AND (?=0 OR id<?) AND {visible} ORDER BY id DESC LIMIT 31", (user_id,before,before))).fetchall()
         unread = await (await conn.execute(f"SELECT COUNT(*) FROM web_notifications WHERE user_id=? AND read_at IS NULL AND {visible}", (user_id,))).fetchone()
         items = [{**{k:r[k] for k in r.keys() if k not in {'event_key', 'expires'}}, "historical_snapshot": '-results' in r['url'] or r['url'].startswith(('/predictions', '/voting')) or r['event_key'].startswith(('weekly-race:', 'weekly-overtaken:')), "priority": r["event_key"].split(":")[1] if r["event_key"].startswith("admin-error:") else None,
@@ -108,12 +116,13 @@ def reminder_metadata(event_key, expires):
     return {'kind': kind, 'start_utc': start, 'duration_minutes': SESSION_MINUTES[kind]}
 
 class ReadBody(BaseModel):
+    category: Category = 'all'
     through_id: int = Field(ge=1)
 
 @router.post("/read")
 async def mark_read(body: ReadBody, user_id: int = Depends(require_hybrid_user_id)):
     async with connection() as conn:
-        await conn.execute("UPDATE web_notifications SET read_at=? WHERE user_id=? AND id<=? AND read_at IS NULL", (time.time(),user_id,body.through_id))
+        await conn.execute(f"UPDATE web_notifications SET read_at=? WHERE user_id=? AND id<=? AND read_at IS NULL AND {_visible(body.category)}", (time.time(),user_id,body.through_id))
         await conn.commit()
     return {"ok":True}
 
@@ -146,6 +155,16 @@ async def subscribe(body: SubscriptionBody, user_id: int = Depends(require_hybri
 
 class EndpointBody(BaseModel):
     endpoint: str = Field(max_length=2048)
+
+@router.post("/subscription/status")
+async def subscription_status(body: EndpointBody, user_id: int = Depends(require_hybrid_user_id)):
+    async with connection() as conn:
+        row = await (await conn.execute(
+            "SELECT 1 FROM web_push_subscriptions WHERE user_id=? AND endpoint=?",
+            (user_id, body.endpoint),
+        )).fetchone()
+    return {"subscribed": row is not None}
+
 
 @router.delete("/subscription")
 async def unsubscribe(body: EndpointBody, user_id: int = Depends(require_hybrid_user_id)):
