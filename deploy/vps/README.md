@@ -74,6 +74,39 @@ Install the VPS Jenkinsfile as
 The controller uses the persistent `f1hub_jenkins_home` volume; do not remove it.
 If restoring an older home volume, remove the first-start init mount first.
 
+### Checks for changes on main
+
+The VPS job runs the following checks on SCM pushes. The selected scope appears
+in the build description, administrator report and archived `reports/scope.txt`.
+
+| Changes | Checks | Deploy |
+|---|---|---|
+| Recognized documentation only | Git diff check | No |
+| CI scripts and VPS metrics | Diff check, shell syntax and isolated CI tests with Git and Bash | No |
+| Web or game source | Image build, type and budget checks, web and game tests, isolated startup | Yes |
+| Python application source | Image build, entire Python suite with branch coverage, isolated startup | Yes |
+| Only Python or web tests | Corresponding suite | No |
+| Mixed components, shared inputs, unknown paths or incomplete history | All checks | Yes |
+
+Manual builds always run every check. Leave `DEPLOY` unchecked to verify
+without publishing. A failed, superseded or manual test-only run cannot
+advance the comparison point. The build account stores the last confirmed
+main revision in `~/.local/state/f1hub-ci/main`, outside the checkout. Removing
+this marker forces a complete run. The job compares all paths, including both
+sides of renames, against this revision. A missing ancestor in the shallow
+checkout also triggers all checks.
+
+On 2026-12-30, CI-only build 42 ran 45 checks in a job that took 128 seconds.
+The preceding CI-only change, build 41, took 1,433 seconds under the old
+pipeline. These durations exclude waiting for the two-minute SCM poll.
+
+Install the reviewed `deploy/jenkins/plan.py` next to `run-ci.sh` before updating
+the VPS job. The build agent needs Python 3 and Git. The separate CI test image
+uses Python 3.11, Bash and Git. It runs without a network or a Docker socket.
+The rootless builder reuses one npm download cache, `f1hub-ci-npm`. Both projects
+still install from their own lockfile with `npm ci`. Passing SQLite test fixtures
+are discarded promptly from a per-run temporary filesystem capped at 192 MiB.
+
 ### Single-host agents
 
 The controller runs zero executors. The build user owns a separate rootless Docker
@@ -88,8 +121,8 @@ The host and CI share CPU, storage and memory, so monitor free space and swap.
    rootless Docker and Buildx. Enable lingering for the build user. Configure its
    user daemon and a docker-container builder called `f1hub-ci` limited to one
    CPU and 1 GiB memory.
-2. Keep the four shared scripts (`run-ci.sh`, `deploy-verified.sh`,
-   `cleanup-images.sh`, `notify.py`), the VPS Jenkinsfile, `local-agents.sh`
+2. Keep the shared scripts (`run-ci.sh`, `deploy-verified.sh`,
+   `cleanup-images.sh`, `notify.py`, `plan.py`), the VPS Jenkinsfile, `local-agents.sh`
    and the matching Jenkins `jnlpJars/agent.jar` under root-owned `/opt/f1hub-ci`.
    Run `bash /opt/f1hub-ci/local-agents.sh` to prepare the units. Keep only
    public build arguments in `build.env`.
