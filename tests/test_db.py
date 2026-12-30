@@ -183,15 +183,19 @@ async def test_race_score_checks_consent_inside_write_transaction(db_session):
     from app.db import save_race_game_score, upsert_reaction_profile
 
     await upsert_reaction_profile(99121, "Pilot", participate=True)
-    reader = db_session.conn
-    await reader.execute("BEGIN")
-    try:
-        assert (await (await reader.execute(
-            "SELECT leaderboard_opt_in FROM reaction_leaderboard_profiles WHERE telegram_id=99121"
-        )).fetchone())[0] == 1
-        async with db_session.transaction() as writer:
-            await writer.execute("UPDATE reaction_leaderboard_profiles SET leaderboard_opt_in=0 WHERE telegram_id=99121")
-        assert await save_race_game_score(99121, 81000) is False
-    finally:
-        await reader.rollback()
-    assert not await (await reader.execute("SELECT id FROM race_game_scores WHERE telegram_id=99121")).fetchone()
+    from contextlib import AsyncExitStack
+    async with AsyncExitStack() as stack:
+        reader = db_session.conn
+        if db_session.postgres:
+            reader = await stack.enter_async_context(db_session.session())
+        await reader.execute("BEGIN ISOLATION LEVEL REPEATABLE READ" if db_session.postgres else "BEGIN")
+        try:
+            assert (await (await reader.execute(
+                "SELECT leaderboard_opt_in FROM reaction_leaderboard_profiles WHERE telegram_id=99121"
+            )).fetchone())[0] == 1
+            async with db_session.transaction() as writer:
+                await writer.execute("UPDATE reaction_leaderboard_profiles SET leaderboard_opt_in=0 WHERE telegram_id=99121")
+            assert await save_race_game_score(99121, 81000) is False
+        finally:
+            await reader.rollback()
+        assert not await (await reader.execute("SELECT id FROM race_game_scores WHERE telegram_id=99121")).fetchone()

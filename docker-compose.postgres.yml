@@ -1,0 +1,18 @@
+# Local Docker Desktop overlay. The same private cluster is used by host Python.
+x-database: &database
+  networks: [default, local-postgres]
+  environment:
+    PGHOST: turbotears-pg17
+    PGPORT: "5432"
+    TT_DATABASE: postgres
+    TT_POSTGRES_DSN_FILE: /app/secrets/local-db/app.dsn
+  volumes:
+    - ./secrets/local-db:/app/secrets/local-db:ro
+services:
+  bot: *database
+  web: *database
+  worker: *database
+networks:
+  local-postgres:
+    name: turbotears-local-db
+    external: true

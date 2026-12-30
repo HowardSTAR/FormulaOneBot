@@ -11,7 +11,6 @@ from datetime import datetime, timedelta, timezone
 from typing import Literal
 from urllib.parse import unquote, urlsplit
 
-import aiosqlite
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, Field, field_validator, model_validator
 
@@ -334,10 +333,7 @@ async def telegram_delivery_log(actor: AdminContext = Depends(require_admin_sess
 
 @asynccontextmanager
 async def connection():
-    async with aiosqlite.connect(db.db_path) as conn:
-        conn.row_factory = aiosqlite.Row
-        await conn.execute("PRAGMA foreign_keys=ON")
-        await conn.execute("PRAGMA busy_timeout=10000")
+    async with db.session(timeout=10) as conn:
         yield conn
 
 

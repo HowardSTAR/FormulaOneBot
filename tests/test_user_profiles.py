@@ -22,7 +22,7 @@ async def publish_profile(database, user_id):
 
 
 async def membership(database, user_id, level):
-    await database.conn.execute("INSERT OR REPLACE INTO boosty_memberships VALUES (?,'turbotears',1,1,?,1)", (user_id, level))
+    await database.conn.execute("INSERT INTO boosty_memberships VALUES (?,'turbotears',1,1,?,1) ON CONFLICT(user_id,blog) DO UPDATE SET level_name=excluded.level_name", (user_id, level))
     await database.conn.commit()
 
 

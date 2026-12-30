@@ -87,7 +87,7 @@ async def require_admin_session(
             await conn.execute(
                 """
                 UPDATE users
-                SET role = CASE WHEN ? THEN 'superadmin' ELSE role END,
+                SET role = CASE WHEN ?=1 THEN 'superadmin' ELSE role END,
                     updated_at = ?
                 WHERE telegram_id = ?
                 """,
@@ -386,8 +386,8 @@ async def admin_users(
     if query:
         like = f"%{query}%"
         clauses.append(
-            "(u.email LIKE ? OR CAST(u.telegram_id AS TEXT) LIKE ? "
-            "OR u.display_name LIKE ? OR u.telegram_username LIKE ? OR p.display_name LIKE ?)"
+            "(lower(u.email) LIKE lower(?) OR lower(CAST(u.telegram_id AS TEXT)) LIKE lower(?) "
+            "OR lower(u.display_name) LIKE lower(?) OR lower(u.telegram_username) LIKE lower(?) OR lower(p.display_name) LIKE lower(?))"
         )
         params.extend([like] * 5)
     if role != "all":
@@ -418,7 +418,7 @@ async def admin_users(
         LEFT JOIN prediction_profiles p ON p.user_id = u.id
         LEFT JOIN user_activity_events a ON a.user_id = u.id
         WHERE {where}
-        GROUP BY u.id
+        GROUP BY u.id, p.display_name
         ORDER BY {order_expression} {order_direction}, u.id {order_direction}
         LIMIT ? OFFSET ?
         """,

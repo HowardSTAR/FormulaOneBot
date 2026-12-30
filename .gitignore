@@ -95,3 +95,8 @@ legacy/**/dist/
 # macOS folder metadata.
 .DS_Store
 artifacts/season-review/
+
+# PostgreSQL data and deployment secrets
+/postgres/
+/postgres-stage-*/
+*.dump

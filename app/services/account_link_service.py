@@ -442,10 +442,10 @@ class AccountLinkService:
             await conn.execute('UPDATE tt_wallet SET owner=? WHERE owner=?',(target_id,source_id))
             await conn.execute('UPDATE tt_inventory SET user_id=? WHERE user_id=?',(target_id,source_id))
         await conn.execute('UPDATE tickets SET owner=? WHERE owner=?',(target_id,source_id))
-        await conn.execute('UPDATE OR IGNORE ticket_queue SET recipient=? WHERE recipient=?',(target_id,source_id))
+        await conn.execute('UPDATE ticket_queue SET recipient=? WHERE recipient=? AND NOT EXISTS (SELECT 1 FROM ticket_queue q WHERE q.recipient=? AND q.post=ticket_queue.post)',(target_id,source_id,target_id))
         for table in ('tt_awards','tt_submissions'):
-            await conn.execute(f'UPDATE OR IGNORE {table} SET user_id=? WHERE user_id=?',(target_id,source_id))
-        await conn.execute('UPDATE OR IGNORE fan_preferences SET user_id=? WHERE user_id=?',(target_id,source_id))
+            await conn.execute(f'UPDATE {table} SET user_id=? WHERE user_id=? AND NOT EXISTS (SELECT 1 FROM {table} t WHERE t.user_id=? AND t.season={table}.season AND t.round={table}.round)',(target_id,source_id,target_id))
+        await conn.execute('UPDATE fan_preferences SET user_id=? WHERE user_id=? AND NOT EXISTS (SELECT 1 FROM fan_preferences WHERE user_id=?)',(target_id,source_id,target_id))
         await conn.execute("INSERT OR IGNORE INTO fan_preferences(user_id,guide_status) VALUES(?,'existing')",(target_id,))
         await conn.execute("UPDATE fan_preferences SET guide_status='existing' WHERE user_id=? AND guide_status IS NULL",(target_id,))
         from app.services.trophies import transfer as transfer_trophies
@@ -516,8 +516,10 @@ class AccountLinkService:
         # Keep the target account's prediction when both accounts submitted
         # the same round; otherwise move the source account's history.
         await conn.execute(
-            "UPDATE OR IGNORE race_predictions SET user_id = ? WHERE user_id = ?",
-            (target_id, source_id),
+            """UPDATE race_predictions SET user_id = ? WHERE user_id = ?
+            AND NOT EXISTS (SELECT 1 FROM race_predictions r WHERE r.user_id=?
+                AND r.season=race_predictions.season AND r.round=race_predictions.round)""",
+            (target_id, source_id, target_id),
         )
         await conn.execute(
             "DELETE FROM race_predictions WHERE user_id = ?",

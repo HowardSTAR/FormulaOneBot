@@ -2,6 +2,7 @@
 """Export one consistent deployment snapshot over a restricted SSH connection."""
 import fcntl
 import gzip
+import hashlib
 import io
 import json
 import os
@@ -47,19 +48,29 @@ def export():
     with Path("/run/lock/turbotears-recovery-backup.lock").open("w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         with tempfile.TemporaryDirectory(prefix="turbotears-recovery-") as directory:
-            copy_path = Path(directory) / "bot.db"
-            snapshot(APP / "data/bot.db", copy_path)
+            postgres = "TT_DATABASE=postgres" in (APP / ".env").read_text().splitlines()
+            name = "bot.dump" if postgres else "bot.db"
+            copy_path = Path(directory) / name
+            if postgres:
+                subprocess.run(["/usr/bin/python3", str(APP / "deploy/vps/postgres-backup.py"),
+                                "--export", str(copy_path)], check=True, timeout=1200,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                with copy_path.open("rb") as source:
+                    digest = hashlib.file_digest(source, "sha256").hexdigest()
+            else:
+                snapshot(APP / "data/bot.db", copy_path)
             image = subprocess.check_output(
                 ["/usr/bin/docker", "image", "inspect", "--format",
                  '{{.Id}} {{index .Config.Labels "version"}}', "formulaonebot-app:latest"],
                 text=True, timeout=10,
             ).strip().split()
             metadata = json.dumps({
-                "format": 1,
+                "format": 2 if postgres else 1,
                 "created_utc": datetime.now(timezone.utc).isoformat(),
                 "image_id": image[0],
                 "app_revision": image[1] if len(image) > 1 else None,
-                "sqlite_checks": ["integrity_check", "foreign_key_check"],
+                **({"postgres_checks": ["pg_restore"], "sha256": digest} if postgres else
+                   {"sqlite_checks": ["integrity_check", "foreign_key_check"]}),
             }, indent=2).encode() + b"\n"
 
             with gzip.GzipFile(fileobj=sys.stdout.buffer, mode="wb", compresslevel=3) as stream:
@@ -67,7 +78,7 @@ def export():
                     marker = tarfile.TarInfo("backup-info.json")
                     marker.size = len(metadata)
                     archive.addfile(marker, io.BytesIO(metadata))
-                    db_entry = archive.gettarinfo(str(copy_path), "f1hub/data/bot.db")
+                    db_entry = archive.gettarinfo(str(copy_path), f"f1hub/data/{name}")
                     db_entry.mode = 0o600
                     with copy_path.open("rb") as content:
                         archive.addfile(db_entry, content)

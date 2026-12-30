@@ -8,7 +8,6 @@ import sqlite3
 import time
 from contextlib import asynccontextmanager, closing
 
-import aiosqlite
 
 from app.db import db
 
@@ -17,8 +16,7 @@ log = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def connection(database=None, *, timeout=10):
-    async with aiosqlite.connect((database or db).db_path, timeout=timeout) as conn:
-        conn.row_factory = aiosqlite.Row
+    async with (database or db).session(timeout=timeout) as conn:
         yield conn
 
 
@@ -102,6 +100,15 @@ async def run_tracked(name, function, *args, **kwargs):
 
 def component_ready(path, name, max_age=90):
     try:
+        if db.postgres:
+            import psycopg
+            from app.postgres import dsn
+            try:
+                with psycopg.connect(dsn(), connect_timeout=3) as conn:
+                    row = conn.execute('SELECT heartbeat,stopped FROM runtime_components WHERE name=%s', (name,)).fetchone()
+                return bool(row and row[1] is None and 0 <= time.time()-row[0] <= max_age)
+            except psycopg.Error:
+                return False
         with closing(sqlite3.connect(path.resolve().as_uri() + '?mode=ro', uri=True, timeout=3)) as conn:
             row = conn.execute('SELECT heartbeat,stopped FROM runtime_components WHERE name=?',(name,)).fetchone()
         return bool(row and row[1] is None and 0 <= time.time()-row[0] <= max_age)

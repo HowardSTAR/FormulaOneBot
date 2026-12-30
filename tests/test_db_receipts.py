@@ -5,6 +5,7 @@ from app.db import db, set_reminder_sent, was_reminder_sent, set_last_notified_q
 
 
 @pytest.mark.asyncio
+@pytest.mark.sqlite
 async def test_receipt_survives_stale_read_on_shared_connection(tmp_path, monkeypatch):
     path = tmp_path / "receipts.db"
     monkeypatch.setattr(db, "db_path", path)

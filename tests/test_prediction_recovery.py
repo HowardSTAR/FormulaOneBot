@@ -18,7 +18,7 @@ async def recovery(temp_db_path,monkeypatch):
     await database.connect()
     await database.init_tables()
     monkeypatch.setattr(service,'db',database)
-    await database.conn.executemany('INSERT INTO users(id,telegram_id) VALUES(?,?)',[(1,101),(2,102)])
+    await database.conn.executemany('INSERT INTO users(id,telegram_id) VALUES(?,?)',[(1,101),(2,102),(99,199),(100,200)])
     await database.conn.execute("INSERT INTO prediction_round_results(season,round,event_name,winner_driver,max_points) VALUES(2026,14,'Test GP','VER',28)")
     for uid in (1,2):
         await database.conn.execute("INSERT INTO race_predictions(user_id,season,round,pole_driver,winner_driver,second_driver,third_driver,fourth_driver,fifth_driver,fastest_lap_driver,first_retirement_driver,safety_car,points,max_points) VALUES(?,2026,14,'VER','VER','NOR','HAM','LEC','PIA',?,?,?,13,28)",

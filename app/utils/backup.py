@@ -1,4 +1,4 @@
-"""Verified SQLite snapshots with a bounded on-server recovery window."""
+"""Verified database snapshots with a bounded on-server recovery window."""
 import gzip
 import shutil
 import json
@@ -15,10 +15,24 @@ from app.utils.sqlite_backup import checksum, verify_backup, prune_snapshots
 
 
 def backup_directory():
-    return Path(os.getenv('BACKUP_DIR') or db.db_path.parent / 'backups')
+    root = Path(os.getenv('BACKUP_DIR') or db.db_path.parent / 'backups')
+    return root / 'postgres' if db.postgres else root
 
 
 def create_backup():
+    if db.postgres:
+        # A separate host job holds restore privileges. The worker checks its output.
+        import time
+        directory = backup_directory()
+        latest = max(directory.glob('backup_*.json'), default=None)
+        if latest is None:
+            raise RuntimeError("Missing PostgreSQL backup")
+        info = json.loads(latest.read_text())
+        archive = latest.with_suffix('.dump')
+        if (not info['verified'] or time.time() - info['created'] > 36 * 3600
+                or info['sha256'] != checksum(archive)):
+            raise RuntimeError("PostgreSQL backup stale or damaged")
+        return info
     keep = int(os.getenv('BACKUP_KEEP', '3'))
     if keep < 1:
         raise ValueError('BACKUP_KEEP must be positive')

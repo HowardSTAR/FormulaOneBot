@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import aiosqlite
 import hashlib
 import hmac
 import math
@@ -774,8 +773,7 @@ class AuthService:
             raise InvalidCredentials("Сессия недействительна. Войдите снова")
         await self._conn()
         # Session reads and refreshes cannot inherit a stale shared WAL snapshot.
-        async with aiosqlite.connect(self.database.db_path, timeout=30) as conn:
-            conn.row_factory = aiosqlite.Row
+        async with self.database.session(timeout=30) as conn:
             async with conn.execute(
                 """
                 SELECT s.token_hash, s.csrf_hash, s.expires_at, s.last_seen_at, u.* FROM auth_sessions s

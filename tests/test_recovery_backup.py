@@ -154,6 +154,7 @@ def test_restore_drill_is_periodic_and_does_not_repeat_export(client):
 
 
 @pytest.mark.parametrize("fail", [False, True])
+@pytest.mark.sqlite
 async def test_server_snapshot_cleans_sqlite_sidecars_even_on_error(db_session, tmp_path, monkeypatch, fail):
     directory = tmp_path / "snapshots"
     monkeypatch.setenv("BACKUP_DIR", str(directory))
@@ -174,3 +175,28 @@ async def test_server_snapshot_cleans_sqlite_sidecars_even_on_error(db_session, 
         await asyncio.to_thread(backup.create_backup)
     assert not any(path.is_dir() or ".partial" in path.name for path in directory.iterdir())
     assert len(list(directory.glob("backup_*.db.gz"))) == int(not fail)
+
+
+def test_postgres_archive_requires_restore_record_and_matching_bytes(tmp_path):
+    import hashlib
+    dump = b"PGDMP" + bytes(range(256)) * 3
+
+    def archive_bytes(payload):
+        metadata = json.dumps({
+            "format": 2, "created_utc": datetime.now(timezone.utc).isoformat(),
+            "postgres_checks": ["pg_restore"], "sha256": hashlib.sha256(dump).hexdigest(),
+        }).encode()
+        stream = BytesIO()
+        with tarfile.open(fileobj=stream, mode="w:gz") as archive:
+            for name, body in [("backup-info.json", metadata), ("f1hub/data/bot.dump", payload)]:
+                member = tarfile.TarInfo(name)
+                member.size = len(body)
+                archive.addfile(member, BytesIO(body))
+        stream.seek(0)
+        return stream
+
+    recovery.check_snapshot(archive_bytes(dump), tmp_path)
+    bad = tmp_path / "corrupt"
+    bad.mkdir()
+    with pytest.raises(recovery.BackupError, match="invalid_snapshot"):
+        recovery.check_snapshot(archive_bytes(dump[:-1] + b"!"), bad)

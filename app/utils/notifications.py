@@ -2,7 +2,6 @@ import html
 import asyncio
 from app.utils.localized_text import bot_locale, bot_text
 import logging
-import aiosqlite
 from datetime import datetime, timezone, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -507,7 +506,7 @@ async def _result_delivery_started(event_type: str, season: int, round_num: int)
         "race_results": ("race-photo:{season}:{round}:", "race-favorites:{season}:{round}:"),
     }[event_type]
     patterns = tuple(prefix.format(season=season, round=round_num) + "%" for prefix in prefixes)
-    async with aiosqlite.connect(db.db_path, timeout=30) as conn:
+    async with db.session(timeout=30) as conn:
         row = await (await conn.execute(
             "SELECT 1 FROM telegram_deliveries WHERE event_key LIKE ? OR event_key LIKE ? LIMIT 1", patterns
         )).fetchone()

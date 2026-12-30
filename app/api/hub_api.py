@@ -177,7 +177,7 @@ async def update_fan(data: FanUpdate, uid: int = account):
                 raise HTTPException(422)
         if data.avatar:
             await conn.execute(
-                "INSERT OR REPLACE INTO user_profile_avatars(user_id,helmet,suit,background) VALUES(?,?,?,?)",
+                "INSERT INTO user_profile_avatars(user_id,helmet,suit,background) VALUES(?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET helmet=excluded.helmet,suit=excluded.suit,background=excluded.background",
                 (uid, data.avatar["helmet"], data.avatar["suit"], data.avatar["background"]),
             )
         if data.team is not None or data.drivers is not None:
@@ -204,7 +204,7 @@ async def update_fan(data: FanUpdate, uid: int = account):
                 [(uid, d) for d in teams],
             )
             await conn.execute(
-                "INSERT OR REPLACE INTO home_favorites(user_id,drivers,teams) VALUES(?,?,?)",
+                "INSERT INTO home_favorites(user_id,drivers,teams) VALUES(?,?,?) ON CONFLICT(user_id) DO UPDATE SET drivers=excluded.drivers,teams=excluded.teams",
                 (uid, json.dumps(drivers), json.dumps(teams)),
             )
         for key in ("experience", "team_colors", "publish_results"):

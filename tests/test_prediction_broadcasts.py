@@ -22,10 +22,10 @@ async def broadcasts(temp_db_path, monkeypatch):
     monkeypatch.setattr(service, 'db', database)
     monkeypatch.setenv('MINI_APP_URL', 'https://example.test')
     await database.conn.executemany(
-        'INSERT INTO users(id,telegram_id,role,archived_at,email) VALUES(?,?,?,?,?)',
-        [(1, 101, 'admin', None, None), (2, 102, 'user', None, None),
-         (3, None, 'user', None, 'web@example.test'),
-         (4, 104, 'user', '2026-01-01', None), (5, 105, 'user', None, None)],
+        'INSERT INTO users(telegram_id,role,archived_at,email) VALUES(?,?,?,?)',
+        [(101, 'admin', None, None), (102, 'user', None, None),
+         (None, 'user', None, 'web@example.test'),
+         (104, 'user', '2026-01-01', None), (105, 'user', None, None)],
     )
     await database.conn.executemany('INSERT INTO web_notification_members VALUES(?,?)',
                                     [(uid, time.time()-60) for uid in (1, 3, 4)])
@@ -151,14 +151,18 @@ async def test_validation_auth_and_unscored_rounds(broadcasts):
 async def test_channels_rollback_together_on_persistence_failure(broadcasts):
     database, _, _ = broadcasts
     preview = await service.preview(2026, 16)
-    await database.conn.execute("CREATE TRIGGER reject_web BEFORE INSERT ON web_notifications BEGIN SELECT RAISE(ABORT, 'test failure'); END")
+    if database.postgres:
+        await database.conn.execute('ALTER TABLE web_notifications ADD CONSTRAINT "test failure" CHECK (false) NOT VALID')
+    else:
+        await database.conn.execute("CREATE TRIGGER reject_web BEFORE INSERT ON web_notifications BEGIN SELECT RAISE(ABORT, 'test failure'); END")
     await database.conn.commit()
     with pytest.raises(aiosqlite.IntegrityError, match='test failure'):
         await service.send(2026, 16, preview['fingerprint'], 1)
     assert await total(database, 'telegram_delivery_batches') == 0
     assert await total(database, 'telegram_deliveries') == 0
     assert await total(database, 'web_notification_events') == 0
-    await database.conn.execute('DROP TRIGGER reject_web')
+    await database.conn.execute('ALTER TABLE web_notifications DROP CONSTRAINT "test failure"'
+                                if database.postgres else 'DROP TRIGGER reject_web')
     await database.conn.commit()
     assert not (await service.send(2026, 16, preview['fingerprint'], 1))['already_sent']
 

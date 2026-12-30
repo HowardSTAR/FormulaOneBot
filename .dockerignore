@@ -60,3 +60,8 @@ ssl
 # Local verification of the frozen frontend
 legacy/**/node_modules
 legacy/**/dist
+
+# PostgreSQL data and deployment secrets
+/postgres/
+/postgres-stage-*/
+*.dump

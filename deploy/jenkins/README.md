@@ -62,8 +62,12 @@ override. Проверяется именно кандидат; импорт в�
 Изолированный smoke check с `APP_ENV=test` проверяет запуск приложения, но не
 заменяет эту проверку production-конфигурации.
 
-Перед обновлением deploy-verified.sh создаёт online backup SQLite:
-/root/FormulaOneBot/data/ci-backups/before-last-deploy.db.
+На VPS перед сменой образа `deploy-verified.sh` создаёт дамп PostgreSQL и
+восстанавливает его во временную базу. Новый образ проверяет миграцию,
+а текущий — совместимость схемы для отката. После успешной проверки дамп
+сохраняется в `/opt/f1hub/data/ci-backups/before-last-deploy.dump`.
+См. [порядок восстановления PostgreSQL](../../docs/postgresql.md).
+На установках с SQLite сохраняется `data/ci-backups/before-last-deploy.db`.
 Предыдущий образ сохраняется как formulaonebot-rollback:previous.
 Проверенный образ получает тег formulaonebot-app:latest; bot/web пересоздаются
 с --no-build --no-deps --wait, затем Nginx перечитывает адрес web.

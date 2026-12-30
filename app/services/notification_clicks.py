@@ -7,7 +7,6 @@ import time
 from contextlib import asynccontextmanager
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
-import aiosqlite
 
 from app.db import db
 
@@ -122,9 +121,7 @@ def viewer_key(visitor, user_id):
 
 @asynccontextmanager
 async def connection():
-    async with aiosqlite.connect(db.db_path, timeout=1) as conn:
-        conn.row_factory = aiosqlite.Row
-        await conn.execute('PRAGMA foreign_keys=ON')
+    async with db.session(timeout=1) as conn:
         yield conn
 
 

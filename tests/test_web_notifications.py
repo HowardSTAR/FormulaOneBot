@@ -36,7 +36,8 @@ async def test_home_unread_is_private_and_read_only(store):
 
 @pytest_asyncio.fixture
 async def store(tmp_path, monkeypatch):
-    monkeypatch.setattr(service, "db", SimpleNamespace(db_path=tmp_path/"notifications.db"))
+    from app.db import Database
+    monkeypatch.setattr(service, "db", Database(sqlite_only=True, db_path=tmp_path/"notifications.db"))
     monkeypatch.setattr('app.services.telegram_outbox.db', service.db)
     async with service.connection() as conn:
         await conn.executescript("""CREATE TABLE users(id INTEGER PRIMARY KEY,archived_at TEXT,role TEXT DEFAULT 'user',timezone TEXT DEFAULT 'UTC',notify_before INTEGER DEFAULT 60,notify_before_mask INTEGER,reminder_sessions INTEGER DEFAULT 31,language TEXT,results_spoiler INTEGER DEFAULT 0);
@@ -367,3 +368,23 @@ async def test_push_provider_error_is_redacted_and_independent_of_telegram(store
         assert row[1].endswith(f'HTTP {code} InvalidKey [URL]')
         assert 'secret_value' not in row[1]
         assert (await (await conn.execute('SELECT COUNT(*) FROM web_push_subscriptions')).fetchone())[0] == int(code != 410)
+
+
+async def test_notification_json_queries_with_full_schema(db_session):
+    """Exercise JSON array joins and per-user reminder metadata on either backend."""
+    from app.api.web_notifications_api import inbox
+    from app.db import get_or_create_user
+
+    uid = await get_or_create_user(9000000001)
+    async with db_session.transaction() as conn:
+        await conn.execute("UPDATE users SET reminder_sessions=31,notification_topics=31 WHERE id=?", (uid,))
+        await conn.execute("INSERT INTO web_notification_members VALUES(?,0)", (uid,))
+        await conn.execute("INSERT INTO favorite_drivers VALUES(?,'NOR')", (uid,))
+    await service.publish('reminder:2026:17:sprint_quali:60', 'Session', 'Soon', '/race-details',
+                          user_id=uid, expires=1791534600.0)
+    await service.publish('weekly-race:2026-10-05', 'Recap', 'Results', '/community',
+                          rows=[dict(code='NOR', name='Pilot', position=1)])
+    reminders = (await inbox(before=0, user_id=uid, category='reminders'))['items']
+    assert reminders[0]['reminder']['kind'] == 'sprint_quali'
+    results = (await inbox(before=0, user_id=uid, category='results'))['items']
+    assert 'Pilot' in results[0]['body']

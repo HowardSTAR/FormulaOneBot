@@ -44,7 +44,7 @@ async def inbox(before: int = Query(0, ge=0), user_id: int = Depends(require_hyb
         if keys:
             async with conn.execute("""
                 WITH requested AS (
-                    SELECT value ->> 0 AS season, value ->> 1 AS round, value ->> 2 AS kind
+                    SELECT CAST(value ->> 0 AS INTEGER) AS season, CAST(value ->> 1 AS INTEGER) AS round, value ->> 2 AS kind
                     FROM json_each(?)
                 )
                 SELECT r.*, s.starts, s.cancelled, p.user_id IS NOT NULL AS submitted
@@ -52,7 +52,7 @@ async def inbox(before: int = Query(0, ge=0), user_id: int = Depends(require_hyb
                 LEFT JOIN session_reminder_schedule s USING(season,round,kind)
                 LEFT JOIN race_predictions p ON p.user_id=? AND p.season=r.season AND p.round=r.round
             """, (json.dumps(keys), user_id)) as cursor:
-                snapshots = {tuple(r[:3]): r for r in await cursor.fetchall()}
+                snapshots = {tuple(map(str, r[:3])): r for r in await cursor.fetchall()}
         owner = None
         for item, row in zip(items, rows):
             if not item["reminder"]:

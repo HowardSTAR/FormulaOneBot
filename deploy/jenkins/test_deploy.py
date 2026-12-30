@@ -12,6 +12,7 @@ import json,os,pathlib,sys
 p=pathlib.Path(os.environ['VALIDATION_DIR']); args=sys.argv[1:]
 with (p/'calls.jsonl').open('a') as f: f.write(json.dumps(args)+'\\n')
 mode=os.environ['VALIDATION_MODE']
+if mode=='pg_bad_dump' and 'pg_restore' in args: sys.exit(1)
 if args[0]=='inspect':
  if args[1]!='formulaonebot-worker-1' or mode!='first_worker_failure': print('sha256:old')
 elif args[:2]==['image','inspect']:
@@ -44,6 +45,13 @@ class DeploymentTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix='f1hub-ci-validation-') as tmp:
             root = Path(tmp)
             (root / 'reports').mkdir()
+            if mode.startswith('pg_'):
+                (root / 'postgres').mkdir()
+                (root / 'postgres' / 'active').touch()
+                (root / 'secrets').mkdir()
+                (root / 'secrets' / 'pg-dsn').write_text('test-only')
+                if mode != 'pg_no_selector':
+                    (root / '.env').write_text('TT_DATABASE=postgres')
             if network_override:
                 (root / 'docker-compose.network.yml').write_text('services: {}\n')
             write_fake_cli(root / 'docker', FAKE_DOCKER)
@@ -58,6 +66,28 @@ class DeploymentTests(unittest.TestCase):
             status = json.loads(status_path.read_text())['status'] if status_path.exists() else None
             calls = [json.loads(line) for line in (root / 'calls.jsonl').read_text().splitlines()]
             return process.returncode, status, calls
+
+    def test_postgres_checks_restore_before_changing_tags(self):
+        code, status, calls = self.scenario('pg_success', vps_overlay=True)
+        self.assertEqual((code, status), (0, 'deployed'))
+        first_tag = next(i for i, c in enumerate(calls) if c[0] == 'tag')
+        checks = calls[:first_tag]
+        self.assertFalse(any('src.backup' in c[-1] for c in checks))
+        self.assertTrue(any('pg_dump' in c and 'tt_main' in c for c in checks))
+        restore = next(c for c in checks if 'pg_restore' in c)
+        self.assertTrue(restore[-1].startswith('ci_restore_'))
+        self.assertTrue(any('dropdb' in c and c[-1] == restore[-1] for c in checks))
+        self.assertTrue(any(c[-2:] == [restore[-1], 'upgrade'] for c in checks))
+        self.assertTrue(any(c[-2:] == [restore[-1], 'check'] for c in checks))
+
+    def test_postgres_bad_backup_or_missing_selector_stops_before_promotion(self):
+        for mode in ('pg_bad_dump', 'pg_no_selector'):
+            code, status, calls = self.scenario(mode, vps_overlay=True)
+            self.assertNotEqual(code, 0)
+            self.assertIsNone(status)
+            self.assertFalse(any(c[0] == 'tag' or 'stop' in c for c in calls))
+            if mode == 'pg_bad_dump':
+                self.assertTrue(any('dropdb' in c for c in calls))
 
     def test_success_promotes_the_tested_image(self):
         code, status, calls = self.scenario('success')

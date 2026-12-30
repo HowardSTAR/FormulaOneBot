@@ -45,6 +45,7 @@ async def test_posthog_requires_both_switches_and_does_not_flush_old_events(db_s
 
 
 @pytest.mark.asyncio
+@pytest.mark.sqlite
 async def test_upgrade_preserves_legacy_shares_without_granting_publication(db_session):
     from app.migrations import migrate
     from app.services import engagement

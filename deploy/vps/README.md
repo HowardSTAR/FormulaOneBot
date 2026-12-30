@@ -1,5 +1,7 @@
 # VPS 45.88.177.198
 
+**Current database** — [PostgreSQL 17](../../docs/postgresql.md). The SQLite restore, transfer and deployment notes below describe the previous installation. The existing PostgreSQL volume must be online before starting the application. Do not remove the PostgreSQL settings or resume an old SQLite image on a live installation.
+
 Application directory: `/opt/f1hub`. Ubuntu 24.04, Docker Compose,
 2 GiB swap. The production image contains both frontend variants. The VPS Compose
 overlay selects the new frontend for `f1hub.ru` and `www.f1hub.ru` on `web`.
@@ -200,8 +202,10 @@ host returns the intended redirect to the existing cloud project.
 CI runtime on the new VPS: `APP_VERSION=latest` is a stable runtime tag initially
 seeded from the currently running image. Before promotion, candidate production
 settings are validated through the effective base+VPS Compose configuration.
-Each deploy creates and integrity-checks data/ci-backups/before-last-deploy.db,
-retains the previous image and restores that image if rollout/health fails.
+Before replacing the application, Jenkins restores a PostgreSQL dump into a
+temporary database and checks it with both images. It keeps the verified dump
+at `data/ci-backups/before-last-deploy.dump` and restores the previous image
+if rollout or health checks fail.
 User data is never automatically rolled back. The VPS Compose overlay is used
 for preflight, deploy and rollback, preserving SSL routing and worker policy.
 The CI builder is limited to one CPU, 1 GiB RAM and 512 MiB additional swap;

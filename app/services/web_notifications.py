@@ -47,13 +47,12 @@ CREATE TABLE IF NOT EXISTS web_notification_expirations (
 
 @asynccontextmanager
 async def connection():
-    async with aiosqlite.connect(db.db_path) as conn:
-        conn.row_factory = aiosqlite.Row
-        await conn.execute("PRAGMA foreign_keys=ON")
-        await conn.execute("PRAGMA busy_timeout=10000")
+    async with db.session(timeout=10) as conn:
         yield conn
 
 async def initialize(conn):
+    if getattr(conn, "postgres", False):
+        return
     await conn.executescript(SCHEMA)
     from app.services.notification_clicks import SCHEMA as notification_clicks_schema
     from app.services.schedule_changes import SCHEMA as session_schedule_schema

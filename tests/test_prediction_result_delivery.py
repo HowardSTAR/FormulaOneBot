@@ -219,6 +219,7 @@ async def test_restart_suppression_scores_without_either_notification_channel(pr
 
 
 @pytest.mark.asyncio
+@pytest.mark.sqlite
 async def test_state_writer_survives_shared_stale_wal_snapshot(prediction_delivery):
     import aiosqlite
     database, now, _, _ = prediction_delivery
@@ -234,6 +235,7 @@ async def test_state_writer_survives_shared_stale_wal_snapshot(prediction_delive
 
 
 @pytest.mark.asyncio
+@pytest.mark.sqlite
 async def test_scoring_survives_shared_stale_wal_snapshot(prediction_delivery):
     import aiosqlite
     from app.services.prediction_service import score_prediction_round

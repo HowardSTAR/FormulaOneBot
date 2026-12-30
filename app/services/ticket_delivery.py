@@ -25,7 +25,7 @@ def keys(*rows):
 async def bind(message, uid, staff, t=None, action="post", category=""):
     async with db.transaction() as conn:
         await conn.execute(
-            "INSERT OR REPLACE INTO ticket_routes VALUES(?,?,?,?,?,?,?,?,?)",
+            "INSERT INTO ticket_routes VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(chat,message) DO UPDATE SET uid=excluded.uid,action=excluded.action,ticket=excluded.ticket,category=excluded.category,revision=excluded.revision,staff=excluded.staff,created=excluded.created",
             (
                 message.chat.id,
                 message.message_id,

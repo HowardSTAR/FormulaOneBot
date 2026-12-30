@@ -131,6 +131,7 @@ async def test_unchanged_round_repairs_legacy_review_without_database_writes(db_
 
 
 @pytest.mark.asyncio
+@pytest.mark.sqlite
 async def test_private_review_snapshot_and_old_history(temp_db_path, monkeypatch):
     database = Database(temp_db_path)
     await database.connect()

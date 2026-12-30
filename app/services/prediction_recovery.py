@@ -6,7 +6,6 @@ import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 
-import aiosqlite
 from app.db import db
 from app.services.prediction_race_facts import get_prediction_race_facts
 from app.services.prediction_service import historical_prediction_breakdown, prediction_breakdown, first_retirement_winners, EXACT_POINTS
@@ -28,9 +27,9 @@ CREATE TABLE IF NOT EXISTS prediction_recovery_checks (
 
 @asynccontextmanager
 async def connection():
-    async with aiosqlite.connect(db.db_path, timeout=30) as conn:
-        conn.row_factory = aiosqlite.Row
-        await conn.executescript(SCHEMA)
+    async with db.session(timeout=30) as conn:
+        if not db.postgres:
+            await conn.executescript(SCHEMA)
         yield conn
 
 

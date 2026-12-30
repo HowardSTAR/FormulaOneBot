@@ -4,6 +4,7 @@ from contextlib import closing
 from datetime import date, datetime, time
 import errno
 import gzip
+import hashlib
 import json
 import logging
 from logging.handlers import RotatingFileHandler
@@ -78,7 +79,7 @@ def check_snapshot(stream, work):
     with gzip.GzipFile(fileobj=stream, mode="rb") as decoded:
         with tarfile.open(fileobj=decoded, mode="r|") as archive:
             for entry in archive:
-                if entry.name not in {"backup-info.json", "f1hub/data/bot.db"}:
+                if entry.name not in {"backup-info.json", "f1hub/data/bot.db", "f1hub/data/bot.dump"}:
                     continue
                 if not entry.isfile():
                     raise BackupError("invalid_archive")
@@ -87,9 +88,10 @@ def check_snapshot(stream, work):
                         if info is not None or not 0 < entry.size <= 65536:
                             raise BackupError("invalid_manifest")
                         info = json.load(member)
-                        if not isinstance(info, dict) or info.get("format") != 1:
+                        if not isinstance(info, dict) or info.get("format") not in (1, 2):
                             raise BackupError("invalid_manifest")
                     else:
+                        dump = entry.name.endswith(".dump")
                         if snapshot.exists() or entry.size < 512:
                             raise BackupError("invalid_snapshot")
                         with snapshot.open("xb") as writer:
@@ -106,7 +108,14 @@ def check_snapshot(stream, work):
     except (ValueError, KeyError, TypeError, OverflowError):
         raise BackupError("invalid_manifest") from None
     with snapshot.open("rb") as header:
-        if header.read(16) != b"SQLite format 3\0":
+        if info["format"] == 2:
+            if not dump or header.read(5) != b"PGDMP" or info.get("postgres_checks") != ["pg_restore"]:
+                raise BackupError("invalid_snapshot")
+            header.seek(0)
+            if hashlib.file_digest(header, "sha256").hexdigest() != info.get("sha256"):
+                raise BackupError("invalid_snapshot")
+            return
+        if dump or header.read(16) != b"SQLite format 3\0":
             raise BackupError("invalid_snapshot")
     with closing(sqlite3.connect(snapshot.as_uri() + "?mode=ro&immutable=1", uri=True)) as source:
         with closing(sqlite3.connect(work / "restored.db")) as restored:

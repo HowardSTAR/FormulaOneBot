@@ -33,7 +33,8 @@ def test_sensitive_values_are_redacted():
 
 @pytest_asyncio.fixture
 async def store(tmp_path, monkeypatch):
-    monkeypatch.setattr(web, "db", SimpleNamespace(db_path=tmp_path / "alerts.db"))
+    from app.db import Database
+    monkeypatch.setattr(web, "db", Database(sqlite_only=True, db_path=tmp_path / "alerts.db"))
     monkeypatch.setattr(alerts, "get_primary_admin_telegram_id", lambda: 123)
     monkeypatch.setattr('app.services.telegram_outbox.db', web.db)
     sender = AsyncMock(return_value=True)

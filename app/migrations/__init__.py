@@ -88,6 +88,9 @@ async def migrate(database):
 
 
 async def require_current(conn):
+    if getattr(conn, "postgres", False):
+        from app.postgres import require_current as check
+        return await check(conn)
     try:
         version = (await (await conn.execute('SELECT MAX(version) FROM schema_migrations')).fetchone())[0]
     except Exception as exc:

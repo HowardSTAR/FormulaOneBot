@@ -42,6 +42,51 @@ if until and datetime.now(timezone.utc) < datetime.fromisoformat(until.replace("
  assert get_prediction_window(event)[1] == end, "Candidate would remove the active race-day prediction exception"
 print("Production security configuration validated.")'
 
+if [ -f .env ] && grep -qx 'TT_DATABASE=postgres' .env; then
+  # Fail closed on pre-PostgreSQL images, including old Jenkins rebuilds.
+  test -s secrets/pg-dsn
+  printf '%s\n' 'services:' '  web:' "    image: $candidate" | \
+    compose -f - run --rm --no-deps --pull never -T --entrypoint python web -c \
+    'from app.db import db
+from app.postgres import dsn
+if not db.postgres or not dsn(): raise SystemExit("PostgreSQL support required")'
+  db_probe="ci_restore_$(date +%s)_$$"
+  pg_exec() { docker exec -i turbotears-pg17 "$@"; }
+  pg_exec createdb -U postgres -O ttapp "$db_probe"
+  cleanup_postgres() {
+    pg_exec dropdb -U postgres --if-exists "$db_probe" </dev/null
+  }
+  trap cleanup_postgres EXIT
+  umask 077
+  mkdir -p data/ci-backups
+  archive=data/ci-backups/before-last-deploy.dump
+  pg_exec pg_dump -U postgres -Fc --no-owner --no-acl tt_main >"$archive.partial"
+  pg_exec pg_restore -U postgres --role ttapp --no-owner --no-acl --exit-on-error \
+    -d "$db_probe" <"$archive.partial"
+  check_probe='
+import asyncio, os, sys
+from psycopg.conninfo import make_conninfo
+from app.postgres import dsn
+url = make_conninfo(dsn(), dbname=sys.argv[1])
+os.environ.pop("TT_POSTGRES_DSN_FILE", None)
+os.environ["TT_POSTGRES_URL"] = url
+from app.db import db
+async def check():
+ try:
+  if sys.argv[2] == "upgrade": await db.init_tables()
+  await db.initialize()
+ finally: await db.close()
+asyncio.run(check())'
+  printf '%s\n' 'services:' '  web:' "    image: $candidate" | \
+    compose -f - run --rm --no-deps --pull never -T --entrypoint python web \
+    -c "$check_probe" "$db_probe" upgrade
+  docker exec formulaonebot-web-1 python -c "$check_probe" "$db_probe" check
+  mv "$archive.partial" "$archive"
+  cleanup_postgres
+  trap - EXIT
+else
+  # A missing production selector must never send a PostgreSQL installation back to SQLite.
+  test ! -f postgres/active
 docker exec formulaonebot-web-1 python -c '
 import os,sqlite3,pathlib
 p=pathlib.Path("/app/data/ci-backups"); p.mkdir(exist_ok=True)
@@ -84,6 +129,7 @@ async def check_rollback_schema():
 asyncio.run(check_rollback_schema())'
 cleanup_probe
 trap - EXIT
+fi
 docker tag "$previous" formulaonebot-rollback:previous
 printf '{"status":"deploying"}\n' > "$report"
 changed=0

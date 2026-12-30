@@ -24,7 +24,7 @@ async def workspace(temp_db_path, monkeypatch):
     app = FastAPI()
     app.include_router(tools.router)
     for uid, role in [(1,"admin"),(2,"user"),(3,"user"),(4,"admin")]:
-        await database.conn.execute("INSERT INTO users(id,telegram_id,display_name,role) VALUES(?,?,?,?)", (uid,900000+uid,f"User {uid}",role))
+        await database.conn.execute("INSERT INTO users(telegram_id,display_name,role) VALUES(?,?,?)", (900000+uid,f"User {uid}",role))
     await database.conn.executemany("INSERT INTO web_notification_members VALUES(?,?)", [(1,time.time()),(2,time.time()),(4,time.time())])
     await database.conn.execute("INSERT INTO favorite_drivers VALUES(2,'LEC')")
     await database.conn.commit()

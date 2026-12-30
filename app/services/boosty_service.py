@@ -196,11 +196,11 @@ class BoostyService:
                         terms,
                     )
                     for user_id, start, end in paid_periods:
-                        overlaps = await (await conn.execute('''SELECT MIN(start),MAX(end)
-                            FROM trophy_support_periods WHERE user_id=? AND start<=? AND end>=?''',
+                        overlaps = await (await conn.execute('''SELECT MIN(start),MAX("end")
+                            FROM trophy_support_periods WHERE user_id=? AND start<=? AND "end">=?''',
                             (user_id, end, start))).fetchone()
                         if overlaps[0] is not None:
-                            await conn.execute('DELETE FROM trophy_support_periods WHERE user_id=? AND start<=? AND end>=?', (user_id,end,start))
+                            await conn.execute('DELETE FROM trophy_support_periods WHERE user_id=? AND start<=? AND "end">=?', (user_id,end,start))
                             start, end = min(start,overlaps[0]), max(end,overlaps[1])
                         await conn.execute('INSERT INTO trophy_support_periods VALUES (?,?,?)', (user_id,start,end))
                 self.last_failed = False

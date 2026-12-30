@@ -11,7 +11,7 @@ async def deliver_pending(bot):
     async with connection() as conn:
         keys = await (await conn.execute(
             "SELECT DISTINCT event_key FROM telegram_deliveries "
-            "WHERE event_key GLOB 'broadcast:*' AND status IN ('pending','retry') "
+            "WHERE event_key LIKE 'broadcast:%' AND status IN ('pending','retry') "
             "ORDER BY event_key LIMIT 50")).fetchall()
     for row in keys:
         await drain(bot, event_key=row[0])

@@ -181,7 +181,7 @@ web_app.include_router(engagement_public_router)
 
 @web_app.get("/health", include_in_schema=False)
 async def healthcheck():
-    """Container/load-balancer readiness probe with a real SQLite check."""
+    """Container/load-balancer readiness probe with a database query."""
     if db.conn is None:
         raise HTTPException(status_code=503, detail="database_not_ready")
     try:

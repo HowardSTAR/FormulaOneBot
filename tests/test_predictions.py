@@ -275,6 +275,7 @@ def test_prediction_points_follow_2026_matrix():
 
 
 @pytest.mark.asyncio
+@pytest.mark.sqlite
 async def test_prediction_schema_contains_optional_sprint_columns(api_client):
     """Миграция создаёт nullable спринт-поля и в прогнозах, и в итогах этапа."""
     from app.db import db
@@ -293,6 +294,7 @@ async def test_prediction_schema_contains_optional_sprint_columns(api_client):
 
 
 @pytest.mark.asyncio
+@pytest.mark.sqlite
 async def test_legacy_telegram_prediction_profile_migrates_to_user_id(temp_db_path):
     """Существующий Telegram-профиль прогноза сохраняется при переходе на users.id."""
     from app.db import Database

@@ -87,8 +87,9 @@ async def submitted(conn, uid, season, rnd, values, sprint, title):
     )
     if old and old[0] == fingerprint:
         return
+    await conn.execute("DELETE FROM tt_submissions WHERE season=? AND round=? AND user_id=?", (season, rnd, uid))
     await conn.execute(
-        """INSERT OR REPLACE INTO tt_submissions(season,round,user_id,changed,fingerprint,complete)
+        """INSERT INTO tt_submissions(season,round,user_id,changed,fingerprint,complete)
         VALUES(?,?,?,?,?,?)""",
         (
             season,

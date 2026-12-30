@@ -22,6 +22,7 @@ async def pin_snapshot(database):
 
 
 @pytest.mark.asyncio
+@pytest.mark.sqlite
 async def test_activity_writes_survive_shared_stale_snapshot(db_session):
     async with db_session.transaction() as conn:
         await conn.execute('INSERT INTO users(telegram_id) VALUES (7654321)')
@@ -41,6 +42,7 @@ async def test_activity_writes_survive_shared_stale_snapshot(db_session):
 
 
 @pytest.mark.asyncio
+@pytest.mark.sqlite
 async def test_session_refresh_and_private_routes_survive_snapshot(db_session, monkeypatch):
     auth = AuthService(db_session, MockMailer(), pepper='sqlite-activity-regression')
     monkeypatch.setattr(auth_api, 'get_auth_service', lambda: auth)
@@ -72,6 +74,7 @@ async def test_session_refresh_and_private_routes_survive_snapshot(db_session, m
 
 
 @pytest.mark.asyncio
+@pytest.mark.sqlite
 async def test_busy_metrics_do_not_bypass_auth_or_csrf(db_session, monkeypatch):
     auth = AuthService(db_session, MockMailer(), pepper='busy-metrics-regression')
     monkeypatch.setattr(auth_api, 'get_auth_service', lambda: auth)
@@ -93,6 +96,7 @@ async def test_busy_metrics_do_not_bypass_auth_or_csrf(db_session, monkeypatch):
 
 
 @pytest.mark.asyncio
+@pytest.mark.sqlite
 async def test_activity_schema_errors_are_not_silenced(db_session, monkeypatch):
     auth = AuthService(db_session, MockMailer(), pepper='schema-error-regression')
     monkeypatch.setattr(auth_api, 'get_auth_service', lambda: auth)
@@ -106,6 +110,7 @@ async def test_activity_schema_errors_are_not_silenced(db_session, monkeypatch):
 
 
 @pytest.mark.asyncio
+@pytest.mark.sqlite
 async def test_recent_site_sample_skips_writer(db_session, monkeypatch):
     async with db_session.transaction() as conn:
         user_id = (await conn.execute('INSERT INTO users(telegram_id) VALUES (710001)')).lastrowid

@@ -18,7 +18,7 @@ async def catalog(uid, admin=False):
     rows = await db.conn.execute_fetchall(
         """SELECT i.*,v.purchase IS NOT NULL owned,coalesce(v.equipped,0) equipped
         FROM tt_items i LEFT JOIN tt_inventory v ON i.id=v.item AND v.user_id=?
-        WHERE ? OR v.purchase IS NOT NULL OR (i.active=1 AND coalesce(i.start,?)<=? AND (i.end IS NULL OR i.end>?))
+        WHERE ?=1 OR v.purchase IS NOT NULL OR (i.active=1 AND coalesce(i.start,?)<=? AND (i.end IS NULL OR i.end>?))
         ORDER BY i.price,i.id""",
         (uid, admin, now, now, now),
     )
@@ -92,7 +92,7 @@ async def edit(actor, data):
     async with db.transaction() as conn:
         if data.id:
             changed = await conn.execute(
-                """UPDATE tt_items SET name=?,english=?,color=?,price=?,rarity=?,active=?,start=?,end=?,version=version+1
+                """UPDATE tt_items SET name=?,english=?,color=?,price=?,rarity=?,active=?,start=?,"end"=?,version=version+1
                 WHERE id=? AND version=? AND category=?""",
                 (*values, data.id, data.version, data.category),
             )
@@ -102,7 +102,7 @@ async def edit(actor, data):
         else:
             item = (
                 await conn.execute(
-                    """INSERT INTO tt_items(name,english,color,price,rarity,active,start,end,category)
+                    """INSERT INTO tt_items(name,english,color,price,rarity,active,start,"end",category)
                 VALUES(?,?,?,?,?,?,?,?,?)""",
                     (*values, data.category),
                 )

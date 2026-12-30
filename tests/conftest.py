@@ -19,6 +19,8 @@ from httpx import ASGITransport, AsyncClient
 _suite_directory = tempfile.TemporaryDirectory(prefix="f1hub-tests-")
 os.environ["BOT_TOKEN"] = "123456:TEST"
 os.environ["REDIS_URL"] = ""
+# Never inherit the local or production database via load_dotenv.
+os.environ.update(TT_POSTGRES_URL="", TT_POSTGRES_DSN_FILE="", TT_DATABASE="sqlite")
 os.environ["DATABASE_PATH"] = str(Path(_suite_directory.name) / "collection.db")
 os.environ["EMAIL_DELIVERY_MODE"] = "mock"
 os.environ["APP_ENV"] = "test"
@@ -94,7 +96,7 @@ def offline_network(request, monkeypatch):
 
 
 @pytest_asyncio.fixture(autouse=True)
-async def isolated_application_state(tmp_path, tmp_path_factory, monkeypatch):
+async def isolated_application_state(tmp_path, tmp_path_factory, monkeypatch, request):
     """Each case gets a fresh shared DB path and F1 cache, even without an API fixture."""
     from app.db import db
     from app import f1_data
@@ -105,6 +107,40 @@ async def isolated_application_state(tmp_path, tmp_path_factory, monkeypatch):
     original_path = db.db_path
     db.db_path = tmp_path / "application.db"
     monkeypatch.setenv("DATABASE_PATH", str(db.db_path))
+    url = None if request.node.get_closest_marker("sqlite") else os.environ.get("TT_TEST_URL")
+    if url:
+        import psycopg
+        import uuid
+        from app.pg_transfer import prepare, DDL, IDENTITIES, columns
+        from contextlib import closing
+        import sqlite3
+        if psycopg.conninfo.conninfo_to_dict(url).get('dbname') != 'tt_test':
+            raise RuntimeError("Only a dedicated tt_test database may run integration tests")
+        template = Path(_suite_directory.name) / "baseline.db"
+        if not template.exists():
+            await prepare(template)
+        schema = 'test_' + uuid.uuid4().hex
+        with psycopg.connect(url) as admin:
+            admin.execute(f'CREATE SCHEMA {schema}')
+        async def initialize(database):
+            from app.postgres import dsn
+            from psycopg import sql
+            with psycopg.connect(dsn()) as target:
+                if target.execute("SELECT to_regclass('schema_migrations')").fetchone()[0]:
+                    return
+                target.execute(DDL)
+                with closing(sqlite3.connect(template)) as source:
+                    for table, names in columns(source).items():
+                        rows = list(source.execute(f'SELECT * FROM "{table}"'))
+                        if rows:
+                            with target.cursor().copy(sql.SQL('COPY {} FROM STDIN').format(sql.Identifier(table))) as batch:
+                                for row in rows:
+                                    batch.write_row(row)
+                            if table in IDENTITIES:
+                                target.execute("SELECT setval(pg_get_serial_sequence(%s,%s),%s)",
+                                               (table,IDENTITIES[table],max(row[0] for row in rows)))
+        monkeypatch.setattr("app.pg_transfer.migrate_postgres", initialize)
+        monkeypatch.setenv("TT_POSTGRES_URL", psycopg.conninfo.make_conninfo(url, options=f"-csearch_path={schema}"))
     cache = tmp_path_factory.mktemp("f1-cache")
     monkeypatch.setattr(f1_data, "_fallback_cache_dir", cache)
     monkeypatch.setattr(f1_data, "_MEMORY_CACHE", OrderedDict())
@@ -114,6 +150,9 @@ async def isolated_application_state(tmp_path, tmp_path_factory, monkeypatch):
     finally:
         await db.close()
         db.db_path = original_path
+        if url:
+            with psycopg.connect(url) as admin:
+                admin.execute(f'DROP SCHEMA {schema} CASCADE')
 
 
 @pytest_asyncio.fixture

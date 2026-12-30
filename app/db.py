@@ -14,6 +14,11 @@ from app.team_identity import RED_BULL_KEYS, RED_BULL_NAME, favorite_team_name
 
 # Настройка путей и логгера
 BASE_DIR = Path(__file__).resolve().parent.parent
+# Direct local imports must use the same backend as run_web and the worker.
+# An explicitly supplied database path (e.g. isolated tooling) takes priority.
+if "DATABASE_PATH" not in os.environ and "TT_DATABASE" not in os.environ:
+    from dotenv import load_dotenv
+    load_dotenv(BASE_DIR / ".env")
 DB_DIR = BASE_DIR / "data"
 DB_DIR.mkdir(exist_ok=True)
 
@@ -29,16 +34,45 @@ logger = logging.getLogger(__name__)
 
 
 class Database:
-    def __init__(self, db_path: Path):
+    def __init__(self, db_path: Path, *, sqlite_only=False):
+        self.sqlite_only = sqlite_only
+        self.pool = None
         self.db_path = db_path
         self.conn: Optional[aiosqlite.Connection] = None
         self.write_lock = asyncio.Lock()
         self._connection_lock = asyncio.Lock()
 
+    @property
+    def postgres(self):
+        if self.sqlite_only:
+            return False
+        return bool(self.pool or os.getenv('TT_POSTGRES_DSN_FILE') or os.getenv('TT_POSTGRES_URL')
+                    or os.getenv('TT_DATABASE') == 'postgres')
+
+    @asynccontextmanager
+    async def session(self, *, timeout=30, readonly=False):
+        if self.postgres:
+            from app.postgres import session
+            await self.connect()
+            async with session(self.pool, timeout, readonly) as conn:
+                yield conn
+        else:
+            path = self.db_path.as_uri() + '?mode=ro' if readonly else self.db_path
+            async with aiosqlite.connect(path, timeout=timeout, uri=readonly) as conn:
+                conn.row_factory = aiosqlite.Row
+                await conn.execute("PRAGMA foreign_keys=ON")
+                yield conn
+
     async def connect(self):
-        """Открывает соединение и включает WAL-режим для скорости."""
+        """Open the configured PostgreSQL pool or the legacy WAL connection."""
         async with self._connection_lock:
             if self.conn is not None:
+                return
+            if self.postgres:
+                from app.postgres import Connection, dsn, pool
+                self.pool = pool(dsn())
+                await self.pool.open()
+                self.conn = Connection(shared=self.pool)
                 return
             connection = await aiosqlite.connect(self.db_path)
             # Включаем доступ к полям по именам (dict-like access)
@@ -61,10 +95,12 @@ class Database:
     @asynccontextmanager
     async def writer(self, *, timeout: float = 30):
         """An isolated writer cannot inherit a stale WAL read snapshot from a job."""
+        if self.postgres:
+            async with self.session(timeout=timeout) as conn:
+                yield conn
+            return
         async with self.write_lock:
-            async with aiosqlite.connect(self.db_path, timeout=timeout) as conn:
-                conn.row_factory = aiosqlite.Row
-                await conn.execute("PRAGMA foreign_keys = ON")
+            async with self.session(timeout=timeout) as conn:
                 yield conn
 
     @asynccontextmanager
@@ -83,7 +119,11 @@ class Database:
         async with self._connection_lock:
             if self.conn:
                 try:
-                    await self.conn.close()
+                    if self.pool:
+                        await self.pool.close()
+                        self.pool = None
+                    else:
+                        await self.conn.close()
                 finally:
                     self.conn = None
                 logger.info("Database connection closed.")
@@ -92,7 +132,11 @@ class Database:
         """Compatibility entry point for explicit migrations and isolated tests."""
         from app.migrations import migrate
         await self.connect()
-        await migrate(self)
+        if self.postgres:
+            from app.pg_transfer import migrate_postgres
+            await migrate_postgres(self)
+        else:
+            await migrate(self)
 
     async def initialize(self):
         """Production requires migration first; local development can bootstrap."""
@@ -305,9 +349,9 @@ async def get_users_favorites_for_notifications(notifications_only: bool = True)
 
 async def get_favorites_for_user_id(user_db_id: int) -> Tuple[List[str], List[str]]:
     if not db.conn: await db.connect()
-    async with db.conn.execute("SELECT driver_code FROM favorite_drivers WHERE user_id = ?", (user_db_id,)) as cursor:
+    async with db.conn.execute("SELECT driver_code FROM favorite_drivers WHERE user_id = ? ORDER BY driver_code", (user_db_id,)) as cursor:
         drivers = [r['driver_code'] for r in await cursor.fetchall()]
-    async with db.conn.execute("SELECT constructor_name FROM favorite_teams WHERE user_id = ?",
+    async with db.conn.execute("SELECT constructor_name FROM favorite_teams WHERE user_id = ? ORDER BY constructor_name",
                                (user_db_id,)) as cursor:
         teams = list(dict.fromkeys(favorite_team_name(r['constructor_name']) for r in await cursor.fetchall()))
     return drivers, teams
@@ -315,15 +359,14 @@ async def get_favorites_for_user_id(user_db_id: int) -> Tuple[List[str], List[st
 
 async def _get_round_value(season: int, column: str) -> int | None:
     # f-строка безопасна, т.к. column передается внутри кода, а не от юзера
-    async with aiosqlite.connect(db.db_path, timeout=30) as conn:
-        conn.row_factory = aiosqlite.Row
+    async with db.session(timeout=30) as conn:
         async with conn.execute(f'SELECT "{column}" FROM notification_state WHERE season = ?', (season,)) as cursor:
             row = await cursor.fetchone()
             return row[column] if row else None
 
 
 async def _set_round_value(season: int, column: str, value: int) -> None:
-    async with aiosqlite.connect(db.db_path, timeout=30) as conn:
+    async with db.session(timeout=30) as conn:
         await conn.execute("BEGIN IMMEDIATE")
         await conn.execute(
             f'INSERT INTO notification_state(season, "{column}") VALUES(?, ?) ON CONFLICT(season) DO UPDATE SET "{column}"=excluded."{column}"',
@@ -366,7 +409,7 @@ async def was_reminder_sent(telegram_id: int, season: int, round_num: int, is_qu
     )
     # A receipt must see the committed state, even if the shared connection has
     # an older transaction open in another bot task.
-    async with aiosqlite.connect(db.db_path, timeout=30) as conn:
+    async with db.session(timeout=30) as conn:
         async with conn.execute(q, (telegram_id, season, round_num, 1 if is_quali else 0, notify_before_min)) as cur:
             row = await cur.fetchone()
     return row is not None
@@ -377,7 +420,7 @@ async def set_reminder_sent(telegram_id: int, season: int, round_num: int, is_qu
     # Keep delivery receipts independent of unrelated work on db.conn. A
     # pending read transaction on that shared connection cannot be upgraded to
     # a writer after a different connection commits (SQLITE_BUSY_SNAPSHOT).
-    async with aiosqlite.connect(db.db_path, timeout=30) as conn:
+    async with db.session(timeout=30) as conn:
         await conn.execute("BEGIN IMMEDIATE")
         await conn.execute(
             "INSERT OR IGNORE INTO event_reminder_sent (telegram_id, season, round, is_quali, notify_before_min) VALUES (?, ?, ?, ?, ?)",
@@ -455,7 +498,7 @@ async def save_race_vote_for_user_id(user_id: int, season: int, round_num: int, 
     if not db.conn: await db.connect()
     async with db.transaction() as conn:
         await conn.execute(
-            "INSERT OR REPLACE INTO race_votes (user_id, season, round, rating) VALUES (?, ?, ?, ?)",
+            "INSERT INTO race_votes (user_id, season, round, rating) VALUES (?, ?, ?, ?) ON CONFLICT(user_id,season,round) DO UPDATE SET rating=excluded.rating,created_at=CURRENT_TIMESTAMP",
             (user_id, season, round_num, rating),
         )
 
@@ -470,7 +513,7 @@ async def save_driver_vote_for_user_id(user_id: int, season: int, round_num: int
     if not db.conn: await db.connect()
     async with db.transaction() as conn:
         await conn.execute(
-            "INSERT OR REPLACE INTO driver_votes (user_id, season, round, driver_code) VALUES (?, ?, ?, ?)",
+            "INSERT INTO driver_votes (user_id, season, round, driver_code) VALUES (?, ?, ?, ?) ON CONFLICT(user_id,season,round) DO UPDATE SET driver_code=excluded.driver_code,created_at=CURRENT_TIMESTAMP",
             (user_id, season, round_num, driver_code.upper()),
         )
 

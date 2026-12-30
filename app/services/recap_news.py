@@ -84,6 +84,8 @@ CREATE TABLE IF NOT EXISTS recap_control_checks (
 
 
 async def ensure_schema(conn):
+    if getattr(conn, "postgres", False):
+        return await seed_sources(conn)
     await conn.executescript(SCHEMA)
     columns = {row[1] for row in await (await conn.execute("PRAGMA table_info(recap_news_articles)")).fetchall()}
     if "driver_code" not in columns:
@@ -102,6 +104,10 @@ async def ensure_schema(conn):
             columns = {row[1] for row in await (await conn.execute("PRAGMA table_info(recap_control_checks)")).fetchall()}
             if "parser_version" not in columns:
                 raise
+    await seed_sources(conn)
+
+
+async def seed_sources(conn):
     await conn.executemany("INSERT OR IGNORE INTO recap_news_sources(source_id,enabled) VALUES(?,?)",
                            [(feed.id, int(feed.enabled_by_default)) for feed in FEEDS])
     # Retire the permission-dependent publisher without deleting its archive.
@@ -111,10 +117,7 @@ async def ensure_schema(conn):
 @asynccontextmanager
 async def connection(*, readonly=False):
     # A public request must not create a database or perform schema migrations.
-    path = db.db_path.as_uri() + "?mode=ro" if readonly else str(db.db_path)
-    async with aiosqlite.connect(path, uri=readonly, timeout=2 if readonly else 10) as conn:
-        conn.row_factory = aiosqlite.Row
-        await conn.execute("PRAGMA foreign_keys=ON")
+    async with db.session(readonly=readonly, timeout=2 if readonly else 10) as conn:
         yield conn
 
 

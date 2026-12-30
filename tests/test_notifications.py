@@ -350,6 +350,7 @@ async def test_startup_baseline_skips_completed_sessions_but_not_future_rounds()
 
 
 @pytest.mark.asyncio
+@pytest.mark.sqlite
 async def test_startup_resumes_partially_queued_qualifying(tmp_path, monkeypatch):
     from app.utils import notifications
 

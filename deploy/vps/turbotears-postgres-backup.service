@@ -1,0 +1,10 @@
+[Unit]
+Description=TurboTears PostgreSQL dump and restore check
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+UMask=0077
+TimeoutStartSec=30min
+ExecStart=/usr/bin/python3 /opt/f1hub/deploy/vps/postgres-backup.py

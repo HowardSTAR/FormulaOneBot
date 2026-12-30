@@ -40,7 +40,7 @@ async def observe(season, schedule, now):
                revision=session_reminder_schedule.revision+1, changed=excluded.changed
                WHERE session_reminder_schedule.changed<=excluded.changed AND
                  (session_reminder_schedule.cancelled<>excluded.cancelled OR
-                  (excluded.starts IS NOT NULL AND session_reminder_schedule.starts IS NOT excluded.starts))""",
+                  (excluded.starts IS NOT NULL AND session_reminder_schedule.starts IS DISTINCT FROM excluded.starts))""",
             snapshots,
         )
         rows = await (await conn.execute("SELECT * FROM session_reminder_schedule WHERE season=?", (season,))).fetchall()

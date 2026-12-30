@@ -44,6 +44,7 @@ async def fetch(database, key='recover'):
     return dict(await (await database.conn.execute('SELECT * FROM prediction_analytics WHERE id=?',(key,))).fetchone())
 
 
+@pytest.mark.sqlite
 async def test_existing_database_upgrades_without_rewriting_data(tmp_path):
     from app.migrations.legacy import initialize_legacy_schema
     database = Database(tmp_path/'old.db')
@@ -61,6 +62,7 @@ async def test_existing_database_upgrades_without_rewriting_data(tmp_path):
         await database.close()
 
 
+@pytest.mark.sqlite
 async def test_runtime_requires_migration_in_production(tmp_path, monkeypatch):
     monkeypatch.setenv('DATABASE_AUTO_MIGRATE','false')
     database = Database(tmp_path/'empty.db')
@@ -170,6 +172,7 @@ async def test_frozen_forecast_closes_after_session_start_without_new_network(db
     prepare.assert_not_awaited()
 
 
+@pytest.mark.sqlite
 async def test_server_retention_is_bounded_even_when_mac_is_offline(db_session, monkeypatch, tmp_path):
     monkeypatch.setenv('BACKUP_DIR',str(tmp_path/'backups'))
     monkeypatch.delenv('BACKUP_KEEP', raising=False)
@@ -188,6 +191,7 @@ async def test_server_retention_is_bounded_even_when_mac_is_offline(db_session, 
     assert not list(directory.glob('*.replicated'))
 
 
+@pytest.mark.sqlite
 async def test_backup_verification_failure_does_not_publish_snapshot(db_session,monkeypatch,tmp_path):
     monkeypatch.setenv('BACKUP_DIR',str(tmp_path/'backups'))
     def fail(path):
@@ -215,6 +219,7 @@ class Remote:
         self.acknowledged.append((name,digest))
 
 
+@pytest.mark.sqlite
 async def test_mac_rotates_only_published_snapshots(db_session, monkeypatch, tmp_path):
     server, mac = tmp_path/'server', tmp_path/'mac'
     mac.mkdir()
@@ -232,6 +237,7 @@ async def test_mac_rotates_only_published_snapshots(db_session, monkeypatch, tmp
     assert other.read_bytes() == b'other'
 
 
+@pytest.mark.sqlite
 async def test_corrupt_retained_backup_blocks_rotation(db_session, monkeypatch, tmp_path):
     monkeypatch.setenv('BACKUP_DIR', str(tmp_path))
     first, last = [await asyncio.to_thread(backup.create_backup) for _ in range(2)]
@@ -242,6 +248,7 @@ async def test_corrupt_retained_backup_blocks_rotation(db_session, monkeypatch, 
     assert (tmp_path/first['name']).exists()
 
 
+@pytest.mark.sqlite
 async def test_offline_pc_waits_then_transfers_and_lost_ack_does_not_redownload(db_session,monkeypatch,tmp_path):
     monkeypatch.setenv('BACKUP_DIR',str(tmp_path/'server'))
     manifest = await asyncio.to_thread(backup.create_backup)

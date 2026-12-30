@@ -14,7 +14,7 @@ async def count(conn, provider, action):
     bucket = int(time.time()) // BUCKET_SECONDS
     await conn.execute("""
         INSERT INTO oauth_request_totals VALUES(?,?,?,1)
-        ON CONFLICT(bucket,provider,action) DO UPDATE SET n=n+1
+        ON CONFLICT(bucket,provider,action) DO UPDATE SET n=oauth_request_totals.n+1
     """, (bucket, provider, action))
     await conn.execute("DELETE FROM oauth_request_totals WHERE bucket < ?",
                        (bucket - 366 * 86400 // BUCKET_SECONDS,))

@@ -47,6 +47,6 @@ async def standings(conn, season, *, track_id=None, mode=None, difficulty=None, 
             WHERE p.leaderboard_opt_in = 1 AND {' AND '.join(conditions)}
         )
         SELECT telegram_id, display_name, time_ms, score, RANK() OVER (ORDER BY {order}) AS place
-        FROM attempts WHERE best = 1 ORDER BY {order}, telegram_id LIMIT ?
-    """, (*params, limit if limit is not None else -1)) as cursor:
+        FROM attempts WHERE best = 1 ORDER BY {order}, telegram_id {"LIMIT ?" if limit is not None else ""}
+    """, (*params, limit) if limit is not None else params) as cursor:
         return await cursor.fetchall()

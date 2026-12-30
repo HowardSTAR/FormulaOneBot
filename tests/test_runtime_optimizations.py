@@ -245,6 +245,7 @@ async def test_failed_redis_initialization_releases_failed_pool(monkeypatch):
 
 
 @pytest.mark.asyncio
+@pytest.mark.sqlite
 async def test_concurrent_database_connect_opens_once_with_same_pragmas(tmp_path, monkeypatch):
     from app import db as db_module
     original, calls = db_module.aiosqlite.connect, []
@@ -265,6 +266,7 @@ async def test_concurrent_database_connect_opens_once_with_same_pragmas(tmp_path
 
 
 @pytest.mark.asyncio
+@pytest.mark.sqlite
 async def test_failed_database_configuration_closes_half_open_connection(tmp_path, monkeypatch):
     from app import db as db_module
     connection = SimpleNamespace(execute=AsyncMock(side_effect=RuntimeError("configuration")), close=AsyncMock())

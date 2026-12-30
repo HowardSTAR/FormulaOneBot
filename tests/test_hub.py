@@ -147,7 +147,8 @@ async def test_noop_changes_and_immutable_ledger(db_session):
 
     with pytest.raises(sqlite3.IntegrityError):
         async with db_session.transaction() as conn:
-            await conn.execute("INSERT OR REPLACE INTO tt_ledger SELECT * FROM tt_ledger")
+            await conn.execute("INSERT INTO tt_ledger SELECT * FROM tt_ledger ON CONFLICT (id) DO UPDATE SET amount=0"
+                               if db_session.postgres else "INSERT OR REPLACE INTO tt_ledger SELECT * FROM tt_ledger")
 
 
 async def test_concurrent_shop(db_session):
@@ -338,6 +339,7 @@ async def test_privacy_of_stage_answers(api_client, db_session):
     assert (await api_client.get(url)).status_code == 404
 
 
+@pytest.mark.sqlite
 async def test_migrate_populated_v8_without_touching_scores(tmp_path):
     from app.db import Database
     from app.migrations import require_current

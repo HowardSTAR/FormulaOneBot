@@ -1,0 +1,37 @@
+# Start separately from the app. No published ports or access to the Docker socket.
+name: turbotears-db
+services:
+  pg:
+    image: postgres:17-bookworm
+    container_name: turbotears-pg17
+    restart: unless-stopped
+    stop_grace_period: 60s
+    environment:
+      POSTGRES_PASSWORD_FILE: /run/secrets/pg-admin
+      POSTGRES_INITDB_ARGS: --data-checksums
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ../../postgres/admin:/run/secrets/pg-admin:ro
+    networks:
+      default:
+        aliases: [tt-postgres]
+    command: ["postgres", "-c", "max_connections=90", "-c", "shared_buffers=128MB",
+              "-c", "work_mem=2MB", "-c", "log_min_error_statement=panic",
+              "-c", "timezone=UTC", "-c", "idle_in_transaction_session_timeout=120s"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+      interval: 5s
+      timeout: 4s
+      retries: 12
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+volumes:
+  pgdata:
+    name: turbotears-pg17-data
+networks:
+  default:
+    name: formulaonebot_default
+    external: true

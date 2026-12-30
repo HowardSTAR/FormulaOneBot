@@ -134,7 +134,7 @@ async def progress_for(user_id, season, schedule, now):
         best[track] = min(best.get(track, elapsed), elapsed)
     reflex = await (await db.conn.execute('SELECT mode,difficulty,score,time_ms FROM reflex_grid_scores WHERE telegram_id=?', (telegram_id,))).fetchall()
     grid = max((r['score'] for r in reflex if r['mode'] == 'timed' and r['difficulty'] == 'medium' and r['time_ms'] == 10000), default=0)
-    periods = await (await db.conn.execute('SELECT start,end FROM trophy_support_periods WHERE user_id=?', (user_id,))).fetchall()
+    periods = await (await db.conn.execute('SELECT start,"end" FROM trophy_support_periods WHERE user_id=?', (user_id,))).fetchall()
     counts = {
         'oracle': [sum(bool(r['winner']) for r in predictions)] * 3,
         'podium': [sum(bool(r['podium']) for r in predictions)] * 3,
@@ -229,6 +229,6 @@ async def transfer(conn, source, target):
         seen_at=COALESCE(user_trophies.seen_at,excluded.seen_at)''', (target, source))
     await conn.execute('''INSERT OR IGNORE INTO user_trophy_badges SELECT ?,family,season,level
         FROM user_trophy_badges WHERE user_id=?''', (target, source))
-    await conn.execute('INSERT OR IGNORE INTO trophy_support_periods SELECT ?,start,end FROM trophy_support_periods WHERE user_id=?', (target, source))
+    await conn.execute('INSERT OR IGNORE INTO trophy_support_periods SELECT ?,start,"end" FROM trophy_support_periods WHERE user_id=?', (target, source))
     for table in ['user_trophy_badges', 'user_trophies', 'trophy_support_periods']:
         await conn.execute(f'DELETE FROM {table} WHERE user_id=?', (source,))

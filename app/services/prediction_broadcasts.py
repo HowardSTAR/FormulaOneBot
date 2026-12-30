@@ -7,7 +7,6 @@ import time
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 
-import aiosqlite
 
 from app.db import db
 from app.services.prediction_notifications import prediction_results_message
@@ -25,9 +24,7 @@ RESULT_FIELDS = (
 
 @asynccontextmanager
 async def connection():
-    async with aiosqlite.connect(db.db_path, timeout=30) as conn:
-        conn.row_factory = aiosqlite.Row
-        await conn.execute('PRAGMA foreign_keys=ON')
+    async with db.session(timeout=30) as conn:
         yield conn
 
 

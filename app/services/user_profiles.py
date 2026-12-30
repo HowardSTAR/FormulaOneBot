@@ -93,7 +93,7 @@ async def profile(user_id, viewer_id, season=None, *, publication_preview=False)
     rows = await (await db.conn.execute("""
         SELECT p.*, r.event_name FROM race_predictions p
         LEFT JOIN prediction_round_results r ON r.season=p.season AND r.round=p.round
-        WHERE p.user_id=? AND p.season=? AND (p.points IS NOT NULL OR ?)
+        WHERE p.user_id=? AND p.season=? AND (p.points IS NOT NULL OR ?=1)
         ORDER BY p.round DESC
     """, (user_id, season, own))).fetchall()
     predictions = [{k: v for k, v in dict(row).items() if k not in {'user_id', 'breakdown_json'}} for row in rows]
@@ -111,7 +111,7 @@ async def profile(user_id, viewer_id, season=None, *, publication_preview=False)
         AND datetime(created_at)>=? AND datetime(created_at)<? GROUP BY track_id ORDER BY track_id
     """, (*args, *game_seasons.bounds(season)))).fetchall()]
     seasons = [r[0] for r in await (await db.conn.execute(
-        'SELECT DISTINCT season FROM race_predictions WHERE user_id=? AND (points IS NOT NULL OR ?) ORDER BY season DESC',
+        'SELECT DISTINCT season FROM race_predictions WHERE user_id=? AND (points IS NOT NULL OR ?=1) ORDER BY season DESC',
         (user_id, own))).fetchall()]
     seasons.extend(r[0] for r in await (await db.conn.execute(f"""
         SELECT DISTINCT CAST(strftime('%Y', created_at) AS INTEGER) FROM race_game_scores

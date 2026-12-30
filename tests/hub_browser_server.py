@@ -8,6 +8,7 @@ temp = tempfile.TemporaryDirectory()
 os.environ.update(
     DATABASE_PATH=temp.name + "/qa.db",
     APP_ENV="test",
+    TT_DATABASE="sqlite", TT_POSTGRES_URL="", TT_POSTGRES_DSN_FILE="",
     BOT_TOKEN="123456:TEST",
     REDIS_URL="",
     ADMIN_TELEGRAM_ID="11222",

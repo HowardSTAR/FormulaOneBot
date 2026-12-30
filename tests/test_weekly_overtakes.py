@@ -90,10 +90,11 @@ async def test_other_track_previous_week_private_archived_and_first_score_do_not
 @pytest.mark.asyncio
 async def test_atomic_event_and_inbox_rollback_and_idempotence(store):
     await score(store,1,70000)
-    await store.conn.execute('BEGIN IMMEDIATE')
-    cursor = await store.conn.execute('INSERT INTO race_game_scores(telegram_id,time_ms,created_at,track_id) VALUES(2,60000,?,?)',(NOW.isoformat(),weekly_period(NOW)[0]['id']))
-    await service.record_overtakes(store.conn,cursor.lastrowid)
-    await store.conn.rollback()
+    async with store.session() as conn:
+        await conn.execute('BEGIN IMMEDIATE')
+        cursor = await conn.execute('INSERT INTO race_game_scores(telegram_id,time_ms,created_at,track_id) VALUES(2,60000,?,?)',(NOW.isoformat(),weekly_period(NOW)[0]['id']))
+        await service.record_overtakes(conn,cursor.lastrowid)
+        await conn.rollback()
     assert await alerts(store)==[]
     assert (await (await store.conn.execute('SELECT COUNT(*) FROM web_notifications')).fetchone())[0]==0
     score_id = await score(store,2,60000)

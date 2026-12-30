@@ -5,7 +5,6 @@ import logging
 import time
 from contextlib import asynccontextmanager
 
-import aiosqlite
 from aiogram.exceptions import TelegramRetryAfter, TelegramForbiddenError, TelegramBadRequest, TelegramNetworkError, TelegramServerError
 from aiogram.types import InlineKeyboardMarkup
 
@@ -37,9 +36,7 @@ SCHEMA += blocks_schema + notification_clicks_schema + session_schedule_schema
 
 @asynccontextmanager
 async def connection():
-    async with aiosqlite.connect(db.db_path, timeout=30) as conn:
-        conn.row_factory = aiosqlite.Row
-        await conn.execute('PRAGMA foreign_keys=ON')
+    async with db.session(timeout=30) as conn:
         yield conn
 
 
@@ -179,7 +176,7 @@ async def drain(bot=None, *, event_key=None, event_prefix=None, limit=50):
                     """UPDATE telegram_deliveries AS d SET status='cancelled',updated=?
                        WHERE d.status IN ('pending','retry')
                          AND NOT EXISTS (SELECT 1 FROM delivery_payloads p WHERE p.event_key=d.event_key AND p.channel='webpush')
-                         AND ((d.event_key GLOB 'season-review:*' AND d.telegram_id IS NOT ?)
+                         AND ((d.event_key GLOB 'season-review:*' AND d.telegram_id IS DISTINCT FROM ?)
                               OR (d.telegram_id>0 AND NOT EXISTS (
                                   SELECT 1 FROM users u WHERE u.telegram_id=d.telegram_id AND u.archived_at IS NULL))
                               OR (d.telegram_id<0 AND d.event_key NOT GLOB 'season-review:*'
@@ -193,7 +190,7 @@ async def drain(bot=None, *, event_key=None, event_prefix=None, limit=50):
                 "FROM telegram_deliveries d JOIN telegram_delivery_batches b USING(event_key) LEFT JOIN delivery_payloads p USING(event_key) "
                 "WHERE d.status IN ('pending','retry') AND d.next_attempt<=? AND b.expires>? AND (? IS NULL OR d.event_key=?) "
                 "AND (? IS NULL OR substr(d.event_key,1,length(?))=?) "
-                "AND (p.channel='webpush' OR ?) ORDER BY d.next_attempt,d.updated LIMIT 1",
+                "AND (p.channel='webpush' OR ?=1) ORDER BY d.next_attempt,d.updated LIMIT 1",
                 (now,now,event_key,event_key,event_prefix,event_prefix,event_prefix,
                  bool(bot is not None and telegram_ready)))).fetchone()
             # Also cover jobs queued before a block and producers that insert directly.

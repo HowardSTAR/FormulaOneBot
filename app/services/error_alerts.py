@@ -54,7 +54,8 @@ async def record_incident(error, source, priority):
     fingerprint = hashlib.sha256(f"{source}:{type(error).__name__}:{location}:{priority}".encode()).hexdigest()
     async with connection() as conn:
         await initialize(conn)
-        await conn.execute(SCHEMA)
+        if not getattr(conn, "postgres", False):
+            await conn.execute(SCHEMA)
         await conn.execute("BEGIN IMMEDIATE")
         old = await (await conn.execute("SELECT * FROM admin_error_incidents WHERE fingerprint=?", (fingerprint,))).fetchone()
         count = old["occurrences"] + 1 if old and now - old["last_at"] < 900 else 1

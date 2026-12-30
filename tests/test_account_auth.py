@@ -39,6 +39,7 @@ def test_yandex_postbox_api_signature_does_not_expose_secret():
 
 
 @pytest.mark.asyncio
+@pytest.mark.sqlite
 async def test_legacy_users_schema_is_migrated_without_losing_ids(temp_db_path):
     """Legacy Telegram users and related rows survive the nullable-ID auth migration."""
     conn = await aiosqlite.connect(temp_db_path)

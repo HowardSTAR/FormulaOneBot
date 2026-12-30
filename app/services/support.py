@@ -90,7 +90,7 @@ async def moderators(conn):
 BASE = """SELECT t.*,coalesce(p.display_name,u.display_name,u.telegram_username,'#'||t.owner) name,u.telegram_id,
  (SELECT count(*) FROM ticket_posts m WHERE m.ticket=t.id AND m.staff!=? AND m.id>coalesce(r.last_id,0)) unread
  FROM tickets t JOIN users u ON u.id=t.owner LEFT JOIN prediction_profiles p ON p.user_id=u.id
- LEFT JOIN ticket_reads r ON r.ticket=t.id AND r.reader=? WHERE (? OR t.owner=?)"""
+ LEFT JOIN ticket_reads r ON r.ticket=t.id AND r.reader=? WHERE (?=1 OR t.owner=?)"""
 
 
 async def lookup(conn, uid, staff, tid):
@@ -110,7 +110,7 @@ def visible(ticket, staff):
 async def inbox(uid, staff=False, state="open", category="", q="", page=0):
     conn = db.conn
     user = await identity(conn, uid, staff)
-    clauses = {"mine": "t.assigned=? AND t.state!='closed'", "open": "t.state!='closed'", "all": "1"}
+    clauses = {"mine": "t.assigned=? AND t.state!='closed'", "open": "t.state!='closed'", "all": "1=1"}
     sql = BASE + " AND " + clauses.get(state, "t.state=?")
     args = [staff, uid, staff, uid]
     if state == "mine":
@@ -121,7 +121,7 @@ async def inbox(uid, staff=False, state="open", category="", q="", page=0):
         sql += " AND t.category=?"
         args.append(category)
     if q:
-        sql += " AND (t.id=? OR u.telegram_id=? OR instr(casefold(coalesce(p.display_name,'')||' '||coalesce(u.display_name,'')||' '||coalesce(u.telegram_username,'')), casefold(?)))"
+        sql += " AND (CAST(t.id AS TEXT)=? OR CAST(u.telegram_id AS TEXT)=? OR instr(casefold(coalesce(p.display_name,'')||' '||coalesce(u.display_name,'')||' '||coalesce(u.telegram_username,'')), casefold(?))>0)"
         args.extend([q.strip("#"), q, q])
     rows = await conn.execute_fetchall(
         sql + " ORDER BY t.touched DESC,t.id DESC LIMIT ? OFFSET ?", (*args, PAGE + 1, page * PAGE)
@@ -147,7 +147,7 @@ async def thread(uid, tid, staff=False, before=0):
         )
         if posts and not before:
             await conn.execute(
-                "INSERT OR REPLACE INTO ticket_reads VALUES(?,?,?)", (tid, uid, posts[0]["id"])
+                "INSERT INTO ticket_reads VALUES(?,?,?) ON CONFLICT(ticket,reader) DO UPDATE SET last_id=excluded.last_id", (tid, uid, posts[0]["id"])
             )
         return {
             "ticket": visible(t, staff),

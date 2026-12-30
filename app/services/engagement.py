@@ -252,7 +252,7 @@ async def create_share(user_id, kind, options):
         raise ValueError("Неизвестный тип карточки")
     token = secrets.token_urlsafe(24)
     async with db.transaction() as conn:
-        count = await (await conn.execute("SELECT COUNT(*) FROM engagement_shares WHERE owner_id IS ? AND created>?", (user_id, now - 3600))).fetchone()
+        count = await (await conn.execute("SELECT COUNT(*) FROM engagement_shares WHERE owner_id IS NOT DISTINCT FROM ? AND created>?", (user_id, now - 3600))).fetchone()
         if count[0] >= (30 if user_id else 100):
             raise ValueError("Слишком много карточек. Попробуйте позже.")
         await conn.execute("INSERT INTO engagement_shares(token,owner_id,kind,payload,target,created,expires,score_id,league_id,invite_token) VALUES(?,?,?,?,?,?,?,?,?,?)",
