@@ -90,7 +90,7 @@ class ImageCleanupTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(len(removed), 4)
 
-    def test_volume_removal_only_for_this_builds_registry(self):
+    def test_volume_removal_only_for_this_builds_database_and_registry(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / 'cleanup-images.sh').write_text('exit 0\n')
@@ -101,7 +101,8 @@ class ImageCleanupTests(unittest.TestCase):
                            env=env, check=True, timeout=15)
             calls = [json.loads(line) for line in (root / 'calls.jsonl').read_text().splitlines()]
             volumes = [call for call in calls if '--volumes' in call or '-v' in call or call[0] == 'volume']
-            self.assertEqual(volumes, [['rm', '-f', '--volumes', 'f1hub-ci-registry-41']])
+            self.assertEqual(volumes, [['rm', '-f', '--volumes', 'f1hub-ci-pg-41'],
+                                       ['rm', '-f', '--volumes', 'f1hub-ci-registry-41']])
             self.assertNotIn(['rm', '-f', 'f1hub-ci-registry-41'], calls)
 
 

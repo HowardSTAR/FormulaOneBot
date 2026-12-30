@@ -36,11 +36,18 @@ def pytest_addoption(parser):
 
 
 def pytest_configure(config):
+    if os.getenv("TT_REQUIRE_POSTGRES") == "1" and not os.getenv("TT_TEST_URL"):
+        raise pytest.UsageError("Jenkins requires an isolated PostgreSQL tt_test database")
     # unittest's skipUnless is evaluated at collection, before fixtures run.
     if config.getoption('--live'):
         os.environ['RUN_LIVE_PREDICTION_APIS'] = '1'
     else:
         os.environ.pop('RUN_LIVE_PREDICTION_APIS', None)
+
+
+def pytest_report_header(config):
+    if os.getenv("TT_TEST_URL"):
+        return "Database: PostgreSQL tt_test (isolated schemas, SQLite compatibility tests excepted)"
 
 
 def pytest_collection_modifyitems(config, items):
@@ -141,6 +148,7 @@ async def isolated_application_state(tmp_path, tmp_path_factory, monkeypatch, re
                                                (table,IDENTITIES[table],max(row[0] for row in rows)))
         monkeypatch.setattr("app.pg_transfer.migrate_postgres", initialize)
         monkeypatch.setenv("TT_POSTGRES_URL", psycopg.conninfo.make_conninfo(url, options=f"-csearch_path={schema}"))
+        assert db.postgres, "PostgreSQL fixture unexpectedly selected SQLite"
     cache = tmp_path_factory.mktemp("f1-cache")
     monkeypatch.setattr(f1_data, "_fallback_cache_dir", cache)
     monkeypatch.setattr(f1_data, "_MEMORY_CACHE", OrderedDict())

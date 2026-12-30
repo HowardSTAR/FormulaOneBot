@@ -22,6 +22,35 @@ if [[ -f "$CI_SCRIPTS/network.env" ]]; then
     network_args+=(--add-host "$host=$address")
   done < "$CI_SCRIPTS/network.env"
 fi
+# Share loopback only with this stage's disposable database. No published
+# ports, production volumes, credentials or application networks.
+start_test_postgres() {
+  local network=$1
+  pg_name="f1hub-ci-pg-$BUILD_NUMBER"
+  test_url='postgresql://tt_test@127.0.0.1:5432/tt_test'
+  docker run -d --rm --name "$pg_name" --network "$network" --memory=384m --cpus=1 \
+    -e POSTGRES_HOST_AUTH_METHOD=trust postgres:17-bookworm \
+    -c listen_addresses=127.0.0.1 -c shared_buffers=32MB -c max_connections=32 \
+    -c timezone=UTC -c max_wal_size=128MB -c min_wal_size=32MB >/dev/null
+  trap cleanup_test_postgres EXIT
+  for attempt in $(seq 1 60); do
+    # The temporary server used by initdb never accepts TCP connections.
+    if docker exec "$pg_name" pg_isready -q -h 127.0.0.1 -U postgres; then
+      docker exec "$pg_name" psql -X -v ON_ERROR_STOP=1 -U postgres \
+        -c 'CREATE ROLE tt_test LOGIN' -c 'CREATE DATABASE tt_test OWNER tt_test' \
+        -c 'SHOW server_version'
+      return 0
+    fi
+    sleep 1
+  done
+  echo 'PostgreSQL test cluster failed to start' >&2
+  return 1
+}
+
+cleanup_test_postgres() {
+  docker rm -f --volumes "$pg_name" >/dev/null 2>&1 || true
+}
+
 case "${1:?stage required}" in
   contracts)
     # This image has Git and Bash, but no app dependencies. Do not mount the
@@ -97,12 +126,13 @@ DOCKER
       '
     ;;
   python)
+    test_network=none
     live_args=()
-    if [[ "${CI_LIVE_TESTS:-1}" == 1 ]]; then live_args=(--live); fi
+    if [[ "${CI_LIVE_TESTS:-1}" == 1 ]]; then live_args=(--live); test_network=bridge; fi
+    start_test_postgres "$test_network"
     scratch=()
     if [[ "${F1HUB_ROOTLESS:-0}" == 1 ]]; then
-      # Thousands of isolated SQLite fixtures otherwise share the production
-      # disk. Bound temporary storage and discard passing fixtures immediately.
+      # Keep temporary fixtures off the host disk.
       scratch=(--tmpfs /ci-tmp:rw,mode=1777,size=192m)
       live_args+=(--basetemp=/ci-tmp/pytest -o tmp_path_retention_policy=failed)
     fi
@@ -111,7 +141,8 @@ DOCKER
       ${scratch[@]+"${scratch[@]}"} \
       --user "$ci_user" -e HOME=/tmp -e BOT_TOKEN=123456:TEST \
       -e ADMIN_IDS=100000001 -e ADMIN_TELEGRAM_ID=100000001 -e ADMIN_EMAIL=ci-admin@example.com \
-      -e DATABASE_PATH=/app/data/ci.db -e REDIS_URL= -e APP_ENV=test \
+      --network "container:$pg_name" -e TT_TEST_URL="$test_url" -e TT_REQUIRE_POSTGRES=1 \
+      -e REDIS_URL= -e APP_ENV=test \
       -e COVERAGE_FILE=/app/reports/.coverage \
       -v "$WORKSPACE/tests:/app/tests:ro" -v "$WORKSPACE/pytest.ini:/app/pytest.ini:ro" \
       -v "$WORKSPACE/.coveragerc:/app/.coveragerc:ro" \
@@ -140,10 +171,26 @@ DOCKER
     ;;
   smoke)
     name="f1hub-ci-smoke-$BUILD_NUMBER"
-    trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
+    start_test_postgres none
+    trap 'docker rm -f "$name" >/dev/null 2>&1 || true; cleanup_test_postgres' EXIT
+    smoke_env=(--network "container:$pg_name" -e BOT_TOKEN=123456:TEST -e REDIS_URL=
+      -e APP_ENV=test -e TT_DATABASE=postgres -e TT_POSTGRES_URL="$test_url"
+      -e DATABASE_AUTO_MIGRATE=false)
+    # Bootstrap a fresh schema from the candidate's migrations and seed data.
+    docker run --rm --name "f1hub-ci-schema-$BUILD_NUMBER" --memory=384m --cpus=1 \
+      "${smoke_env[@]}" "$APP_IMAGE" python -c '
+import asyncio, sqlite3, tempfile
+from pathlib import Path
+from contextlib import closing
+from app.pg_transfer import prepare, transfer
+from app.postgres import dsn
+with tempfile.TemporaryDirectory() as tmp:
+    path = Path(tmp) / "seed.db"
+    asyncio.run(prepare(path))
+    with closing(sqlite3.connect(path)) as src:
+        print("PostgreSQL smoke tables:", len(transfer(src, dsn())))'
     docker run -d --name "$name" --memory=512m --cpus=1 \
-      -e BOT_TOKEN=123456:TEST -e REDIS_URL= -e DATABASE_PATH=/app/data/ci.db \
-      -e APP_ENV=test "$APP_IMAGE" >/dev/null
+      "${smoke_env[@]}" "$APP_IMAGE" >/dev/null
     for attempt in $(seq 1 45); do
       if docker exec "$name" python -c \
         'import json,urllib.request; d=json.load(urllib.request.urlopen("http://127.0.0.1:8000/health",timeout=3)); assert d["status"]=="ok" and d["database"]=="ready"' \
@@ -255,9 +302,10 @@ DOCKER
       -v "$WORKSPACE/reports:/reports:ro" python:3.11-alpine python /notify.py
     ;;
   cleanup)
-    for part in front python contracts smoke; do
+    for part in front python contracts smoke schema; do
       docker rm -f "f1hub-ci-$part-$BUILD_NUMBER" >/dev/null 2>&1 || true
     done
+    docker rm -f --volumes "f1hub-ci-pg-$BUILD_NUMBER" >/dev/null 2>&1 || true
     # Explicit removal must include the registry's anonymous /var/lib/registry
     # volume. Limit this to the disposable registry for the current build.
     docker rm -f --volumes "f1hub-ci-registry-$BUILD_NUMBER" >/dev/null 2>&1 || true
