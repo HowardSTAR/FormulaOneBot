@@ -40,9 +40,20 @@ def main(reports=Path('/reports')):
         'rollback_failed': 'Ошибка развёртывания и отката. Требуется вмешательство администратора.',
     }.get(deployment, 'Статус развёртывания не подтверждён; проверь журнал Jenkins.')
     commit = (reports / 'commit.txt').read_text().strip()[:12] if (reports / 'commit.txt').exists() else 'unknown'
+    scope = (reports / 'scope.txt').read_text().strip() if (reports / 'scope.txt').exists() else ''
+    checks = {
+        'docs': 'Проверены изменения документации.',
+        'ci': 'Проверки Jenkins и развёртывания.',
+        'web': 'Проверки веба, игры и запуска.',
+        'backend': 'Проверки сервера, бота и запуска.',
+        'web-tests': 'Тесты веба и игры.',
+        'python-tests': 'Тесты Python.',
+        'full': 'Полный набор проверок.',
+    }.get(scope)
     text = (
         f'F1Hub · Jenkins #{os.environ.get("BUILD_NUMBER", "?")} · {result}\n'
         f'Commit: {commit}\n'
+        + (checks + '\n' if checks else '') +
         f'Тестов: {totals["tests"]}; ошибок: {totals["failures"] + totals["errors"]}; '
         f'пропущено: {totals["skipped"]}\n'
         f'Длительность: {os.environ.get("CI_DURATION", "?").replace(" and counting", "")}\n'

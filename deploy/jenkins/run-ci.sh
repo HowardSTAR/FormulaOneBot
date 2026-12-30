@@ -23,6 +23,25 @@ if [[ -f "$CI_SCRIPTS/network.env" ]]; then
   done < "$CI_SCRIPTS/network.env"
 fi
 case "${1:?stage required}" in
+  contracts)
+    # This image has Git and Bash, but no app dependencies. Do not mount the
+    # Docker socket, credentials, the main checkout or the agent's state file.
+    checks=f1hub-checks:python311-v1
+    if ! docker image inspect "$checks" >/dev/null 2>&1; then
+      docker build --pull=false -t "$checks" - <<'DOCKER'
+FROM python:3.11-alpine
+RUN apk add --no-cache bash git
+ENV PYTHONDONTWRITEBYTECODE=1
+DOCKER
+    fi
+    docker run --rm --name "f1hub-ci-contracts-$BUILD_NUMBER" --memory=192m --cpus=1 \
+      --network none --user "$ci_user" -e HOME=/tmp \
+      -v "$WORKSPACE/deploy:/deploy:ro" -v "$WORKSPACE/reports:/reports" \
+      -w /deploy/jenkins "$checks" sh -ec '
+        for script in *.sh; do bash -n "$script"; done
+        python contract_suite.py /reports/contracts.xml
+      '
+    ;;
   build)
     test -f app-assets.zip
     test -f Dockerfile
@@ -47,22 +66,30 @@ case "${1:?stage required}" in
     ;;
   frontend)
     # The source checkout contains the asset archive only.
+    extractor="$APP_IMAGE"
+    if [[ "${CI_SCOPE:-}" == web-tests ]]; then extractor=python:3.11-alpine; fi
     docker run --rm --network none --user "$ci_user" \
-      -v "$WORKSPACE:/workspace" -w /workspace "$APP_IMAGE" \
+      -v "$WORKSPACE:/workspace" -w /workspace "$extractor" \
       python scripts/pack_assets.py --extract
+    npm_cache=()
+    if [[ "${F1HUB_ROOTLESS:-0}" == 1 ]]; then
+      # One disposable download cache for both lockfiles. Never share node_modules.
+      npm_cache=(-v f1hub-ci-npm:/tmp/npm-cache)
+    fi
     docker run --rm --name "f1hub-ci-front-$BUILD_NUMBER" --memory=768m --cpus=1 \
+      ${npm_cache[@]+"${npm_cache[@]}"} \
       --user "$ci_user" -e HOME=/tmp -e npm_config_cache=/tmp/npm-cache \
       -e NODE_OPTIONS=--max-old-space-size=512 \
       -v "$WORKSPACE:/workspace" -w /workspace node:22-alpine sh -ec '
         cd front
-        npm ci --no-audit --no-fund
+        npm ci --prefer-offline --no-audit --no-fund
         npm run lint -- --ignore-pattern "public/race-game/**"
         node --experimental-strip-types --test \
           --test-reporter=spec --test-reporter-destination=stdout \
           --test-reporter=junit --test-reporter-destination=/workspace/reports/frontend.xml \
           tests/*.test.mjs tests/*.test.ts ../tests/navigation.test.mjs
         cd ../race-game
-        npm ci --no-audit --no-fund
+        npm ci --prefer-offline --no-audit --no-fund
         node --test --test-reporter=spec --test-reporter-destination=stdout \
           --test-reporter=junit --test-reporter-destination=/workspace/reports/game.xml tests/*.test.mjs
         cd ../front
@@ -72,8 +99,16 @@ case "${1:?stage required}" in
   python)
     live_args=()
     if [[ "${CI_LIVE_TESTS:-1}" == 1 ]]; then live_args=(--live); fi
+    scratch=()
+    if [[ "${F1HUB_ROOTLESS:-0}" == 1 ]]; then
+      # Thousands of isolated SQLite fixtures otherwise share the production
+      # disk. Bound temporary storage and discard passing fixtures immediately.
+      scratch=(--tmpfs /ci-tmp:rw,mode=1777,size=192m)
+      live_args+=(--basetemp=/ci-tmp/pytest -o tmp_path_retention_policy=failed)
+    fi
     mkdir -p .ci-logs .ci-fastf1-cache .ci-f1bot-cache
     docker run --rm --name "f1hub-ci-python-$BUILD_NUMBER" --memory=768m --cpus=1 \
+      ${scratch[@]+"${scratch[@]}"} \
       --user "$ci_user" -e HOME=/tmp -e BOT_TOKEN=123456:TEST \
       -e ADMIN_IDS=100000001 -e ADMIN_TELEGRAM_ID=100000001 -e ADMIN_EMAIL=ci-admin@example.com \
       -e DATABASE_PATH=/app/data/ci.db -e REDIS_URL= -e APP_ENV=test \
@@ -90,7 +125,8 @@ case "${1:?stage required}" in
       -v "$WORKSPACE/.ci-f1bot-cache:/app/f1bot_cache" \
       -w /app "$APP_IMAGE" pytest ${live_args[@]+"${live_args[@]}"} --test-order-seed=20261005 --cov=app --cov-branch \
         --cov-report=xml:/app/reports/coverage.xml --junitxml=/app/reports/pytest.xml
-    # Jenkins has Docker CLI only; use the application's Python for CI tests.
+    # Older, non-VPS jobs still run their contracts as part of this stage.
+    if [[ -n "${CI_SCOPE:-}" ]]; then exit 0; fi
     # No Docker socket is mounted: deployment and cleanup use fake CLI fixtures.
     docker run --rm --name "f1hub-ci-contracts-$BUILD_NUMBER" --memory=128m --cpus=0.5 \
       --user "$ci_user" -e HOME=/tmp \
@@ -105,7 +141,7 @@ case "${1:?stage required}" in
   smoke)
     name="f1hub-ci-smoke-$BUILD_NUMBER"
     trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
-    docker run -d --name "$name" --memory=512m --cpus=0.5 \
+    docker run -d --name "$name" --memory=512m --cpus=1 \
       -e BOT_TOKEN=123456:TEST -e REDIS_URL= -e DATABASE_PATH=/app/data/ci.db \
       -e APP_ENV=test "$APP_IMAGE" >/dev/null
     for attempt in $(seq 1 45); do
@@ -191,6 +227,7 @@ case "${1:?stage required}" in
        git diff --quiet "$current_version" "${RELEASE_COMMIT:-HEAD}" -- \
          Dockerfile .dockerignore requirements.txt app app-assets.zip front race-game legacy \
          run_web.py entrypoint_web.sh scripts/pack_assets.py scripts/check-front-budget.mjs \
+         scripts/install_prediction_deadline_ui.py deploy/vps/jenkins/broadcast_worker.py \
          THIRD_PARTY_NOTICES.md ASSET_LICENSES.md docker-compose-build.yml docker-compose.yml; then
       docker exec formulaonebot-nginx-1 nginx -t
       docker exec formulaonebot-nginx-1 nginx -s reload
@@ -224,6 +261,7 @@ case "${1:?stage required}" in
     # Explicit removal must include the registry's anonymous /var/lib/registry
     # volume. Limit this to the disposable registry for the current build.
     docker rm -f --volumes "f1hub-ci-registry-$BUILD_NUMBER" >/dev/null 2>&1 || true
+    if [[ "${CI_SCOPE:-}" == ci || "${CI_SCOPE:-}" == web-tests ]]; then exit 0; fi
     docker image rm "$APP_IMAGE" >/dev/null 2>&1 || true
     bash "$CI_SCRIPTS/cleanup-images.sh"
     docker buildx prune --builder f1hub-ci --all --force --max-used-space 1500MB --reserved-space 256MB >/dev/null 2>&1 || true

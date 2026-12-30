@@ -21,28 +21,55 @@ pipeline {
                 checkout([$class: 'GitSCM', branches: [[name: '*/main']],
                     userRemoteConfigs: [[url: 'https://github.com/HowardSTAR/FormulaOneBot.git',
                         refspec: '+refs/heads/main:refs/remotes/origin/main']],
-                    extensions: [[$class: 'CloneOption', shallow: true, depth: 2,
+                    extensions: [[$class: 'CloneOption', shallow: true, depth: 12,
                         noTags: true, honorRefspec: true, timeout: 10]]])
                 sh 'mkdir -p reports .ci-data; git rev-parse HEAD > reports/commit.txt'
+                script {
+                    env.CI_HEAD = readFile('reports/commit.txt').trim()
+                    def automatic = currentBuild.getBuildCauses('hudson.triggers.SCMTrigger$SCMTriggerCause').size() > 0
+                    env.CI_RELEASE = (params.DEPLOY || automatic) ? 'yes' : 'no'
+                    // A manual build always runs the complete test suite.
+                    def mode = automatic && !params.DEPLOY ? 'auto' : 'full'
+                    env.CI_SCOPE = sh(returnStdout: true, script: "python3 -I /opt/f1hub-ci/plan.py ${mode}").trim()
+                    if (!(env.CI_SCOPE in ['docs','ci','web','web-tests','backend','python-tests','full'])) {
+                        error('Unknown verification scope')
+                    }
+                    currentBuild.description = "Checks: ${env.CI_SCOPE}"
+                }
             }
         }
-        stage('Build candidate') { steps { sh 'bash "$CI_SCRIPTS/run-ci.sh" build' } }
+        stage('CI checks') {
+            when { expression { env.CI_SCOPE in ['ci', 'full'] } }
+            steps { sh 'bash "$CI_SCRIPTS/run-ci.sh" contracts' }
+            post { always { junit allowEmptyResults: false, testResults: 'reports/contracts.xml' } }
+        }
+        stage('Build candidate') {
+            when { expression { !(env.CI_SCOPE in ['docs', 'ci', 'web-tests']) } }
+            steps { sh 'bash "$CI_SCRIPTS/run-ci.sh" build' }
+        }
         stage('Frontend and game tests') {
+            when { expression { env.CI_SCOPE in ['web', 'web-tests', 'full'] } }
             steps { sh 'bash "$CI_SCRIPTS/run-ci.sh" frontend' }
-            post { always { junit allowEmptyResults: true, testResults: 'reports/frontend.xml,reports/game.xml' } }
+            post { always { junit allowEmptyResults: false, testResults: 'reports/frontend.xml,reports/game.xml' } }
         }
         stage('Python tests') {
+            when { expression { env.CI_SCOPE in ['backend', 'python-tests', 'full'] } }
             steps { sh 'bash "$CI_SCRIPTS/run-ci.sh" python' }
-            post { always { junit allowEmptyResults: true, testResults: 'reports/pytest.xml' } }
+            post { always { junit allowEmptyResults: false, testResults: 'reports/pytest.xml' } }
         }
-        stage('Isolated startup check') { steps { sh 'bash "$CI_SCRIPTS/run-ci.sh" smoke' } }
+        stage('Isolated startup check') {
+            when { expression { env.CI_SCOPE in ['backend', 'web', 'full'] } }
+            steps { sh 'bash "$CI_SCRIPTS/run-ci.sh" smoke' }
+        }
         stage('Deploy verified image') {
-            when { expression { params.DEPLOY || currentBuild.getBuildCauses('hudson.triggers.SCMTrigger$SCMTriggerCause').size() > 0 } }
+            when { expression { env.CI_RELEASE == 'yes' && currentBuild.currentResult == 'SUCCESS' &&
+                env.CI_SCOPE in ['backend', 'web', 'full'] } }
             steps {
                 script {
                     def candidate = sh(returnStdout: true, script: 'bash "$CI_SCRIPTS/run-ci.sh" publish').trim()
                     if (candidate == 'superseded') {
                         writeFile file: 'reports/deployment.json', text: '{"status":"superseded"}'
+                        env.CI_RELEASE = 'superseded'
                     } else {
                         if (!(candidate ==~ /[0-9a-f]{40} sha256:[0-9a-f]{64} sha256:[0-9a-f]{64}/)) {
                             error('Invalid candidate metadata')
@@ -61,13 +88,23 @@ pipeline {
                             }
                         }
                         writeFile file: 'reports/deployment.json', text: outcome[1]
-                        if (outcome[0] != 0 || !outcome[1]) { error('Release failed') }
+                        if (outcome[0] != 0 || !(outcome[1] ==~ /\{"status":"(deployed|unchanged|superseded)"\}/)) {
+                            error('Release failed')
+                        }
+                        if (outcome[1].contains('superseded')) { env.CI_RELEASE = 'superseded' }
                     }
                 }
             }
         }
     }
     post {
+        success {
+            script {
+                if (env.CI_RELEASE == 'yes' && currentBuild.currentResult == 'SUCCESS') {
+                    sh 'python3 -I /opt/f1hub-ci/plan.py record'
+                }
+            }
+        }
         always {
             archiveArtifacts allowEmptyArchive: true, artifacts: 'reports/**/*'
             script {
@@ -83,6 +120,11 @@ pipeline {
                 }
             }
         }
-        cleanup { sh 'bash "$CI_SCRIPTS/run-ci.sh" cleanup'; deleteDir() }
+        cleanup {
+            script {
+                if (env.CI_SCOPE != 'docs') { sh 'bash "$CI_SCRIPTS/run-ci.sh" cleanup' }
+            }
+            deleteDir()
+        }
     }
 }

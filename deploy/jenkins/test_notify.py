@@ -52,6 +52,17 @@ class NotificationTests(unittest.TestCase):
         self.assertIn('delivered', self.output.getvalue())
         self.assertNotIn('private', self.output.getvalue())
 
+    def test_scoped_report_counts_contracts_without_claiming_a_release(self):
+        (self.reports / 'deployment.json').unlink()
+        (self.reports / 'scope.txt').write_text('ci\n')
+        (self.reports / 'contracts.xml').write_text('<testsuite><testcase/></testsuite>')
+        self.urlopen.return_value = self.success()
+        notify.main(self.reports)
+        text = json.loads(self.urlopen.call_args.args[0].data)['text']
+        self.assertIn('Проверки Jenkins', text)
+        self.assertIn('Тестов: 5', text)
+        self.assertIn('Приложение не обновлялось.', text)
+
     def test_interrupted_reports_still_deliver_failure_notification(self):
         (self.reports / 'frontend.xml').write_text('<testsuites>')
         (self.reports / 'deployment.json').write_text('{"status":')
