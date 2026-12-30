@@ -14,6 +14,9 @@ args=sys.argv[1:]
 with (p/'calls.jsonl').open('a') as f: f.write(json.dumps(args)+'\\n')
 if args[0]=='inspect':
  print(os.environ['VALIDATION_VERSION'] if 'version' in args[-1] else os.environ.get('VALIDATION_HEALTH','healthy'+chr(10)+'healthy'+chr(10)+'healthy'+chr(10)+'healthy'))
+if args[:2]==['image','inspect']:
+ if os.environ.get('VALIDATION_IMAGE')=='inspect-error': sys.exit(1)
+ print(os.environ['VALIDATION_IMAGE'] if args[2].startswith('127.0.0.1:') else args[2])
 if args[-2:]==['nginx','-t'] and os.environ.get('VALIDATION_FAIL_PROXY')=='1': sys.exit(1)
 '''
 
@@ -55,7 +58,7 @@ elif sys.argv[1]=='pull': assert sys.argv[2]=='registry.example/app@sha256:'+'b'
 
 @unittest.skipUnless(shutil.which('git'), 'Real Git is required for deployment history tests')
 class RuntimeDeploymentTests(unittest.TestCase):
-    def scenario(self, changed=None, version=None, proxy_failure=False, unhealthy=False):
+    def scenario(self, changed=None, version=None, proxy_failure=False, unhealthy=False, image=None):
         with tempfile.TemporaryDirectory(prefix='f1hub-runtime-deploy-') as tmp:
             root=Path(tmp)
             def git(*args):
@@ -76,7 +79,8 @@ class RuntimeDeploymentTests(unittest.TestCase):
             (root/'trusted'/'deploy-verified.sh').write_text('docker verify-candidate\n')
             write_fake_cli(root/'docker',FAKE_DOCKER)
             env=cli_environment(root,WORKSPACE=str(root),CI_SCRIPTS=str(root/'trusted'),
-                BUILD_NUMBER='test',APP_IMAGE='ci:test',VALIDATION_DIR=str(root),
+                BUILD_NUMBER='test',APP_IMAGE='127.0.0.1:5108/f1hub@sha256:'+'a'*64 if image else 'ci:test',
+                VALIDATION_IMAGE=image or '',VALIDATION_DIR=str(root),
                 VALIDATION_VERSION=current if version is None else version,
                 VALIDATION_FAIL_PROXY='1' if proxy_failure else '0',
                 VALIDATION_HEALTH='unhealthy' if unhealthy else 'healthy\nhealthy\nhealthy\nhealthy')
@@ -94,6 +98,16 @@ class RuntimeDeploymentTests(unittest.TestCase):
                 self.assertNotIn('verify-candidate',[call[0] for call in calls])
                 self.assertIn(['exec','formulaonebot-nginx-1','nginx','-t'],calls)
                 self.assertIn(['exec','formulaonebot-nginx-1','nginx','-s','reload'],calls)
+
+    def test_only_disposable_digest_is_removed_when_runtime_is_unchanged(self):
+        for image in ['candidate','formulaonebot-app:latest','formulaonebot-rollback:previous','inspect-error',None]:
+            with self.subTest(image=image):
+                code,calls,report=self.scenario('deploy/jenkins/run-ci.sh', image=image)
+                self.assertEqual(code,0)
+                self.assertEqual(report,{'status':'unchanged'})
+                removed=[call for call in calls if call[:2]==['image','rm']]
+                expected=[['image','rm','127.0.0.1:5108/f1hub@sha256:'+'a'*64]] if image=='candidate' else []
+                self.assertEqual(removed,expected)
 
     def test_app_image_assets_and_compose_changes_use_full_deployment(self):
         for changed in ['app/api.py','front/src/App.tsx','race-game/src/main.ts','legacy/public-frontend.tar.gz','app-assets.zip','Dockerfile','requirements.txt','docker-compose-build.yml','.dockerignore','scripts/pack_assets.py','scripts/check-front-budget.mjs','THIRD_PARTY_NOTICES.md','ASSET_LICENSES.md']:

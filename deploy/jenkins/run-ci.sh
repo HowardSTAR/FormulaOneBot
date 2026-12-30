@@ -195,6 +195,15 @@ case "${1:?stage required}" in
       docker exec formulaonebot-nginx-1 nginx -t
       docker exec formulaonebot-nginx-1 nginx -s reload
       echo 'Runtime files are unchanged; keeping healthy application containers.'
+      # The release daemon pulled this CI-only candidate to verify its digest.
+      # It will never be promoted. Leave protected or unverifiable images alone.
+      if [[ "${APP_IMAGE:-}" =~ ^127\.0\.0\.1:5108/f1hub@sha256:[0-9a-f]{64}$ ]] &&
+         unused=$(docker image inspect "$APP_IMAGE" --format '{{.Id}}') &&
+         current=$(docker image inspect formulaonebot-app:latest --format '{{.Id}}') &&
+         rollback=$(docker image inspect formulaonebot-rollback:previous --format '{{.Id}}') &&
+         [[ -n "$unused" && -n "$current" && -n "$rollback" && "$unused" != "$current" && "$unused" != "$rollback" ]]; then
+        docker image rm "$APP_IMAGE" || echo 'Unused candidate retained for later cleanup.' >&2
+      fi
       printf '{"status":"unchanged"}\n' > reports/deployment.json
       exit 0
     fi
@@ -209,9 +218,12 @@ case "${1:?stage required}" in
       -v "$WORKSPACE/reports:/reports:ro" python:3.11-alpine python /notify.py
     ;;
   cleanup)
-    for part in front python contracts smoke registry; do
+    for part in front python contracts smoke; do
       docker rm -f "f1hub-ci-$part-$BUILD_NUMBER" >/dev/null 2>&1 || true
     done
+    # Explicit removal must include the registry's anonymous /var/lib/registry
+    # volume. Limit this to the disposable registry for the current build.
+    docker rm -f --volumes "f1hub-ci-registry-$BUILD_NUMBER" >/dev/null 2>&1 || true
     docker image rm "$APP_IMAGE" >/dev/null 2>&1 || true
     bash "$CI_SCRIPTS/cleanup-images.sh"
     docker buildx prune --builder f1hub-ci --all --force --max-used-space 1500MB --reserved-space 256MB >/dev/null 2>&1 || true

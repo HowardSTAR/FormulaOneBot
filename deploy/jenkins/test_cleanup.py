@@ -16,6 +16,8 @@ args = sys.argv[1:]
 with (p / 'calls.jsonl').open('a') as f:
     f.write(json.dumps(args) + '\n')
 mode = os.environ['VALIDATION_MODE']
+if mode == 'record_only':
+    sys.exit(0)
 if args[:2] == ['image', 'ls']:
     if '--quiet' in args:
         print('sha256:current' if args[-1] == 'formulaonebot-app:latest' else 'sha256:rollback')
@@ -87,6 +89,20 @@ class ImageCleanupTests(unittest.TestCase):
         code, removed = self.scenario('remove_failure')
         self.assertEqual(code, 0)
         self.assertEqual(len(removed), 4)
+
+    def test_volume_removal_only_for_this_builds_registry(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / 'cleanup-images.sh').write_text('exit 0\n')
+            write_fake_cli(root / 'docker', FAKE_DOCKER)
+            env = cli_environment(root, WORKSPACE=tmp, CI_SCRIPTS=tmp, BUILD_NUMBER='41',
+                                  APP_IMAGE='formulaonebot-ci:41', VALIDATION_DIR=tmp, VALIDATION_MODE='record_only')
+            subprocess.run([self.shell, str(Path(__file__).with_name('run-ci.sh').resolve()), 'cleanup'],
+                           env=env, check=True, timeout=15)
+            calls = [json.loads(line) for line in (root / 'calls.jsonl').read_text().splitlines()]
+            volumes = [call for call in calls if '--volumes' in call or '-v' in call or call[0] == 'volume']
+            self.assertEqual(volumes, [['rm', '-f', '--volumes', 'f1hub-ci-registry-41']])
+            self.assertNotIn(['rm', '-f', 'f1hub-ci-registry-41'], calls)
 
 
 if __name__ == '__main__':
