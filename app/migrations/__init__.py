@@ -8,12 +8,18 @@ import psycopg
 from app.migrations.coins import DEFAULTS
 from app.migrations.collections import OPENING_COLLECTION
 from app.migrations.shop import INITIAL_ITEMS
-from app.postgres import require_current
 
-LATEST_VERSION = 13
+# Previous images require exact equality. Additive migrations are tracked
+# separately until the rollback image can read a newer baseline.
+LATEST_VERSION = 12
+SUPPORTED_VERSIONS = (LATEST_VERSION, 13)  # Also accept databases already upgraded by 2d10b2fe.
 BETS = Path(__file__).with_name("013_prediction_bets.sql").read_text(encoding="utf-8")
 DDL = Path(__file__).with_name("postgres.sql").read_text(encoding="utf-8")
-DDL += "\n" + BETS
+ADDITIONS = """
+CREATE TABLE schema_additions (version BIGINT PRIMARY KEY, applied_at DOUBLE PRECISION NOT NULL);
+INSERT INTO schema_additions VALUES (13, extract(epoch FROM now()));
+"""
+DDL += ADDITIONS + BETS
 TABLES = tuple(re.findall(r"^CREATE TABLE (\w+)", DDL, re.M))
 
 
@@ -44,9 +50,15 @@ def initialize_empty(url: str):
 def upgrade(url: str):
     with psycopg.connect(url) as conn:
         conn.execute("SELECT pg_advisory_xact_lock(724126482)")
+        if not conn.execute("SELECT to_regclass('schema_migrations')").fetchone()[0]:
+            raise RuntimeError("Missing PostgreSQL schema. For a new database run python -m app.migrate --init")
         version = conn.execute("SELECT max(version) FROM schema_migrations").fetchone()[0]
-        if version == 12:
-            conn.execute(BETS)
-            conn.execute("INSERT INTO schema_migrations VALUES(13,extract(epoch FROM now()))")
-        elif version != LATEST_VERSION:
+        if version not in SUPPORTED_VERSIONS:
             raise RuntimeError("Expected PostgreSQL schema version 12 or 13")
+        if version == 13:
+            return
+        if conn.execute("SELECT to_regclass('schema_additions')").fetchone()[0]:
+            if not conn.execute("SELECT 1 FROM schema_additions WHERE version=13").fetchone():
+                raise RuntimeError("Missing betting migration record")
+            return
+        conn.execute(ADDITIONS + BETS)

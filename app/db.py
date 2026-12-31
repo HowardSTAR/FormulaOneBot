@@ -75,8 +75,10 @@ class Database:
                     self.pool = self.conn = None
 
     async def init_tables(self):
-        await self.connect()
-        await postgres.require_current(self.conn)
+        """Explicit migration entry point used by the release restore probe and CLI."""
+        from app.migrations import upgrade
+        await asyncio.to_thread(upgrade, postgres.dsn())
+        await self.initialize()
 
     async def initialize(self):
         await self.connect()

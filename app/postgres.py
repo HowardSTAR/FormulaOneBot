@@ -216,7 +216,7 @@ async def session(connections, timeout=30, readonly=False):
 
 
 async def require_current(conn):
-    from app.migrations import LATEST_VERSION
+    from app.migrations import SUPPORTED_VERSIONS
     if not (await (await conn.execute("SELECT to_regclass('schema_migrations')")).fetchone())[0]:
         raise RuntimeError("PostgreSQL schema migration required. For a new database run python -m app.migrate --init")
     row = await (await conn.execute("""
@@ -224,5 +224,5 @@ async def require_current(conn):
                to_regclass('admin_error_incidents'),to_regclass('tt_bets'),to_regclass('tt_bet_config'),
                to_regclass('tt_odds'),to_regclass('prediction_drafts') FROM schema_migrations
     """)).fetchone()
-    if row[0] != LATEST_VERSION or not all(row[1:]):
+    if row[0] not in SUPPORTED_VERSIONS or not all(row[1:]):
         raise RuntimeError('PostgreSQL schema migration required')
