@@ -233,6 +233,8 @@ window.fetch = async (input, init) => {
     }
     case '/api/race-recap': return json({ status: 'waiting', items: [], note: 'Демонстрационный обзор: ожидаем подтверждённые данные.' });
     case '/api/profiles/me': return member ? json({ avatar: { helmet: 'scarlet', suit: 'scarlet', background: 'garage' } }) : json({}, 401);
+    case '/api/hub/wallet': return json(null);
+    case '/api/hub/rules': return json({ places: [25, 18, 15, 12, 10, 8, 6, 4, 2, 1], early: 1 });
     case '/api/auth/me': return member ? json({ id: 1, email: null, telegram_id: linked ? 1 : null, role: 'user', email_verified: true, display_name: 'Болельщик' }) : json({}, 401);
 
     case '/api/next-race': return json({ status: scenario === 'finished' ? 'season_finished' : 'ok', is_cancelled: scenario === 'cancelled', event_name: fixtureProfile.eventName, location: fixtureLocation, country: fixtureCountry, season: 2026, round: fixtureProfile.round, race_start_utc: sessions[4].utc_iso, next_session_iso: sessions[0].utc_iso, next_session_name: sessions[0].name });
