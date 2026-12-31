@@ -15,6 +15,7 @@ export type Policy = {
 };
 export type Award = { amount: number; place?: number; first?: string; rules: Policy };
 export const reasons: Record<string, string> = {
+  bet: 'Ставка', bet_win: 'Выигрыш', bet_adjustment: 'Пересчёт ставки', bet_refund: 'Возврат ставки',
   gp: 'Гран-при',
   early: 'Быстрый старт',
   game: 'Игра',

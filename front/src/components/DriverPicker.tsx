@@ -1,3 +1,4 @@
+import { oddsText } from '../pages/predictions/betting';
 import { useLanguage as usePageLanguage } from '../helpers/language';
 import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -5,7 +6,7 @@ import { DriverPortrait } from './DriverPortrait';
 import { homeTeamIdentity } from "../pages/index/team-identity";
 import "./driver-picker.css";
 
-export type PickerDriver = { code: string; name: string; constructorName?: string; imageUrl?: string; disabled?: boolean };
+export type PickerDriver = { odds?:number; code: string; name: string; constructorName?: string; imageUrl?: string; disabled?: boolean };
 
 function Portrait({ driver, season }: { driver: PickerDriver; season: number }) {
   return <DriverPortrait code={driver.code} name={driver.name} season={season} src={driver.imageUrl} className="driver-picker-avatar" />;
@@ -15,7 +16,7 @@ export function DriverPicker({ drivers, value, season, label, disabled, onChange
   drivers: PickerDriver[]; value: string; season: number; label: string; disabled?: boolean; onChange: (code: string) => void;
   variant?: 'field' | 'slot'; marker?: string;
 }) {
-  const { t: translatePage } = usePageLanguage();
+  const { t: translatePage, locale } = usePageLanguage();
   const [open, setOpen] = useState(false);
   // A deadline may pass while the panel is still open.
   if (open && disabled) setOpen(false);
@@ -59,7 +60,7 @@ export function DriverPicker({ drivers, value, season, label, disabled, onChange
   }, [open]);
   const close = () => setOpen(false);
   return <div className={`driver-picker${variant === 'slot' ? ' driver-picker--slot' : ''}`}>
-    <button type="button" ref={trigger} className="driver-picker-trigger" aria-label={`${label}: ${selected?.name || value || translatePage("Выберите пилота")}`}
+    <button type="button" ref={trigger} className="driver-picker-trigger" aria-label={`${label}: ${selected?.name || value || translatePage("Выберите пилота")}${selected?.odds ? " "+oddsText(selected.odds,locale) : ""}`}
       data-team={variant === 'slot' && selected?.constructorName ? homeTeamIdentity('', selected.constructorName) : undefined}
       data-filled={variant === 'slot' && Boolean(value) || undefined}
       aria-haspopup="dialog" aria-expanded={open} disabled={disabled} onClick={() => { setSearch(""); setOpen(true); }}>
@@ -67,7 +68,7 @@ export function DriverPicker({ drivers, value, season, label, disabled, onChange
         <span className="prediction-slot-marker" aria-hidden="true">{marker}</span>
         {selected && <Portrait key={`${season}:${selected.code}`} driver={selected} season={season} />}
         <span className="prediction-slot-copy">
-          {value ? <><small>{translatePage(label)}</small><strong>{selected?.name || value}</strong>{selected?.constructorName && <span>{selected.constructorName}</span>}</> : <strong>{translatePage(label)}</strong>}
+          {value ? <><small>{translatePage(label)} {selected?.odds && <b className="tt-odds">{oddsText(selected.odds,locale)}</b>}</small><strong>{selected?.name || value}</strong>{selected?.constructorName && <span>{selected.constructorName}</span>}</> : <strong>{translatePage(label)}</strong>}
         </span>
         <span className="prediction-slot-action" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round"><path d={value ? 'm9 5 7 7-7 7' : 'M12 5v14M5 12h14'} /></svg></span>
       </> : <>
@@ -97,7 +98,7 @@ export function DriverPicker({ drivers, value, season, label, disabled, onChange
             disabled={driver.disabled} aria-pressed={driver.code === value} onClick={() => { onChange(driver.code); close(); }}>
             <Portrait key={`${season}:${driver.code}`} driver={driver} season={season} />
             <span className="driver-picker-name"><strong>{driver.name}</strong><small>{driver.disabled ? translatePage("Уже выбран на другое место") : driver.constructorName}</small></span>
-            <span className="driver-picker-code">{driver.code}</span><span aria-hidden="true">{driver.code === value ? "✓" : ""}</span>
+            <span className="driver-picker-code">{driver.odds?<b className="tt-odds">{oddsText(driver.odds,locale)}</b>:driver.code}</span><span aria-hidden="true">{driver.code === value ? "✓" : ""}</span>
           </button>)}
         </div>
       </div>

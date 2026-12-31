@@ -13,7 +13,7 @@
 #root .predictions-page .driver-picker--slot .driver-picker-trigger[aria-expanded='true'] { border-color: var(--design-accent); background: var(--design-tint); }
 .prediction-slot-marker { flex: 0 0 36px; text-align: center; color: var(--design-muted); font-family: 'Space Grotesk',sans-serif; font-size: 1.0625rem; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; }
 .prediction-choice-group--finish .prediction-slot-marker { font-size: 2rem; font-weight: 500; }
-.prediction-choice-group--finish .driver-picker--slot:first-child .prediction-slot-marker { color: var(--design-accent); }
+.prediction-choice-group--finish .tt-bet-slot:first-child .prediction-slot-marker { color: var(--design-accent); }
 .prediction-slot-copy { display: grid; flex: 1; min-width: 0; gap: 2px; }
 .prediction-slot-copy strong { color: var(--design-ink); font-size: .9375rem; font-weight: 550; line-height: 1.35; overflow-wrap: anywhere; }
 .prediction-slot-copy > :is(small,span) { color: var(--design-muted); font-size: .75rem; line-height: 1.4; overflow-wrap: anywhere; }

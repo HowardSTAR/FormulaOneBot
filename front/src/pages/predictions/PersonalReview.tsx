@@ -1,3 +1,5 @@
+import { Receipt } from './PredictionBets';
+import type { Tickets } from './betting';
 import { useLanguage as usePageLanguage } from '../../helpers/language';
 import { useEffect, useRef, useState } from "react";
 import {CoinRules} from '../../components/CoinRules'
@@ -22,7 +24,7 @@ type RaceFacts = { source: string; note?: string; fastest_lap?: {driver: string;
   retirements?: {driver: string; status: string; laps: number | null; time: string | null}[];
   retirement_order_confirmed?: boolean; safety_car?: number | null;
   safety_events?: {type: string; time: string; status: string}[] };
-type Review = { coins?:Award; event_name: string; points: number | null; max_points: number | null; complete: boolean; items: Item[]; race_facts?: RaceFacts | null; championship?: TitleAnswers | null };
+type Review = { bets?:Tickets; coins?:Award; event_name: string; points: number | null; max_points: number | null; complete: boolean; items: Item[]; race_facts?: RaceFacts | null; championship?: TitleAnswers | null };
 function lapTime(seconds: number) {
   return `${Math.floor(seconds / 60)}:${(seconds % 60).toFixed(3).padStart(6, "0")}`;
 }
@@ -117,6 +119,7 @@ export function PersonalReview({ season, round, participant, onClose }: { partic
           {result.data.points == null ? <p className="review-pending">{translatePage("Ещё не рассчитан")}</p> : <p className="personal-review-score"><strong>{result.data.points}</strong><span>/ {result.data.max_points ?? '—'}<small>{translatePage("баллов")}</small></span></p>}
           {result.data.points != null && result.data.max_points != null && result.data.max_points > 0 && <div className="review-score-track" role="meter" aria-label={translatePage("Баллы за этап")} aria-valuemin={0} aria-valuemax={result.data.max_points} aria-valuenow={result.data.points}><span style={{width: `${Math.max(0, Math.min(100, result.data.points / result.data.max_points * 100))}%`}} /></div>}
         </div><div className="review-summary-action">{!participant && result.data.points != null && <ShareButton options={{kind: 'prediction', season, round}} />}</div></section>
+        {!participant&&<Receipt saved={result.data.bets}/>}
         {result.data.coins&&<CoinRules rules={result.data.coins.rules} award={result.data.coins}/>}
         {items.some(item => item.status === 'unavailable') && <p className="personal-review-warning"><strong>{translatePage("Результат предварительный.")}</strong>{translatePage(" Часть фактов ещё не подтверждена. Баллы и место могут измениться после проверки.")}</p>}
         <div className="review-filters" role="group" aria-label={translatePage("Показать категории по результату")}>{filters.map(entry => <button type="button" key={entry.key} className={`review-filter filter-${entry.key}`} aria-pressed={filter === entry.key} onClick={() => setFilter(current => current === entry.key ? 'all' : entry.key)}><StatusIcon status={entry.key} /><span>{translatePage(entry.label)}</span><strong>{items.filter(item => matchesFilter(item.status, entry.key)).length}</strong></button>)}</div>

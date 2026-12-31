@@ -314,3 +314,9 @@
     gap: 4px;
   }
 }
+
+.tt-bet-settings { min-width: 0; }
+.tt-bet-settings summary { cursor: pointer; min-height: 44px; padding-block: 10px; font-weight: 600; }
+.tt-bet-settings form { display: grid; gap: 16px; }
+.tt-panel .tt-bet-settings label.tt-row { min-height: 44px; align-content: center; flex-wrap: nowrap; }
+.tt-bet-settings .tt-row input { flex-shrink: 0; }

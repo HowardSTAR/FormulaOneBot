@@ -23,7 +23,7 @@ const allSections = [
   { id: 'users', label: 'Пользователи', hint: 'Поиск и доступ', description: 'Найдите аккаунт по имени, нику, email или Telegram. Управление ролями доступно супер-администратору.' },
   { id: 'overview', label: 'Аналитика', hint: 'Аудитория и сценарии', description: '' },
   { id: 'games', label: 'Игры', hint: 'Рекорды и модерация', description: 'Статистика игровых результатов. Удаление рекордов требует отдельного подтверждения.' },
-  { id: 'economy', label: 'TT Coins', hint: 'Магазин', description: '' },
+  { id: 'economy', label: 'TT Coins', hint: 'Ставки, награды и магазин', description: '' },
   { id: 'tickets', label: 'Поддержка', hint: 'Обращения', description: '' },
   { id: 'audit', label: 'Журнал действий', hint: 'Кто и что изменил', description: 'Найдите изменение по периоду, автору, пользователю или типу действия.' },
   { id: 'tools', label: 'Справка и инструменты', hint: 'Дополнительные возможности', description: '' },

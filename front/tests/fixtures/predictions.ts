@@ -13,6 +13,13 @@ export function predictionPreview(query: URLSearchParams, drivers: {code: string
   const round = {season: 2026, round: 20, event_name: 'Гран-при Мексики', short_code: 'MEX', max_points: 37};
   let profile = {completed: scenario !== 'prediction-name', display_name: guest ? 'Гостевой черновик' : 'Alex Racing'};
   let saved = scenario === 'prediction-saved' || query.get('saved') === '1' ? {pole_driver: 'LEC', winner_driver: 'NOR', second_driver: 'PIA', third_driver: 'VER', fourth_driver: 'LEC', fifth_driver: 'HAM', fastest_lap_driver: 'NOR', first_retirement_driver: 'STR', safety_car: true, championship: { drivers: { id: 'norris', yes: true }, constructors: { id: 'mercedes', yes: false } }} : null;
+  const demo = !guest&&query.get('bets')==='1';
+  const betting = {active:true,balance:182,minimum:1,maximum:100,per_round:500,version:1,
+    saved:{} as Record<string,unknown>,markets:[...fields.map(f=>f.key),'contest'],
+    prices:{...Object.fromEntries(fields.map((f,i)=>[f.key,Object.fromEntries(drivers.map((d,j)=>[d.code,185+(i*3+j*13)%14*55]))])),
+      safety_car:{'1':159,'0':225}},
+    participants:[{id:'2',name:'Позднее торможение',odds:224},{id:'3',name:'Болельщик с очень длинным именем',odds:315}]};
+  let draft={version:0};
   let loadFailures = scenario === 'prediction-error' ? 2 : 0;
   let saveFailures = scenario === 'prediction-save-error' ? 1 : 0;
   let leagues = scenario === 'prediction-empty' ? [] : [{id: 1, name: 'Друзья паддока', owner: false, invite_token: null, mode: 'season', season: 2026, rounds: []}];
@@ -20,14 +27,23 @@ export function predictionPreview(query: URLSearchParams, drivers: {code: string
   return async (url: URL, init?: RequestInit): Promise<Response | null> => {
     const method = init?.method || 'GET';
     if (!url.pathname.startsWith('/api/predictions/')) return null;
+    if(demo&&url.pathname.endsWith('/draft')){draft={...JSON.parse(String(init?.body)),version:draft.version+1};return json(draft);}
     if (['/api/predictions/preview', '/api/predictions/current'].includes(url.pathname)) {
       if (method === 'POST') {
         if (saveFailures-- > 0) return json({detail: 'Демо: не удалось сохранить прогноз. Попробуйте ещё раз.'}, 503);
-        saved = JSON.parse(String(init?.body)); return json({ok: true});
+        const body=JSON.parse(String(init?.body));
+        if(demo){
+          for(const [field,b] of Object.entries(body.bets as Record<string,{stake:number;choice:string}>)){
+            betting.saved[field]={...b,locked:field!=='contest',status:'pending',paid:0,name:betting.participants.find(p=>p.id===b.choice)?.name};
+            betting.balance-=b.stake;
+          }
+          draft={version:draft.version+1};
+        }
+        saved=body;return json({ok:true});
       }
       if (loadFailures-- > 0) return json({detail: 'Демо: данные этапа временно недоступны.'}, 503);
       if (scenario === 'prediction-loading') return new Promise(() => {});
-      return json({...round, status: scenario === 'prediction-finished' ? 'season_finished' : 'ok', round: scenario === 'prediction-finished' ? null : round.round,
+      return json({...round, ...(demo?{betting,draft}:{}), status: scenario === 'prediction-finished' ? 'season_finished' : 'ok', round: scenario === 'prediction-finished' ? null : round.round,
         opens_at_utc: new Date(Date.now() + (scenario === 'prediction-before' ? 86400000 : -86400000)).toISOString(),
         deadline_utc: new Date(Date.now() + (scenario === 'prediction-closed' ? -3600000 : 86400000)).toISOString(),
         is_open: !['prediction-before', 'prediction-closed', 'prediction-finished'].includes(scenario || ''), has_sprint: query.get('format') === 'sprint', profile, drivers, prediction: saved,

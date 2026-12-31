@@ -1,0 +1,225 @@
+.tt-bet-slot {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  min-width: 0;
+  container-type: inline-size;
+}
+.tt-bet-slot:not(:has(.tt-stake, .tt-fixed)) {
+  grid-template-columns: minmax(0, 1fr);
+}
+.tt-odds,
+.tt-bet-row b,
+.tt-fixed {
+  font-variant-numeric: tabular-nums;
+  color: var(--design-accent);
+  white-space: nowrap;
+}
+.tt-odds {
+  font-size: 0.875rem;
+}
+.tt-fixed {
+  font-size: 0.875rem;
+}
+#root .predictions-page .tt-stake,
+#root .prediction-submit-row .tt-unbet,
+#root .tt-bet-dialog button {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--design-control);
+  border-radius: 12px;
+  background: var(--design-bg);
+  color: var(--design-ink);
+  font: inherit;
+  font-size: 0.9375rem;
+  font-weight: 550;
+  cursor: pointer;
+}
+#root .predictions-page .tt-stake {
+  white-space: nowrap;
+  padding-inline: 10px;
+}
+#root .predictions-page .tt-stake:is([data-placed='true'], :hover),
+#root .tt-bet-dialog button:is([aria-pressed='true'], :hover):enabled,
+#root .prediction-submit-row .tt-unbet:hover {
+  background: var(--design-tint);
+  color: var(--design-accent);
+  border-color: var(--design-accent);
+}
+#root .tt-bet-dialog button.tt-accept {
+  background: var(--design-event-bg);
+  color: var(--design-event-ink);
+  border-color: transparent;
+}
+#root .tt-bet-dialog button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.tt-bet-row,
+.tt-bet-footer,
+.tt-contest h3 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+.tt-bet-footer {
+  flex-basis: 100%;
+}
+.tt-bet-footer > div {
+  flex: 1 1 15rem;
+}
+.tt-bet-intro,
+.tt-contest,
+.tt-receipt {
+  margin-inline: clamp(14px, 3vw, 24px);
+  padding-block: 16px;
+  border-top: 1px solid var(--design-line);
+}
+.tt-receipt summary {
+  min-height: 44px;
+  cursor: pointer;
+  padding-block: 10px;
+  font-weight: 600;
+}
+.tt-receipt .tt-bet-row {
+  padding-block: 8px;
+  border-bottom: 1px solid var(--design-line);
+  font-size: 0.9rem;
+}
+.tt-contest h3 {
+  justify-content: flex-start;
+  flex-wrap: nowrap;
+}
+.tt-contest h3 svg {
+  width: 20px;
+  flex: none;
+}
+#root :is(.tt-bet-intro, .tt-contest, .tt-bet-dialog) h3 {
+  margin: 0;
+  font-size: 1.0625rem;
+  font-weight: 600;
+}
+#root :is(.tt-bet-intro, .tt-contest) p,
+.tt-bet-dialog small,
+.tt-receipt small,
+.tt-bet-footer small {
+  margin: 6px 0;
+  color: var(--design-muted);
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+.tt-contest .tt-bet-row {
+  flex-wrap: nowrap;
+  max-width: 34rem;
+  margin-top: 12px;
+}
+#root .tt-contest select {
+  --ui-select-bg: var(--design-bg);
+  --ui-select-menu-bg: var(--design-surface);
+  --ui-select-text: var(--design-ink);
+  --ui-select-border: var(--design-control);
+  color-scheme: inherit !important;
+  flex: 1;
+  font-size: 1rem;
+}
+#root .tt-bet-dialog input {
+  min-width: 0;
+  padding: 10px;
+  color: var(--design-ink);
+  background: var(--design-bg);
+  border: 1px solid var(--design-control);
+  border-radius: 10px;
+  min-height: 46px;
+  font: inherit;
+  font-size: 1rem;
+}
+.tt-bet-dialog input {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  margin-top: 6px;
+}
+.tt-bet-dialog {
+  box-sizing: border-box;
+  width: min(26rem, 94vw);
+  max-height: 88dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: clamp(14px, 4vw, 24px);
+  margin: auto;
+  color: var(--design-ink);
+  background: var(--design-surface);
+  border: 1px solid var(--design-line);
+  border-radius: 18px;
+}
+.tt-bet-dialog::backdrop {
+  background: rgb(0 0 0 / 0.55);
+}
+.tt-bet-dialog > div,
+.tt-bet-dialog > form {
+  display: grid;
+  gap: 12px;
+}
+#root .tt-bet-dialog .tt-bet-row button {
+  width: auto;
+}
+#root .prediction-safety-car .tt-safety {
+  grid-template-columns: 1fr 1fr auto;
+  max-width: 24rem;
+  align-items: center;
+}
+#root .prediction-safety-car .tt-safety > button {
+  padding-inline: 6px;
+}
+@container (width < 23rem) {
+  #root .predictions-page .driver-picker--slot .driver-picker-trigger {
+    gap: 6px;
+    padding-inline: 6px;
+  }
+  .tt-bet-slot .prediction-slot-marker {
+    flex-basis: 28px;
+  }
+  .tt-bet-slot:has(.tt-stake, .tt-fixed) .prediction-slot-action {
+    display: none;
+  }
+}
+@container (width < 19rem) {
+  #root .tt-bet-slot:has(.tt-stake, .tt-fixed) .driver-picker-avatar {
+    display: none;
+  }
+}
+
+.tt-bet-intro .tt-bet-row {
+  justify-content: flex-start;
+  gap: 8px 18px;
+}
+.tt-bet-intro button,
+.tt-form-feedback button {
+  min-height: 44px;
+  padding: 4px 0;
+  background: transparent;
+  border: none;
+  color: var(--design-accent);
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 550;
+  cursor: pointer;
+}
+.tt-bet-intro button:hover {
+  text-decoration: underline;
+}
+.tt-form-feedback {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 20px;
+  font-size: 0.9375rem;
+  color: var(--design-ink);
+  background: var(--design-tint);
+}

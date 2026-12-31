@@ -1,3 +1,5 @@
+import { BetHeader, BetReview, ContestBet, Stake } from './PredictionBets';
+import { oddsText, usableBets, type Betting, type Bets, type Wager } from './betting';
 import { draftKey, stageDraft } from '../../helpers/predictionDraft';
 import { TablePosition } from '../../components/TablePosition';
 import { useLanguage as usePageLanguage } from '../../helpers/language';
@@ -48,6 +50,8 @@ type Prediction = {
   max_points?: number | null;
 };
 type CurrentResponse = {
+  draft?: {version:number; picks?:Partial<Prediction>; bets?:Bets; championship?:TitleAnswers} | null;
+  betting?: Betting | null;
   status: string;
   season: number;
   round: number | null;
@@ -186,6 +190,14 @@ function PredictionsContent({ guest }: { guest: boolean }) {
   const [rounds, setRounds] = useState<RoundColumn[]>([]);
   const [leaderboardSeason, setLeaderboardSeason] = useState<number | null>(null);
   const [form, setForm] = useState<Prediction>(EMPTY_PREDICTION);
+  const [bets, setBets] = useState<Bets>({});
+  const book = current?.betting;
+  const changeBet = (field:string, wager?:Wager) => setBets(prev => {
+    const next = {...prev};
+    if (wager) next[field] = wager;
+    else delete next[field];
+    return next;
+  });
   const [displayName, setDisplayName] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -208,6 +220,24 @@ function PredictionsContent({ guest }: { guest: boolean }) {
       setClock(Date.now());
       setDisplayName(currentData.profile.display_name || "");
       const loaded = currentData.prediction ? { ...EMPTY_PREDICTION, ...currentData.prediction } : { ...EMPTY_PREDICTION };
+      const shared = currentData.draft;
+      const sprint = !!currentData.has_sprint && Date.now()+clockOffset < Date.parse(currentData.sprint_deadline_utc || '');
+      const restored = usableBets(currentData.betting,shared?.bets || {},sprint);
+      if (shared?.picks && canEditPrediction(currentData, Date.now()+clockOffset)) {
+        for(const [key,value] of Object.entries(shared.picks)){
+          if(currentData.betting?.saved[key] || (key.startsWith('sprint_')&&!sprint))continue;
+          if(key==='safety_car' && typeof value==='boolean') loaded.safety_car=value;
+          else if(typeof value==='string' && currentData.drivers.some(d=>d.code===value))Object.assign(loaded,{[key]:value});
+        }
+        loaded.championship={...loaded.championship,...shared.championship};
+        for(const [key,wager] of Object.entries(restored)){
+          if(key!=='contest' && wager.choice!==String(key==='safety_car'?Number(loaded.safety_car):loaded[key as keyof Prediction])) delete restored[key];
+        }
+        setNotice(Object.keys(restored).length!==Object.keys(shared.bets||{}).length
+          ? 'Черновик восстановлен. Ставки с устаревшими условиями сняты, проверьте выбор.'
+          : 'Черновик восстановлен. Изменения ещё не отправлены.');
+      }
+      setBets(restored);
       if (championship?.status === 'ok' && canEditPrediction(currentData, Date.now() + clockOffset)) {
         const valid: TitleAnswers = {};
         for (const kind of ['drivers', 'constructors'] as const) {
@@ -217,7 +247,7 @@ function PredictionsContent({ guest }: { guest: boolean }) {
         loaded.championship = valid;
       }
       setForm(loaded);
-      if (!guest && currentData.round && !currentData.prediction) {
+      if (!guest && currentData.round && !currentData.prediction && !shared?.picks) {
         try {
           const draft = JSON.parse(sessionStorage.getItem(draftKey(leaderboardData.current_user_id, currentData.season, currentData.round)) || 'null');
           if (draft && typeof draft === 'object' && canEditPrediction(currentData, Date.now() + clockOffset)) {
@@ -269,6 +299,7 @@ function PredictionsContent({ guest }: { guest: boolean }) {
       if (now >= boundary) {
         void load();
       } else if (current.is_open && last < sprint && now >= sprint) {
+        setBets(prev => Object.fromEntries(Object.entries(prev).filter(([key])=>!key.startsWith('sprint_'))));
         // Only the saved sprint counts. Keep unsent GP choices editable.
         setForm(value => ({
           ...value,
@@ -291,6 +322,9 @@ function PredictionsContent({ guest }: { guest: boolean }) {
   }, [guest,current?.season,current?.round,tab]);
   const editPrediction = (patch: Partial<Prediction>) => {
     if (!guest && current?.round) trackPrediction('prediction_start',current.season,current.round);
+    for(const key of Object.keys(patch) as (keyof Prediction)[]){
+      if(bets[key] && form[key]!==patch[key]) changeBet(key);
+    }
     setForm(value => ({...value,...patch}));
   };
 
@@ -308,6 +342,28 @@ function PredictionsContent({ guest }: { guest: boolean }) {
     [form],
   );
 
+  const refreshOdds = async () => {
+    if (!current?.round || guest) return;
+    setSaving(true);
+    setError('');
+    try {
+      const updated = await apiRequest<CurrentResponse>('/api/predictions/current');
+      if (updated.season!==current.season || updated.round!==current.round || !updated.is_open
+          || updated.draft?.version!==current.draft?.version) {
+        setError('Прогноз изменён в другом окне или приём закрыт. Загрузите данные заново.');
+        return;
+      }
+      const sprint = !!updated.has_sprint && Date.now()+(current.clockOffset??0)<Date.parse(updated.sprint_deadline_utc||'');
+      const valid = usableBets(updated.betting, bets, sprint);
+      setBets(valid);
+      setCurrent(prev=>prev ? {...prev,betting:updated.betting} : prev);
+      setNotice(Object.keys(valid).length<Object.keys(bets).length
+        ? 'Ставки с устаревшими коэффициентами сняты. Проверьте выбор.'
+        : 'Коэффициенты обновлены.');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Не удалось загрузить прогнозы');
+    } finally {setSaving(false);}
+  };
   const saveName = async () => {
     setSaving(true);
     setError("");
@@ -319,6 +375,7 @@ function PredictionsContent({ guest }: { guest: boolean }) {
       );
       setCurrent((value) => value ? { ...value, profile } : value);
       setDisplayName(profile.display_name);
+      if (!current?.profile.display_name && book?.active) await refreshOdds();
       setNotice("Имя участника сохранено");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Не удалось сохранить имя");
@@ -327,6 +384,23 @@ function PredictionsContent({ guest }: { guest: boolean }) {
     }
   };
 
+  const saveDraft = async () => {
+    if (!current?.draft || !current.round) return;
+    setSaving(true);
+    setError('');
+    setNotice('');
+    try {
+      const draft = await apiRequest<{version:number}>('/api/predictions/draft', {
+        season:current.season, round:current.round, version:current.draft.version, bets,
+        picks:Object.fromEntries(Object.keys(EMPTY_PREDICTION).map(key=>[key,form[key as keyof Prediction]])),
+        championship:Object.fromEntries(Object.entries(form.championship||{}).map(([k,a])=>[k,{id:a.id,yes:a.yes}])),
+      }, 'POST');
+      setCurrent(prev=>prev && prev.round===current.round && prev.season===current.season ? {...prev,draft} : prev);
+      setNotice('Черновик сохранён. Продолжить в боте можно по команде /predict. Монеты не списаны.');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Не удалось сохранить черновик');
+    } finally {setSaving(false);}
+  };
   const savePrediction = async () => {
     if (!canEditPrediction(current, Date.now() + (current?.clockOffset ?? 0))) { void load(); return; }
     if (guest && current) {
@@ -342,14 +416,14 @@ function PredictionsContent({ guest }: { guest: boolean }) {
     setNotice("");
     try {
       await apiRequest("/api/predictions/current", {
-        ...form, season: current?.season, round: current?.round,
+        ...form, draft_version:current?.draft?.version, bet_version:book?.version, bets, season: current?.season, round: current?.round,
         championship: current?.championship?.status === 'ok' ? form.championship || {} : null,
       }, "POST");
       try { if (currentUserId && current?.round) sessionStorage.removeItem(draftKey(currentUserId, current.season, current.round)); } catch { /* optional browser storage */ }
-      setNotice(current?.race_day_exception ? "Прогноз сохранён. Его можно изменить до старта гонки." : "Прогноз сохранён. Его можно изменить до закрытия приёма.");
+      setNotice(Object.keys(bets).length ? 'Прогноз и ставки приняты. Изменить можно только позиции без ставок.' : current?.race_day_exception ? "Прогноз сохранён. Его можно изменить до старта гонки." : "Прогноз сохранён. Его можно изменить до закрытия приёма.");
       await load();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Не удалось сохранить прогноз");
+      setError(e instanceof Error ? e.message==='Insufficient balance'?'Недостаточно TT Coins':e.message : "Не удалось сохранить прогноз");
     } finally {
       setSaving(false);
     }
@@ -371,6 +445,7 @@ function PredictionsContent({ guest }: { guest: boolean }) {
   const visibleEntries = entries.filter(entry => entry.display_name.toLocaleLowerCase('ru').includes(participantSearch.trim().toLocaleLowerCase('ru')))
     .sort((a, b) => leaderboardSort === 'wins' ? b.wins - a.wins || a.place - b.place : leaderboardSort === 'average' ? b.average_points - a.average_points || a.place - b.place : a.place - b.place);
   const editable = canEditPrediction(current, now) && !!current?.drivers.length;
+  const feedbackBelow=!!current?.draft && current.profile.completed && !!current.drivers.length && tab==='form' && !loading;
   const sectionItems = ([
     { id: 'form', label: 'Мой прогноз', icon: 'predictions' },
     { id: 'leaderboard', label: 'Турнирная таблица', icon: 'results' },
@@ -434,8 +509,8 @@ function PredictionsContent({ guest }: { guest: boolean }) {
         <div className="prediction-name-row"><input aria-label={translatePage("Имя участника лиги")} name="leagueDisplayName" autoComplete="nickname" value={displayName} onChange={event => setDisplayName(event.target.value)} maxLength={40} placeholder={translatePage("Например, Alex Racing")} /><button disabled={saving || displayName.trim().length < 2} onClick={() => void saveName()}>{saving ? translatePage("Сохраняем…") : translatePage("Сохранить имя и продолжить")}</button></div>
       </section>)}
 
-      {error && <div className="predictions-message is-error" role="alert"><p>{translatePage(error)}</p>{!current && <button type="button" onClick={() => void load()}>{translatePage("Повторить загрузку")}</button>}</div>}
-      {notice && <div className="predictions-message is-success" role="status">{translatePage(notice)}</div>}
+      {error && !feedbackBelow && <div className="predictions-message is-error" role="alert"><p>{translatePage(error)}</p><button type="button" disabled={saving} onClick={() => void load()}>{translatePage("Повторить загрузку")}</button></div>}
+      {notice && !feedbackBelow && <div className="predictions-message is-success" role="status">{translatePage(notice)}</div>}
       {loading && <div className="predictions-loading" role="status">{translatePage("Загрузка данных этапа…")}</div>}
 
       {!loading && current && current.status !== 'ok' && tab === 'form' && <section className="predictions-empty">
@@ -484,37 +559,63 @@ function PredictionsContent({ guest }: { guest: boolean }) {
                 {!guest && <button onClick={() => setCurrent({ ...current, profile: { ...current.profile, completed: false } })}>{translatePage("Изменить")}</button>}
               </div>
 
+              {book && <BetHeader book={book} refresh={refreshOdds} busy={saving}/>}
               <div className="prediction-grid">
                 {groups.map(group => <section className={`prediction-choice-group prediction-choice-group--${group.id}`} key={group.id} aria-labelledby={`prediction-group-${group.id}`}>
                   <h3 id={`prediction-group-${group.id}`}>{translatePage(group.title)}</h3>
                   <div className="prediction-choice-list">
-                    {group.fields.map(({ key, label, marker }) => <DriverPicker key={key} label={translatePage(label)} marker={marker} variant="slot" season={current.season}
-                      value={String(form[key] ?? '')} disabled={!editable || (group.id === 'sprint' && !sprintOpen)}
-                      onChange={code => editPrediction({ [key]: code })}
-                      drivers={current.drivers.map(driver => ({ ...driver,
-                        disabled: group.id === 'finish' && selectedTopFive.has(driver.code) && form[key] !== driver.code,
-                      }))} />)}
+                    {group.fields.map(({ key, label, marker }) => {
+                      const choice=String(form[key] ?? '');
+                      const locked=book?.saved[key];
+                      const closed=!editable || (group.id==='sprint' && !sprintOpen);
+                      const prices=closed?undefined:book?.prices[key];
+                      return <div key={key} className="tt-bet-slot">
+                        <DriverPicker label={translatePage(label)} marker={marker} variant="slot" season={current.season}
+                          value={choice} disabled={closed || !!locked || saving} onChange={code => editPrediction({ [key]: code })}
+                          drivers={current.drivers.map(driver => ({ ...driver,
+                            odds:locked ? locked.choice===driver.code ? locked.odds : undefined : prices?.[driver.code],
+                            disabled: group.id === 'finish' && selectedTopFive.has(driver.code) && form[key] !== driver.code,
+                          }))} />
+                        {book&&<Stake book={book} bets={bets} change={changeBet} field={key} choice={choice} price={prices?.[choice]}
+                          name={current.drivers.find(d=>d.code===choice)?.name||choice}/>}
+                      </div>;
+                    })}
                   </div>
-                  {group.id === 'events' && <fieldset className="prediction-safety-car" disabled={!editable}>
+                  {group.id === 'events' && <fieldset className="prediction-safety-car" disabled={!editable||!!book?.saved.safety_car||saving}>
                     <legend><GlossaryText>{translatePage("Машина безопасности")}</GlossaryText></legend>
-                    <div>
-                      <button type="button" className={form.safety_car ? 'active' : ''} aria-pressed={form.safety_car} onClick={() => editPrediction({ safety_car: true })}>{translatePage("Да")}</button>
-                      <button type="button" className={!form.safety_car ? 'active' : ''} aria-pressed={!form.safety_car} onClick={() => editPrediction({ safety_car: false })}>{translatePage("Нет")}</button>
+                    <div className="tt-safety">
+                      {[true,false].map(value=>{
+                        const code=String(Number(value));
+                        const fixed=book?.saved.safety_car;
+                        const price=fixed ? fixed.choice===code ? fixed.odds : null : book?.prices.safety_car?.[code];
+                        return <button type="button" key={code} className={form.safety_car===value?'active':''} aria-pressed={form.safety_car===value}
+                          onClick={()=>editPrediction({safety_car:value})}>{translatePage(value?'Да':'Нет')} {price&&oddsText(price,locale)}</button>;
+                      })}
+                      {book&&<Stake book={book} bets={bets} change={changeBet} field="safety_car" name={translatePage(form.safety_car?'Да':'Нет')}
+                        choice={String(Number(form.safety_car))} price={book.prices.safety_car?.[Number(form.safety_car)]}/>}
                     </div>
                   </fieldset>}
                 </section>)}
               </div>
 
+              {editable && book?.active && <ContestBet book={book} bets={bets} change={changeBet}/>}
               <ChampionshipForecast context={current.championship} season={current.season} drivers={current.drivers} answers={form.championship || {}} disabled={!editable} conditionsOnly={!editable}
                 open={searchParams.get('championship') === '1'} onChange={championship => editPrediction({ championship })} />
               {current.championship?.status === 'unavailable' && <p className="predictions-message">{translatePage("Условия титула временно недоступны. Основной прогноз можно сохранить.")}</p>}
+              {feedbackBelow && (error||notice) && <div className="tt-form-feedback" role={error?'alert':'status'}>
+                {translatePage(error||notice)}
+                {error && <button type="button" disabled={saving} onClick={()=>void load()}>{translatePage('Повторить загрузку')}</button>}
+              </div>}
               <div className="prediction-submit-row">
                 <p>{beforeOpening ? translatePage("Приём ещё не открыт. Заполнение и редактирование станут доступны после открытия; прогноз не отправлен автоматически.") : guest ? translatePage("Это только черновик в вашем браузере. Для участия нужно войти и отправить прогноз в период приёма.") : current.is_open
                   ? current.race_day_exception ? translatePage("После старта гонки сервер заблокирует любые изменения.") : translatePage("Прогноз на топ-5 закрывается в момент старта квалификации Гран-при.")
                   : translatePage("Прогноз доступен только для просмотра.")}</p>
+                {editable&&current.draft&&<button type="button" className="tt-unbet" disabled={saving} onClick={()=>void saveDraft()}>{translatePage('Сохранить черновик')}</button>}
+                {book&&Object.keys(bets).length>0 ? <BetReview book={book} bets={bets} clear={()=>setBets({})}
+                  submit={()=>void savePrediction()} disabled={!editable || !formComplete || saving || !current.round}/> :
                 <button data-analytics-action="prediction_submit" disabled={!editable || (!guest && !formComplete) || saving || !current.round} onClick={() => void savePrediction()}>
                   {saving ? translatePage("Сохраняем…") : !editable ? beforeOpening ? translatePage("Приём ещё не открыт") : translatePage("Приём закрыт") : guest ? translatePage("Войти и сохранить черновик") : current.prediction ? translatePage("Обновить прогноз") : translatePage("Отправить прогноз")}
-                </button>
+                </button>}
               </div>
             </>
           )}

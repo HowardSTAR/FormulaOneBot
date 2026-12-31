@@ -11,8 +11,21 @@ export function adminPreview(query: URLSearchParams) {
     { id: 11, action: 'user.email_changed', created_at: '2026-07-01T10:00:00Z', target_user_id: 42, actor_user_id: 1, actor_email: 'admin@example.test', actor_telegram_id: null, details: { from: 'before@example.test', to: 'alex@example.test' } },
   ];
   return async (url: URL, init?: RequestInit) => {
-    if (!url.pathname.startsWith('/api/admin/')) return null;
     const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } });
+    if(query.get('bets')==='1'){
+      if(url.pathname==='/api/hub/features')return json({coins:true,tickets:false});
+      if(url.pathname==='/api/hub/rules')return json({version:1,places:[25,18,15],early:1});
+      if(url.pathname==='/api/hub/betting'){
+        if(init?.method==='PATCH')return json({...JSON.parse(String(init.body)),version:2});
+        return json({version:1,rules:{enabled:true,allow_self:false,markets:['winner_driver','contest'],
+          minimum:1,maximum:100,per_round:500,margin:5,max_odds:50,trials:12000,refresh_minutes:15,refund_hours:72,
+          safety_prior:50,safety_history:40,sprint_distance:33,rating_seasons:2,recent_stages:5,newcomer:50,smoothing:5,sensitivity:5,
+          race_weights:{long:20,recent:22,team:20,qualifying:12,circuit:10,teammate:10,gains:6},
+          qualifying_weights:{long:24,recent:22,team:18,qualifying:16,circuit:10,teammate:10},
+          rating_weights:{form:35,accuracy:25,top10:15,podium:10,wins:10,consistency:5}}});
+      }
+    }
+    if (!url.pathname.startsWith('/api/admin/')) return null;
     if (url.pathname === '/api/admin/me') {
       if (query.get('state') === 'admin-denied') return json({ detail: 'Нет доступа' }, 403);
       if (query.get('state') === 'admin-loading') return new Promise<Response>(() => {});

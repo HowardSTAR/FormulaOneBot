@@ -1,3 +1,4 @@
+import BettingSettings from './BettingSettings';
 import { useEffect, useState } from 'react';
 import { useLanguage } from '../../helpers/language';
 import { apiRequest } from '../../helpers/api';
@@ -64,6 +65,7 @@ export default function Economy({ superadmin }: { superadmin: boolean }) {
     <section className="tt-panel">
       {policy ? (
         <>
+          <BettingSettings />
           {policy.shop && <CatalogEditor />}
           <form
             key={policy.version}
