@@ -185,10 +185,8 @@ async def test_race_score_checks_consent_inside_write_transaction(db_session):
     await upsert_reaction_profile(99121, "Pilot", participate=True)
     from contextlib import AsyncExitStack
     async with AsyncExitStack() as stack:
-        reader = db_session.conn
-        if db_session.postgres:
-            reader = await stack.enter_async_context(db_session.session())
-        await reader.execute("BEGIN ISOLATION LEVEL REPEATABLE READ" if db_session.postgres else "BEGIN")
+        reader = await stack.enter_async_context(db_session.session())
+        await reader.execute("BEGIN ISOLATION LEVEL REPEATABLE READ")
         try:
             assert (await (await reader.execute(
                 "SELECT leaderboard_opt_in FROM reaction_leaderboard_profiles WHERE telegram_id=99121"

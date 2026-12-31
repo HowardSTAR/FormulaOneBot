@@ -1,5 +1,5 @@
 import logging
-import sqlite3
+import psycopg
 from typing import Callable, Dict, Any, Awaitable
 from aiogram import BaseMiddleware, Bot
 from aiogram.types import TelegramObject, Update
@@ -33,10 +33,8 @@ class ErrorLoggingMiddleware(BaseMiddleware):
                         ),
                         telegram_username=telegram_user.username,
                     )
-                except sqlite3.OperationalError as exc:
-                    if "database is locked" not in str(exc).lower():
-                        raise
-                    logger.warning("Bot activity sample skipped because database is locked")
+                except psycopg.errors.LockNotAvailable:
+                    logger.warning("Bot activity skipped after a PostgreSQL lock timeout")
             return await handler(event, data)
         except Exception as e:
             priority = priority_for(e)

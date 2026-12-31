@@ -5,7 +5,6 @@ from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
-import aiosqlite
 import pytest
 
 from app.session_reminders import interval_mask, reminder_intervals, reminder_enabled
@@ -36,18 +35,16 @@ def test_pending_interval_filter():
 
 
 @pytest.mark.asyncio
-async def test_migration_keeps_legacy_value_and_explicit_selection(tmp_path):
-    from app.auth_schema import CREATE_USERS_SQL, ensure_auth_schema
-    async with aiosqlite.connect(tmp_path / "legacy.db") as conn:
-        await conn.execute("\n".join(line for line in CREATE_USERS_SQL.splitlines() if "notify_before_mask" not in line))
+async def test_reopening_keeps_legacy_value_and_explicit_selection(db_session):
+    async with db_session.session() as conn:
         await conn.execute("INSERT INTO users(telegram_id,notify_before) VALUES(42,1440)")
         await conn.commit()
-        await ensure_auth_schema(conn)
+        await db_session.init_tables()
         row = await (await conn.execute("SELECT notify_before_mask,notify_before FROM users")).fetchone()
         assert reminder_intervals(*row) == [1440]
         await conn.execute("UPDATE users SET notify_before_mask=0")
         await conn.commit()
-        await ensure_auth_schema(conn)
+        await db_session.init_tables()
         row = await (await conn.execute("SELECT notify_before_mask,notify_before FROM users")).fetchone()
         assert reminder_intervals(*row) == []
 

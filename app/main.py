@@ -37,7 +37,6 @@ def setup_logging():
     logging.basicConfig(level=logging.INFO, handlers=[file_handler, console_handler])
 
     logging.getLogger("aiogram").setLevel(logging.INFO)
-    logging.getLogger("aiosqlite").setLevel(logging.WARNING)
     logging.getLogger("httpcore").setLevel(logging.WARNING)
     logging.getLogger("httpx").setLevel(logging.WARNING)
 

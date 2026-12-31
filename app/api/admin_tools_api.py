@@ -112,8 +112,8 @@ async def product_analytics(response: Response, days: int=Query(30,ge=1,le=90), 
     response.headers['Cache-Control']='no-store'
     now = time.time()
     async with connection() as conn:
-        # Read the funnel, totals and coverage from one SQLite snapshot.
-        await conn.execute("BEGIN")
+        # Read the funnel, totals and coverage from one PostgreSQL snapshot.
+        await conn.execute("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY")
         return await report(conn, now-days*86400, now)
 
 
@@ -320,7 +320,7 @@ async def recovery_notify(identifier: str, data: RecoveryNotifyConfirmation, act
 @router.get('/telegram-deliveries')
 async def telegram_delivery_log(actor: AdminContext = Depends(require_admin_session)):
     async with connection() as conn:
-        exists = await (await conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='telegram_delivery_batches'")).fetchone()
+        exists = await (await conn.execute("SELECT 1 WHERE to_regclass('telegram_delivery_batches') IS NOT NULL")).fetchone()
         if not exists:
             return []
         batches = await (await conn.execute("SELECT b.event_key,b.created,b.expires,COALESCE(p.channel,'telegram') channel FROM telegram_delivery_batches b LEFT JOIN delivery_payloads p USING(event_key) ORDER BY created DESC LIMIT 30")).fetchall()

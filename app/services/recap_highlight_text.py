@@ -37,7 +37,7 @@ def telegram_highlight_title(item: dict) -> str:
     if BOT_LANGUAGE.get() != "en":
         return title
 
-    # SQLite holds already verified Russian headlines, including finalized
+    # PostgreSQL holds already verified Russian headlines, including finalized
     # snapshots. Translate their stable formats without rerunning the parser.
     prefix = ""
     lap = re.match(r"Круг (\d+): ", title)

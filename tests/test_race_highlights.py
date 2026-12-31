@@ -132,7 +132,7 @@ async def test_verified_pass_persists_and_readers_do_not_fetch(database, monkeyp
         return deepcopy(data[mapping[path]]) if path in mapping else BOUNDARIES
     fetch.side_effect = payload
     await chronicle._refresh_recent_race_control()
-    fetch.side_effect = AssertionError('Public readers only use SQLite')
+    fetch.side_effect = AssertionError('Public readers only use PostgreSQL')
     candidates = await chronicle.public_highlight_candidates(2026, 15)
     assert any(row['category'] == 'retained_overtake' and row['driver_code'] == 'FAV' for row in candidates)
     assert not any(row['category'] == 'retained_overtake' for row in select_highlights(candidates))

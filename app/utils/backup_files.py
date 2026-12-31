@@ -1,23 +1,18 @@
 """Standard-library backup validation shared by the server and Windows downloader."""
-import gzip
 import hashlib
 import json
 from pathlib import Path
 import re
-import shutil
-import sqlite3
-import tempfile
-from contextlib import closing
 
 
-SNAPSHOT = re.compile(r'backup_[0-9]{8}T[0-9]{12}Z\.db\.gz')
+SNAPSHOT = re.compile(r'backup_[0-9]{8}T[0-9]{12}Z\.dump')
 
 
 def prune_snapshots(directory: Path, keep: int) -> int:
     """Rotate only published snapshots, ordered by the UTC timestamp in the name."""
     if keep < 1:
         raise ValueError('Backup retention must be positive')
-    files = sorted((p for p in directory.glob('backup_*.db.gz')
+    files = sorted((p for p in directory.glob('backup_*.dump')
                     if SNAPSHOT.fullmatch(p.name)), reverse=True)
     if len(files) <= keep:
         return 0
@@ -46,20 +41,7 @@ def checksum(path):
 
 
 def verify_backup(path):
-    path = Path(path)
-    with tempfile.TemporaryDirectory(prefix='backup-verify-', dir=path.parent) as directory:
-        directory = Path(directory)
-        source_path = path
-        with path.open('rb') as stream:
-            compressed = stream.read(2) == b'\x1f\x8b'
-        if compressed:
-            source_path = directory/'snapshot.db'
-            with gzip.open(path,'rb') as source, source_path.open('wb') as target:
-                shutil.copyfileobj(source,target)
-        with closing(sqlite3.connect(source_path.resolve().as_uri()+'?mode=ro',uri=True)) as source:
-            with closing(sqlite3.connect(directory/'restored.db')) as target:
-                source.backup(target)
-                if target.execute('PRAGMA integrity_check').fetchall() != [('ok',)]:
-                    raise RuntimeError('Backup restore integrity check failed')
-                if target.execute('PRAGMA foreign_key_check').fetchone() is not None:
-                    raise RuntimeError('Backup restore foreign key check failed')
+    """Check the format locally. The server verifies each dump by restoring it."""
+    with Path(path).open("rb") as stream:
+        if stream.read(5) != b"PGDMP":
+            raise RuntimeError("Expected a PostgreSQL custom-format dump")

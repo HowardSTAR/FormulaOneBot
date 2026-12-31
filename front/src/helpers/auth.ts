@@ -65,6 +65,7 @@ function invalidateIdentity(): void {
 }
 
 export type AuthState = {
+  userId?: number;
   loaded: boolean;
   signedIn: boolean;
   personalized: boolean;
@@ -97,7 +98,7 @@ export function useAuthState(): AuthState {
           .catch(() => update({ loaded: true, signedIn: true, personalized: true, telegramMiniApp: true, role: null }));
       } else {
         void getWebsiteUserStrict().then(user => update({
-          loaded: true, signedIn: Boolean(user), personalized: Boolean(user?.telegram_id),
+          loaded: true, userId: user?.id, signedIn: Boolean(user), personalized: Boolean(user?.telegram_id),
           telegramMiniApp: false, role: user?.role ?? null,
         })).catch(() => {
           // A timeout or server outage must not clear an established identity.

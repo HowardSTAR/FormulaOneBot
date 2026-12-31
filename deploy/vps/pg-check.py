@@ -10,8 +10,6 @@ from app.services.prediction_service import get_prediction_leaderboard
 
 
 async def check():
-    if not db.postgres:
-        raise RuntimeError('Expected PostgreSQL')
     try:
         await db.initialize()
         await healthcheck()

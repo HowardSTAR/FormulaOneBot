@@ -12,7 +12,7 @@ import os
 from datetime import date, datetime, timedelta, timezone
 from typing import Annotated, Literal
 
-import aiosqlite
+import psycopg
 from fastapi import APIRouter, Cookie, Depends, Header, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 
@@ -596,7 +596,7 @@ async def update_user_email(
                 user_id,
                 {"from": user["email"], "to": normalized},
             )
-        except aiosqlite.IntegrityError as exc:
+        except psycopg.IntegrityError as exc:
             raise HTTPException(
                 409,
                 detail={"code": "email_conflict", "message": "Этот email уже используется"},

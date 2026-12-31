@@ -1,7 +1,7 @@
 param(
     [string]$Destination = 'D:\backup - f1',
     [string]$Source = 'root@85.198.68.135',
-    [string]$RemoteDirectory = '/root/FormulaOneBot/data/backups',
+    [string]$RemoteDirectory = '/root/FormulaOneBot/data/backups/postgres',
     [string]$Identity = ''
 )
 $ErrorActionPreference = 'Stop'

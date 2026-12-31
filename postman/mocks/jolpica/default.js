@@ -5,8 +5,10 @@ let failing = true;
 const drivers = Array.from({ length: 20 }, (_, i) => ({
   driverId: `fixture${i}`, code: `D${i}`, givenName: 'Fixture', familyName: `Driver ${i}`,
 }));
-http.createServer((req, res) => {
-  const path = new URL(req.url, 'http://localhost').pathname;
+const standalone = process.env.QA_STANDALONE === '1';
+const server = http.createServer((req, res) => {
+  const pathname = new URL(req.url, 'http://localhost').pathname;
+  const path = standalone ? pathname.replace(/^\/jolpica\//, '/') : pathname;
   const answer = (status, body) => {
     res.writeHead(status, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify(body));
@@ -26,4 +28,6 @@ http.createServer((req, res) => {
       Driver, Constructor: { name: `Team ${Math.floor(i/2)}`, constructorId: `team${Math.floor(i/2)}` }, status: 'Finished' })),
   }));
   answer(200, { MRData: { total: '60', RaceTable: { Races: races } } });
-}).listen(process.env.PORT || 4900);
+});
+if (standalone) server.listen(0, '127.0.0.1', () => console.log(server.address().port));
+else server.listen(process.env.PORT || 4900);

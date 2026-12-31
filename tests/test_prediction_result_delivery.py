@@ -226,34 +226,31 @@ async def test_restart_invites_only_while_open_and_before_closing_reminder(predi
 
 
 @pytest.mark.asyncio
-@pytest.mark.sqlite
-async def test_state_writer_survives_shared_stale_wal_snapshot(prediction_delivery):
-    import aiosqlite
+async def test_state_writer_survives_repeatable_read_snapshot(prediction_delivery):
     database, now, _, _ = prediction_delivery
-    await database.conn.execute('BEGIN')
-    await (await database.conn.execute('SELECT COUNT(*) FROM prediction_notification_state')).fetchone()
-    async with aiosqlite.connect(database.db_path) as other:
-        await other.execute('UPDATE prediction_notification_state SET closing_sent=0')
-        await other.commit()
-    # Upgrading database.conn here would raise SQLITE_BUSY_SNAPSHOT indefinitely.
-    await mark_notification_state(now.year, 17, 'results_sent')
-    await database.conn.rollback()
+    async with database.session() as reader:
+        await reader.execute('BEGIN ISOLATION LEVEL REPEATABLE READ')
+        await (await reader.execute('SELECT COUNT(*) FROM prediction_notification_state')).fetchone()
+        async with database.session() as other:
+            await other.execute('UPDATE prediction_notification_state SET closing_sent=0')
+            await other.commit()
+        await mark_notification_state(now.year, 17, 'results_sent')
+        assert reader.in_transaction
     assert (await get_notification_state(now.year, 17))['results_sent']
 
 
 @pytest.mark.asyncio
-@pytest.mark.sqlite
-async def test_scoring_survives_shared_stale_wal_snapshot(prediction_delivery):
-    import aiosqlite
+async def test_scoring_survives_repeatable_read_snapshot(prediction_delivery):
     from app.services.prediction_service import score_prediction_round
     database, now, _, _ = prediction_delivery
-    await database.conn.execute('BEGIN')
-    await (await database.conn.execute('SELECT COUNT(*) FROM race_predictions')).fetchone()
-    async with aiosqlite.connect(database.db_path) as other:
-        await other.execute("UPDATE race_predictions SET winner_driver='NOR'")
-        await other.commit()
-    await score_prediction_round(now.year, 17, 'Delivery GP', {'winner_driver': 'NOR'})
-    await database.conn.rollback()
+    async with database.session() as reader:
+        await reader.execute('BEGIN ISOLATION LEVEL REPEATABLE READ')
+        await (await reader.execute('SELECT COUNT(*) FROM race_predictions')).fetchone()
+        async with database.session() as other:
+            await other.execute("UPDATE race_predictions SET winner_driver='NOR'")
+            await other.commit()
+        await score_prediction_round(now.year, 17, 'Delivery GP', {'winner_driver': 'NOR'})
+        assert reader.in_transaction
     row = await (await database.conn.execute('SELECT points FROM race_predictions')).fetchone()
     assert row['points'] > 0
 

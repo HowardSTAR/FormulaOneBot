@@ -32,7 +32,7 @@ async def main():
     for sig in (signal.SIGTERM, signal.SIGINT):
         loop.add_signal_handler(sig, stop.set)
     instance = uuid.uuid4().hex
-    with ProcessLock(db.db_path.with_suffix('.worker.lock')):
+    with ProcessLock(db.data_dir / 'bot.worker.lock'):
         await db.initialize()
         async with Bot(get_settings().bot.token,
                        default=DefaultBotProperties(parse_mode='HTML')) as bot, \

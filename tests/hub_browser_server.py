@@ -6,9 +6,9 @@ from contextlib import asynccontextmanager
 
 temp = tempfile.TemporaryDirectory()
 os.environ.update(
-    DATABASE_PATH=temp.name + "/qa.db",
+    APP_DATA_DIR=temp.name, PYTHON_DOTENV_DISABLED="1",
     APP_ENV="test",
-    TT_DATABASE="sqlite", TT_POSTGRES_URL="", TT_POSTGRES_DSN_FILE="",
+    TT_DATABASE="postgres", TT_POSTGRES_URL="", TT_POSTGRES_DSN_FILE="",
     BOT_TOKEN="123456:TEST",
     REDIS_URL="",
     ADMIN_TELEGRAM_ID="11222",
@@ -55,7 +55,7 @@ async def lifespan(_app):
 
 
 app = FastAPI(lifespan=lifespan)
-assert db.db_path.parent.samefile(temp.name)
+assert db.data_dir.samefile(temp.name)
 app.include_router(router)
 
 
@@ -69,4 +69,12 @@ app.dependency_overrides[require_admin_session] = lambda: AdminContext(id=1, rol
 
 
 if __name__ == "__main__":
-    uvicorn.run(app, host="127.0.0.1", port=5211, access_log=False)
+    from contextlib import ExitStack
+    from scripts.qa_stack import exit_on_termination, start_postgres
+    from app.migrations import initialize_empty
+    exit_on_termination()
+    with ExitStack() as stack:
+        _, url = start_postgres(stack)
+        os.environ["TT_POSTGRES_URL"] = url
+        initialize_empty(url)
+        uvicorn.run(app, host="127.0.0.1", port=5211, access_log=False)

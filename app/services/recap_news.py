@@ -18,7 +18,7 @@ from html import unescape
 from urllib.parse import unquote, urlsplit, urlunsplit
 from xml.etree import ElementTree
 
-import aiosqlite
+import psycopg
 import httpx
 
 from app.db import db
@@ -56,56 +56,6 @@ FEEDS = (
          enabled_by_default=True, permission_required=False, kind="race_control"),
 )
 FEED_BY_ID = {feed.id: feed for feed in FEEDS}
-
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS recap_news_sources (
- source_id TEXT PRIMARY KEY, enabled INTEGER NOT NULL DEFAULT 0,
- checked REAL, successful REAL, next_check REAL NOT NULL DEFAULT 0,
- failures INTEGER NOT NULL DEFAULT 0, error TEXT,
- etag TEXT, last_modified TEXT
-);
-CREATE TABLE IF NOT EXISTS recap_news_articles (
- id INTEGER PRIMARY KEY AUTOINCREMENT, season INTEGER NOT NULL, round INTEGER NOT NULL,
- event_name TEXT NOT NULL, source_id TEXT NOT NULL REFERENCES recap_news_sources(source_id),
- title TEXT NOT NULL, url TEXT NOT NULL, published REAL NOT NULL,
- category TEXT NOT NULL, score INTEGER NOT NULL, hidden INTEGER NOT NULL DEFAULT 0,
- driver_code TEXT NOT NULL DEFAULT '',
- added REAL NOT NULL, updated REAL NOT NULL,
- UNIQUE(season,round,url)
-);
-CREATE INDEX IF NOT EXISTS idx_recap_news_round ON recap_news_articles(season,round,hidden,score);
-CREATE TABLE IF NOT EXISTS recap_control_checks (
- season INTEGER NOT NULL, round INTEGER NOT NULL, session_key INTEGER NOT NULL,
- updated REAL NOT NULL, next_check REAL NOT NULL, final INTEGER NOT NULL DEFAULT 0,
- parser_version INTEGER NOT NULL DEFAULT 0,
- PRIMARY KEY(season,round)
-);
-"""
-
-
-async def ensure_schema(conn):
-    if getattr(conn, "postgres", False):
-        return await seed_sources(conn)
-    await conn.executescript(SCHEMA)
-    columns = {row[1] for row in await (await conn.execute("PRAGMA table_info(recap_news_articles)")).fetchall()}
-    if "driver_code" not in columns:
-        try:
-            await conn.execute("ALTER TABLE recap_news_articles ADD COLUMN driver_code TEXT NOT NULL DEFAULT ''")
-        except aiosqlite.OperationalError:
-            columns = {row[1] for row in await (await conn.execute("PRAGMA table_info(recap_news_articles)")).fetchall()}
-            if "driver_code" not in columns:
-                raise
-    columns = {row[1] for row in await (await conn.execute("PRAGMA table_info(recap_control_checks)")).fetchall()}
-    if "parser_version" not in columns:
-        try:
-            await conn.execute("ALTER TABLE recap_control_checks ADD COLUMN parser_version INTEGER NOT NULL DEFAULT 0")
-        except aiosqlite.OperationalError:
-            # Bot and web can migrate the shared database at the same startup.
-            columns = {row[1] for row in await (await conn.execute("PRAGMA table_info(recap_control_checks)")).fetchall()}
-            if "parser_version" not in columns:
-                raise
-    await seed_sources(conn)
-
 
 async def seed_sources(conn):
     await conn.executemany("INSERT OR IGNORE INTO recap_news_sources(source_id,enabled) VALUES(?,?)",
@@ -296,7 +246,7 @@ async def public_news(season, round_num):
                  "publisher": FEED_BY_ID[row["source_id"]].publisher,
                  "published_at": datetime.fromtimestamp(row["published"], timezone.utc).isoformat()}
                 for row in select_news(valid)]
-    except aiosqlite.Error:
+    except psycopg.Error:
         logger.warning("Recap news storage unavailable; statistical recap is unchanged")
         return []
 

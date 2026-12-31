@@ -11,25 +11,9 @@ from app.services.prediction_race_facts import get_prediction_race_facts
 from app.services.prediction_service import historical_prediction_breakdown, prediction_breakdown, first_retirement_winners, EXACT_POINTS
 
 FIELDS = ('fastest_lap_driver', 'first_retirement_driver', 'safety_car')
-SCHEMA = '''
-CREATE TABLE IF NOT EXISTS prediction_recovery (
- id TEXT PRIMARY KEY, season INTEGER NOT NULL, round INTEGER NOT NULL,
- created REAL NOT NULL, state TEXT NOT NULL, fingerprint TEXT NOT NULL,
- before_json TEXT NOT NULL, after_json TEXT NOT NULL, summary_json TEXT NOT NULL,
- applied_by INTEGER, applied_at REAL
-);
-CREATE TABLE IF NOT EXISTS prediction_recovery_checks (
- season INTEGER NOT NULL, round INTEGER NOT NULL, checked REAL NOT NULL,
- PRIMARY KEY(season,round)
-);
-'''
-
-
 @asynccontextmanager
 async def connection():
     async with db.session(timeout=30) as conn:
-        if not db.postgres:
-            await conn.executescript(SCHEMA)
         yield conn
 
 

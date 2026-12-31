@@ -12,6 +12,7 @@ import json,os,pathlib,sys
 p=pathlib.Path(os.environ['VALIDATION_DIR']); args=sys.argv[1:]
 with (p/'calls.jsonl').open('a') as f: f.write(json.dumps(args)+'\\n')
 mode=os.environ['VALIDATION_MODE']
+if mode=='backup_failure' and 'pg_dump' in args: sys.exit(1)
 if mode=='pg_bad_dump' and 'pg_restore' in args: sys.exit(1)
 if args[0]=='inspect':
  if args[1]!='formulaonebot-worker-1' or mode!='first_worker_failure': print('sha256:old')
@@ -30,8 +31,8 @@ elif args[0]=='compose':
  if mode in {'rollout_failure','first_worker_failure'} and n==1: sys.exit(1)
  if mode=='rollback_failure': sys.exit(1)
 elif args[:3]==['exec','formulaonebot-web-1','python']:
- if mode=='incompatible_schema' and 'check_rollback_schema' in args[-1]: sys.exit(1)
- if mode=='backup_failure' and 'src.backup' in args[-1]: sys.exit(1)
+ if mode=='incompatible_schema' and args[-1]=='check': sys.exit(1)
+
  if mode=='public_failure' and 'https://' in args[-1]: sys.exit(1)
 '''
 
@@ -45,13 +46,12 @@ class DeploymentTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix='f1hub-ci-validation-') as tmp:
             root = Path(tmp)
             (root / 'reports').mkdir()
-            if mode.startswith('pg_'):
-                (root / 'postgres').mkdir()
-                (root / 'postgres' / 'active').touch()
-                (root / 'secrets').mkdir()
-                (root / 'secrets' / 'pg-dsn').write_text('test-only')
-                if mode != 'pg_no_selector':
-                    (root / '.env').write_text('TT_DATABASE=postgres')
+            (root / 'postgres').mkdir()
+            (root / 'postgres' / 'active').touch()
+            (root / 'secrets').mkdir()
+            (root / 'secrets' / 'pg-dsn').write_text('test-only')
+            if mode != 'pg_no_selector':
+                (root / '.env').write_text('TT_DATABASE=postgres')
             if network_override:
                 (root / 'docker-compose.network.yml').write_text('services: {}\n')
             write_fake_cli(root / 'docker', FAKE_DOCKER)
@@ -133,7 +133,7 @@ class DeploymentTests(unittest.TestCase):
         self.assertNotEqual(code, 0)
         self.assertEqual(status, 'rolled_back')
         compose_calls = [call for call in calls if call[0] == 'compose']
-        self.assertEqual(len(compose_calls), 7)
+        self.assertEqual(len(compose_calls), 8)  # includes the PostgreSQL DSN preflight
         for call in compose_calls:
             self.assertEqual(call[:5], ['compose', '-f', 'docker-compose-build.yml', '-f', 'docker-compose.network.yml'])
 
@@ -172,7 +172,7 @@ class DeploymentTests(unittest.TestCase):
         code, status, calls = self.scenario('incompatible_schema')
         self.assertNotEqual(code, 0)
         self.assertIsNone(status)
-        self.assertTrue(any("shutil.copyfile" in call[-1] for call in calls))
+        self.assertTrue(any(call[-1] == "check" for call in calls))
         self.assertFalse(any(call[0] == "tag" or "stop" in call for call in calls))
 
     def test_backup_failure_never_changes_production_tag(self):

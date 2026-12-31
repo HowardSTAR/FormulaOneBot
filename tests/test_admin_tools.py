@@ -1,4 +1,4 @@
-"""Isolated SQLite checks; no production notifications or network sends."""
+"""Isolated PostgreSQL checks; no production notifications or network sends."""
 import asyncio
 import time
 from datetime import datetime, timezone
@@ -32,6 +32,27 @@ async def workspace(temp_db_path, monkeypatch):
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
         yield database, app, client
     await database.close()
+
+
+@pytest.mark.asyncio
+async def test_report_reads_one_snapshot_while_another_session_writes(workspace, monkeypatch):
+    from app.services import product_analytics
+
+    database, _, client = workspace
+
+    async def report(reader, since, until):
+        async def count_users():
+            return (await (await reader.execute("SELECT COUNT(*) FROM users")).fetchone())[0]
+
+        before = await count_users()
+        async with database.transaction() as writer:
+            await writer.execute("INSERT INTO users(telegram_id) VALUES(900007)")
+        return {"before": before, "after": await count_users()}
+
+    monkeypatch.setattr(product_analytics, "report", report)
+    response = await client.get("/api/admin/tools/product-analytics")
+    assert response.json() == {"before": 4, "after": 4}
+    assert (await (await database.conn.execute("SELECT COUNT(*) FROM users")).fetchone())[0] == 5
 
 
 @pytest.mark.asyncio

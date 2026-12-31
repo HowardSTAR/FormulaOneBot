@@ -126,22 +126,13 @@ async def test_provider_exchange(provider, configured, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_existing_users_migration(tmp_path):
-    import aiosqlite
-    from app.auth_schema import CREATE_USERS_SQL
-    from app.migrations.social_login import install
-    async with aiosqlite.connect(tmp_path / 'old.db') as conn:
-        await conn.execute('PRAGMA foreign_keys=ON')
-        await conn.execute(CREATE_USERS_SQL)
-        await conn.execute('ALTER TABLE users ADD COLUMN extra TEXT')
-        await conn.execute('CREATE TABLE child(owner INTEGER REFERENCES users(id) ON DELETE CASCADE)')
-        await conn.execute("INSERT INTO users(id,email,extra) VALUES(7,'test@example.org','kept')")
-        await conn.execute('INSERT INTO child VALUES(7)')
-        await install(conn)
-        await install(conn)
-        assert await (await conn.execute('SELECT id,email,extra FROM users JOIN child ON id=owner')).fetchone() == (
-            7, 'test@example.org', 'kept')
-        assert await (await conn.execute('PRAGMA foreign_keys')).fetchone() == (1,)
+async def test_existing_users_accept_optional_oauth_identity(db_session):
+    conn = db_session.conn
+    await conn.execute("INSERT INTO users(telegram_id) VALUES(111)")
+    assert (await (await conn.execute("SELECT oauth_key FROM users WHERE telegram_id=111")).fetchone())[0] is None
+    await conn.execute("UPDATE users SET oauth_key='test:1' WHERE telegram_id=111")
+    await db_session.init_tables()
+    assert (await (await conn.execute("SELECT telegram_id FROM users WHERE oauth_key='test:1'")).fetchone())[0] == 111
 
 
 def test_packaged_database_and_override(tmp_path, monkeypatch):

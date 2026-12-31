@@ -10,30 +10,11 @@ from aiogram.types import InlineKeyboardMarkup
 
 from app.config import season_review_chat_id
 from app.db import db
-from app.migrations.telegram_blocks import SCHEMA as blocks_schema
-from app.migrations.delivery_media import PAYLOAD_SCHEMA
 from app.utils.safe_send import _apply_sound_preference
-from app.services.notification_clicks import SCHEMA as notification_clicks_schema, tracked_keyboard
+from app.services.notification_clicks import tracked_keyboard
 from app.services.delivery_media import compact_existing, split_files, store_parts
 
 logger = logging.getLogger(__name__)
-SCHEMA = PAYLOAD_SCHEMA + """
-CREATE TABLE IF NOT EXISTS telegram_deliveries (
- event_key TEXT NOT NULL REFERENCES telegram_delivery_batches(event_key),
- telegram_id INTEGER NOT NULL, timezone TEXT NOT NULL,
- status TEXT NOT NULL DEFAULT 'pending', attempts INTEGER NOT NULL DEFAULT 0,
- next_attempt REAL NOT NULL DEFAULT 0, updated REAL NOT NULL,
- message_id INTEGER, error TEXT,
- PRIMARY KEY(event_key, telegram_id)
-);
-CREATE INDEX IF NOT EXISTS idx_telegram_deliveries_due ON telegram_deliveries(status,next_attempt);
-CREATE INDEX IF NOT EXISTS idx_telegram_deliveries_message ON telegram_deliveries(telegram_id,message_id);
-"""
-from app.services.schedule_changes import SCHEMA as session_schedule_schema
-
-SCHEMA += blocks_schema + notification_clicks_schema + session_schedule_schema
-
-
 @asynccontextmanager
 async def connection():
     async with db.session(timeout=30) as conn:
@@ -175,7 +156,7 @@ async def prune_payloads(*, batch_size=16):
 
 async def drain(bot=None, *, event_key=None, event_prefix=None, limit=50):
     async with connection() as conn:
-        # Idle polls should not take the single SQLite writer.
+        # Idle polls should not take a write lock.
         if not await (await conn.execute("""SELECT 1 FROM telegram_deliveries
                 WHERE status IN ('pending','retry','sending') LIMIT 1""")).fetchone():
             return

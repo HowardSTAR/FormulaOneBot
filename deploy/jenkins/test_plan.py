@@ -19,11 +19,14 @@ class ImpactTests(unittest.TestCase):
             'backend': ['app/handlers/races.py', 'tests/test_races.py'],
             'web': ['front/src/main.tsx', 'race-game/src/race.ts', 'front/tests/main.test.ts'],
             'web-tests': ['front/tests/main.test.ts', 'tests/navigation.test.mjs'],
+            'e2e': ['front/e2e/identity.spec.mjs', 'front/playwright.config.mjs', 'scripts/qa_web.py'],
             'python-tests': ['tests/test_api.py', 'tests/conftest.py'],
             'full': ['front/src/page.tsx', 'app/services/orders.py'],
         }.items():
             with self.subTest(scope=scope):
                 self.assertEqual(plan.classify(changes), scope)
+        self.assertEqual(plan.classify(['app/db.py', 'front/e2e/identity.spec.mjs']), 'backend')
+        self.assertEqual(plan.classify(['front/src/App.tsx', 'front/playwright.config.mjs']), 'web')
 
     def test_shared_runtime_inputs_and_unknowns_require_every_suite(self):
         for path in ('Dockerfile', 'requirements.txt', 'front/package-lock.json', 'app/race_tracks.json',

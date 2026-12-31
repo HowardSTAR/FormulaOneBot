@@ -14,13 +14,12 @@ import os
 import unittest
 from datetime import datetime, timedelta, timezone
 
-import aiohttp
 import fastf1
 import pandas as pd
 
-from app.f1_data import OPENF1_BASE, _profile_http_session, get_season_schedule_short_async
+from app.f1_data import get_season_schedule_short_async
 from app.services.prediction_race_facts import (
-    _openf1_race_session, _utc, extract_openf1_race_facts, extract_race_facts,
+    _openf1_race_session, _prediction_openf1_get, _utc, extract_openf1_race_facts, extract_race_facts,
 )
 from app.services.prediction_service import (
     PREDICTION_FIELDS, PREDICTION_SCORING_RULES, build_actual_answers,
@@ -124,20 +123,13 @@ def _fastf1_report(season, round_num, sprint_weekend):
 
 
 async def _openf1_fetch(path, **params):
-    token = (os.getenv("OPENF1_ACCESS_TOKEN") or os.getenv("OPENF1_API_KEY") or "").strip()
-    headers = {"Authorization": f"Bearer {token}"} if token else None
-    try:
-        async with _profile_http_session() as client:
-            async with client.get(f"{OPENF1_BASE}/{path}", params=params,
-                                  headers=headers, timeout=aiohttp.ClientTimeout(total=30)) as response:
-                if response.status != 200:
-                    return None, f"HTTP {response.status}"
-                payload = await response.json()
-                if not isinstance(payload, list):
-                    return None, "Ответ API не является списком записей"
-                return payload, None
-    except Exception as exc:
-        return None, f"{type(exc).__name__}: {exc}"
+    diagnostics = {}
+    payload = await _prediction_openf1_get(path, diagnostics=diagnostics, **params)
+    if isinstance(payload, list):
+        return payload, None
+    if "http_status" in diagnostics:
+        return None, f"HTTP {diagnostics['http_status']}"
+    return None, diagnostics.get("error", "Ответ API не является списком записей")
 
 
 def _openf1_session(sessions, expected_start, names):
@@ -249,11 +241,9 @@ async def _openf1_report(season, event, sprint_weekend):
 
     race_key = race.get("session_key") if race else None
     if race_key is not None:
-        (race_drivers, driver_error), (laps, lap_error), (messages, control_error) = await asyncio.gather(
-            _openf1_fetch("drivers", session_key=race_key),
-            _openf1_fetch("laps", session_key=race_key),
-            _openf1_fetch("race_control", session_key=race_key),
-        )
+        race_drivers, driver_error = await _openf1_fetch("drivers", session_key=race_key)
+        messages, control_error = await _openf1_fetch("race_control", session_key=race_key)
+        laps, lap_error = await _openf1_fetch("laps", session_key=race_key)
         for label, error in (("drivers", driver_error), ("laps", lap_error),
                              ("race_control", control_error)):
             if error:
@@ -351,6 +341,11 @@ class LivePredictionApiSourcesTest(unittest.IsolatedAsyncioTestCase):
         differences = [field for field in PREDICTION_FIELDS
                        if (sprint_weekend or field not in SPRINT_FIELDS)
                        and fast_answers.get(field) != open_answers.get(field)]
-        print("\nРазличаются или недоступны в одном из API: " +
+        unavailable = [field for field in PREDICTION_FIELDS
+                       if (sprint_weekend or field not in SPRINT_FIELDS)
+                       and fast_answers.get(field) is None and open_answers.get(field) is None]
+        print("\nНет данных в обоих API: " +
+              (", ".join(LABELS[field] for field in unavailable) if unavailable else "нет"))
+        print("Различаются или недоступны в одном из API: " +
               (", ".join(LABELS[field] for field in differences) if differences else "нет"))
         print("\nТест только читает API: БД, баллы и рассылки не меняются.\n", flush=True)

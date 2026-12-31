@@ -351,34 +351,16 @@ async def test_previous_season_race_keeps_its_year_at_new_year(database, monkeyp
     assert await chronicle.public_chronicle(2027, 15) == []
 
 
-async def test_legacy_check_schema_migration_keeps_existing_snapshot(temp_db_path):
-    import aiosqlite
-    async with aiosqlite.connect(temp_db_path) as conn:
-        await conn.execute('CREATE TABLE recap_control_checks(season INTEGER,round INTEGER,session_key INTEGER,updated REAL,next_check REAL,final INTEGER,PRIMARY KEY(season,round))')
-        await conn.execute('INSERT INTO recap_control_checks VALUES(2026,15,15000,1,2,1)')
-        await conn.commit()
-        await news.ensure_schema(conn)
-        await conn.commit()
-        row = await (await conn.execute('SELECT * FROM recap_control_checks')).fetchone()
-        assert row == (2026, 15, 15000, 1, 2, 1, 0)
-        await news.ensure_schema(conn)
-        assert (await (await conn.execute('SELECT COUNT(*) FROM recap_control_checks')).fetchone())[0] == 1
+async def test_check_schema_includes_retry_fields(db_session):
+    rows = await db_session.conn.execute_fetchall(
+        "SELECT column_name FROM information_schema.columns WHERE table_schema=current_schema() "
+        "AND table_name='recap_control_checks'")
+    assert {'season','round','updated','next_check','parser_version'} <= {row[0] for row in rows}
 
 
-async def test_bot_and_web_schema_migration_can_overlap(temp_db_path):
+async def test_bot_and_web_can_validate_schema_concurrently(db_session):
     import asyncio
-    import aiosqlite
-    async with aiosqlite.connect(temp_db_path) as conn:
-        await conn.execute('CREATE TABLE recap_control_checks(season INTEGER,round INTEGER,session_key INTEGER,updated REAL,next_check REAL,final INTEGER,PRIMARY KEY(season,round))')
-        await conn.commit()
-    async def startup():
-        async with aiosqlite.connect(temp_db_path, timeout=5) as conn:
-            await news.ensure_schema(conn)
-            await conn.commit()
-    await asyncio.gather(startup(), startup())
-    async with aiosqlite.connect(temp_db_path) as conn:
-        columns = await (await conn.execute('PRAGMA table_info(recap_control_checks)')).fetchall()
-        assert [column[1] for column in columns].count('parser_version') == 1
+    await asyncio.gather(db_session.init_tables(), db_session.init_tables())
 
 
 async def test_retry_after_rate_limit_recovers_without_requiring_admin(database, monkeypatch):

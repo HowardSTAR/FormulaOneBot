@@ -1,13 +1,10 @@
 """Local restore tests use generated snapshots and disposable age identities only."""
-import asyncio
-from contextlib import closing
 from datetime import date, datetime, timedelta, timezone
 from io import BytesIO
 import json
 import os
 from pathlib import Path
 import shutil
-import sqlite3
 import subprocess
 import tarfile
 import time
@@ -15,7 +12,6 @@ from unittest.mock import Mock
 
 import pytest
 
-from app.utils import backup
 from scripts import recovery_backup as recovery
 
 
@@ -38,22 +34,18 @@ def daily(client):
     return client.destination / f"backup_f1-mac-{date.today().isoformat()}.tar.gz.age"
 
 
-def sample(tmp_path, invalid_fk=False, age_hours=0, linked=False):
-    path = tmp_path / "data.sqlite"
-    with closing(sqlite3.connect(path)) as db:
-        db.executescript("CREATE TABLE a(x INTEGER PRIMARY KEY); CREATE TABLE b(x REFERENCES a(x));")
-        if invalid_fk:
-            db.execute("INSERT INTO b VALUES(3)")
-            db.commit()
+def sample(tmp_path, invalid_dump=False, age_hours=0, linked=False):
+    import hashlib
+    dump = (b"ERROR" if invalid_dump else b"PGDMP") + bytes(range(256)) * 3
     stamp = datetime.now(timezone.utc) - timedelta(hours=age_hours)
-    metadata = json.dumps({"format": 1, "created_utc": stamp.isoformat()}).encode("utf-8")
+    metadata = json.dumps({"format": 2, "postgres_checks": ["pg_restore"], "sha256": hashlib.sha256(dump).hexdigest(), "created_utc": stamp.isoformat()}).encode("utf-8")
     stream = BytesIO()
     with tarfile.open(fileobj=stream, mode="w:gz") as archive:
-        for name, payload in [("backup-info.json", metadata), ("f1hub/data/bot.db", path.read_bytes()),
+        for name, payload in [("backup-info.json", metadata), ("f1hub/data/bot.dump", dump),
                               ("../unwanted", b"do not unpack")]:
             member = tarfile.TarInfo(name)
             member.size = len(payload)
-            if linked and name.endswith(".db"):
+            if linked and name.endswith(".dump"):
                 member.type = tarfile.SYMTYPE
                 member.linkname = "../unwanted"
             archive.addfile(member, BytesIO(payload))
@@ -81,7 +73,7 @@ def test_real_encrypted_snapshot_can_be_restored_and_tampering_is_rejected(clien
 
 
 @pytest.mark.parametrize("kwargs,expected", [
-    ({"invalid_fk": True}, "sqlite_foreign_keys"),
+    ({"invalid_dump": True}, "invalid_snapshot"),
     ({"linked": True}, "invalid_archive"),
     ({"age_hours": 37}, "stale_snapshot"),
 ])
@@ -151,30 +143,6 @@ def test_restore_drill_is_periodic_and_does_not_repeat_export(client):
     os.utime(client.verification_stamp, (old, old))
     client.pull()
     assert client.verify_latest.call_count == 2
-
-
-@pytest.mark.parametrize("fail", [False, True])
-@pytest.mark.sqlite
-async def test_server_snapshot_cleans_sqlite_sidecars_even_on_error(db_session, tmp_path, monkeypatch, fail):
-    directory = tmp_path / "snapshots"
-    monkeypatch.setenv("BACKUP_DIR", str(directory))
-    verify = backup.verify_backup
-
-    def simulate_sidecars(path: Path):
-        verify(path)
-        for suffix in ("-wal", "-shm"):
-            path.with_name(path.name + suffix).touch()
-        if fail:
-            raise RuntimeError("verification failed")
-
-    monkeypatch.setattr(backup, "verify_backup", simulate_sidecars)
-    if fail:
-        with pytest.raises(RuntimeError, match="verification failed"):
-            await asyncio.to_thread(backup.create_backup)
-    else:
-        await asyncio.to_thread(backup.create_backup)
-    assert not any(path.is_dir() or ".partial" in path.name for path in directory.iterdir())
-    assert len(list(directory.glob("backup_*.db.gz"))) == int(not fail)
 
 
 def test_postgres_archive_requires_restore_record_and_matching_bytes(tmp_path):

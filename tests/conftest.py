@@ -20,8 +20,8 @@ _suite_directory = tempfile.TemporaryDirectory(prefix="f1hub-tests-")
 os.environ["BOT_TOKEN"] = "123456:TEST"
 os.environ["REDIS_URL"] = ""
 # Never inherit the local or production database via load_dotenv.
-os.environ.update(TT_POSTGRES_URL="", TT_POSTGRES_DSN_FILE="", TT_DATABASE="sqlite")
-os.environ["DATABASE_PATH"] = str(Path(_suite_directory.name) / "collection.db")
+os.environ.update(TT_POSTGRES_URL="", TT_POSTGRES_DSN_FILE="", TT_DATABASE="postgres", PYTHON_DOTENV_DISABLED="1")
+os.environ["APP_DATA_DIR"] = _suite_directory.name
 os.environ["EMAIL_DELIVERY_MODE"] = "mock"
 os.environ["APP_ENV"] = "test"
 os.environ["ADMIN_EMAIL"] = "primary-admin@example.test"
@@ -46,8 +46,21 @@ def pytest_configure(config):
 
 
 def pytest_report_header(config):
-    if os.getenv("TT_TEST_URL"):
-        return "Database: PostgreSQL tt_test (isolated schemas, SQLite compatibility tests excepted)"
+    return "Database: PostgreSQL tt_test (isolated schemas)"
+
+
+@pytest.fixture(scope="session")
+def postgres_url():
+    from contextlib import ExitStack
+    import psycopg
+    with ExitStack() as stack:
+        url = os.environ.get("TT_TEST_URL")
+        if not url:
+            from scripts.qa_stack import start_postgres
+            _, url = start_postgres(stack)
+        if psycopg.conninfo.conninfo_to_dict(url).get("dbname") != "tt_test":
+            raise RuntimeError("Only a dedicated tt_test database may run integration tests")
+        yield url
 
 
 def pytest_collection_modifyitems(config, items):
@@ -103,52 +116,35 @@ def offline_network(request, monkeypatch):
 
 
 @pytest_asyncio.fixture(autouse=True)
-async def isolated_application_state(tmp_path, tmp_path_factory, monkeypatch, request):
-    """Each case gets a fresh shared DB path and F1 cache, even without an API fixture."""
-    from app.db import db
-    from app import f1_data
+async def isolated_application_state(tmp_path, tmp_path_factory, monkeypatch, postgres_url):
+    """Use one disposable PostgreSQL schema per test. Bootstrap lazily on init_tables."""
+    import psycopg
+    import uuid
+    from app.db import db, Database
+    from app import f1_data, migrations
+    from app.postgres import dsn
+
     await db.close()
-    # Contended asyncio locks bind to the event loop of the current test.
     monkeypatch.setattr(db, "write_lock", asyncio.Lock())
     monkeypatch.setattr(db, "_connection_lock", asyncio.Lock())
-    original_path = db.db_path
-    db.db_path = tmp_path / "application.db"
-    monkeypatch.setenv("DATABASE_PATH", str(db.db_path))
-    url = None if request.node.get_closest_marker("sqlite") else os.environ.get("TT_TEST_URL")
-    if url:
-        import psycopg
-        import uuid
-        from app.pg_transfer import prepare, DDL, IDENTITIES, columns
-        from contextlib import closing
-        import sqlite3
-        if psycopg.conninfo.conninfo_to_dict(url).get('dbname') != 'tt_test':
-            raise RuntimeError("Only a dedicated tt_test database may run integration tests")
-        template = Path(_suite_directory.name) / "baseline.db"
-        if not template.exists():
-            await prepare(template)
-        schema = 'test_' + uuid.uuid4().hex
-        with psycopg.connect(url) as admin:
-            admin.execute(f'CREATE SCHEMA {schema}')
-        async def initialize(database):
-            from app.postgres import dsn
-            from psycopg import sql
-            with psycopg.connect(dsn()) as target:
-                if target.execute("SELECT to_regclass('schema_migrations')").fetchone()[0]:
-                    return
-                target.execute(DDL)
-                with closing(sqlite3.connect(template)) as source:
-                    for table, names in columns(source).items():
-                        rows = list(source.execute(f'SELECT * FROM "{table}"'))
-                        if rows:
-                            with target.cursor().copy(sql.SQL('COPY {} FROM STDIN').format(sql.Identifier(table))) as batch:
-                                for row in rows:
-                                    batch.write_row(row)
-                            if table in IDENTITIES:
-                                target.execute("SELECT setval(pg_get_serial_sequence(%s,%s),%s)",
-                                               (table,IDENTITIES[table],max(row[0] for row in rows)))
-        monkeypatch.setattr("app.pg_transfer.migrate_postgres", initialize)
-        monkeypatch.setenv("TT_POSTGRES_URL", psycopg.conninfo.make_conninfo(url, options=f"-csearch_path={schema}"))
-        assert db.postgres, "PostgreSQL fixture unexpectedly selected SQLite"
+    monkeypatch.setattr(db, "data_dir", tmp_path)
+    monkeypatch.setenv("APP_DATA_DIR", str(tmp_path))
+    schema = "test_" + uuid.uuid4().hex
+    with psycopg.connect(postgres_url) as admin:
+        admin.execute(f"CREATE SCHEMA {schema}")
+    url = psycopg.conninfo.make_conninfo(postgres_url, options=f"-csearch_path={schema}")
+    monkeypatch.setenv("TT_POSTGRES_URL", url)
+    original_init = Database.init_tables
+    initialized = False
+
+    async def initialize(database):
+        nonlocal initialized
+        if not initialized and dsn() == url:
+            migrations.initialize_empty(url)
+            initialized = True
+        await original_init(database)
+
+    monkeypatch.setattr(Database, "init_tables", initialize)
     cache = tmp_path_factory.mktemp("f1-cache")
     monkeypatch.setattr(f1_data, "_fallback_cache_dir", cache)
     monkeypatch.setattr(f1_data, "_MEMORY_CACHE", OrderedDict())
@@ -157,10 +153,8 @@ async def isolated_application_state(tmp_path, tmp_path_factory, monkeypatch, re
         yield
     finally:
         await db.close()
-        db.db_path = original_path
-        if url:
-            with psycopg.connect(url) as admin:
-                admin.execute(f'DROP SCHEMA {schema} CASCADE')
+        with psycopg.connect(postgres_url) as admin:
+            admin.execute(f"DROP SCHEMA {schema} CASCADE")
 
 
 @pytest_asyncio.fixture
@@ -173,7 +167,7 @@ async def db_session(isolated_application_state):
 
 @pytest_asyncio.fixture(scope="session", loop_scope="session", autouse=True)
 async def close_shared_database_after_suite():
-    """Release the application's shared SQLite worker before pytest exits."""
+    """Close the shared database pool before pytest exits."""
     yield
     from app.db import db
 
@@ -206,7 +200,7 @@ def pytest_runtest_setup(item: pytest.Item) -> None:
 @pytest_asyncio.fixture
 async def temp_db_path(tmp_path):
     """Временная БД для изолированных тестов."""
-    return tmp_path / "isolated.db"
+    return tmp_path
 
 
 @pytest_asyncio.fixture

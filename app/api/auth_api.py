@@ -8,7 +8,7 @@ import logging
 import os
 import re
 import secrets
-import sqlite3
+import psycopg
 import time
 from dataclasses import dataclass
 from datetime import timedelta
@@ -250,11 +250,8 @@ async def require_web_session(
         raise _auth_http_error(exc) from exc
     try:
         await record_user_activity(auth_service.database, int(user["id"]), "site")
-    except sqlite3.OperationalError as exc:
-        # Activity metrics must not turn a valid session into an HTTP 500.
-        if getattr(exc, "sqlite_errorcode", 0) & 0xff not in {sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED}:
-            raise
-        logger.warning("Site activity skipped because SQLite is busy")
+    except psycopg.errors.LockNotAvailable:
+        logger.warning("Site activity skipped after a PostgreSQL lock timeout")
     from_cookie = bearer_token is None
     if from_cookie and request.method.upper() not in {"GET", "HEAD", "OPTIONS"}:
         validate_request_origin(request)

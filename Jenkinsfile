@@ -42,6 +42,14 @@ pipeline {
         stage('Isolated startup check') {
             steps { sh 'bash "$CI_SCRIPTS/run-ci.sh" smoke' }
         }
+        stage('Playwright') {
+            options { timeout(time: 20, unit: 'MINUTES') }
+            steps {
+                sh 'bash "$CI_SCRIPTS/run-ci.sh" playwright'
+                script { env.PLAYWRIGHT_OK = 'yes' }
+            }
+            post { always { junit allowEmptyResults: false, testResults: 'reports/playwright.xml' } }
+        }
         stage('Deploy verified image') {
             when {
                 allOf {
@@ -56,6 +64,7 @@ pipeline {
             }
             steps {
                 script {
+                    if (env.PLAYWRIGHT_OK != 'yes') { error('Playwright did not complete successfully') }
                     def candidate = sh(returnStdout: true, script: 'bash "$CI_SCRIPTS/run-ci.sh" publish').trim()
                     if (candidate == 'superseded') {
                         writeFile file: 'reports/deployment.json', text: '{"status":"superseded"}'

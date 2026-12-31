@@ -13,18 +13,26 @@
     "test:mutations": "node ../scripts/check-test-mutations.mjs",
     "check:budget": "node ../scripts/check-front-budget.mjs dist",
     "lint": "eslint .",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test:e2e": "playwright test --project=chromium",
+    "test:e2e:ui": "playwright test --ui --project=chromium",
+    "test:e2e:watch": "playwright test --headed --workers=1 --project=chromium",
+    "test:e2e:all": "playwright test --project=chromium --project=webkit",
+    "test:e2e:chrome": "playwright test --project=chrome",
+    "test:e2e:install": "playwright install chromium webkit",
+    "test:e2e:report": "playwright show-report ../.tmp/playwright/report"
   },
   "dependencies": {
+    "chart.js": "^4.4.6",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
-    "chart.js": "^4.4.6",
     "react-router-dom": "^7.6.0",
     "styled-components": "^6.3.8",
     "three": "^0.186.1"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.1",
+    "@playwright/test": "1.65.1",
     "@types/node": "^24.10.1",
     "@types/react": "^19.2.5",
     "@types/react-dom": "^19.2.3",

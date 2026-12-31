@@ -53,7 +53,7 @@ async def generate(body: GenerateRequest,
                    admin: AdminContext = Depends(require_admin_session)):
     now = time.time()
     async with db.transaction() as conn:
-        # Shared SQLite check serializes generation requests even across web workers.
+        # Shared PostgreSQL check serializes generation requests even across web workers.
         existing = await (await conn.execute("SELECT id FROM prediction_analytics WHERE (status='pending' OR (created_at>? AND status='ready')) AND season=? AND round=? AND session=? LIMIT 1", (now - 300, body.season, body.round, body.session))).fetchone()
         if existing:
             return {"id": existing["id"]}

@@ -1,7 +1,7 @@
 """Post-race text journal from race control, position changes and pit stops.
 
 The background job shares the prediction adapter's OpenF1 request limiter. Public
-readers only use SQLite. This module never changes prediction facts or scores.
+readers only use PostgreSQL. This module never changes prediction facts or scores.
 """
 import asyncio
 import hashlib
@@ -9,7 +9,7 @@ import logging
 import re
 from datetime import datetime, timedelta, timezone
 
-import aiosqlite
+import psycopg
 
 from app.services import recap_news as news
 from app.services.prediction_race_facts import (
@@ -304,7 +304,7 @@ async def public_chronicle(season, round_num):
         return [{"title": display_title(row["title"]), "url": row["url"], "publisher": "OpenF1",
                  "published_at": datetime.fromtimestamp(row["published"], timezone.utc).isoformat()}
                 for row in select_events(valid)]
-    except aiosqlite.Error:
+    except psycopg.Error:
         logger.warning("Race chronology unavailable; retained statistical recap")
         return []
 
@@ -323,7 +323,7 @@ async def public_highlight_candidates(season, round_num):
                  'title': display_title(row['title']), 'publisher':'OpenF1',
                  'published_at':datetime.fromtimestamp(row['published'], timezone.utc).isoformat()}
                 for row in rows if news.canonical_url(row['url'], news.FEED_BY_ID[SOURCE])]
-    except aiosqlite.Error:
+    except psycopg.Error:
         return []
 
 
@@ -342,7 +342,7 @@ async def public_commentary(season, round_num):
                 'entries': [{'title': display_title(row['title']), 'url': row['url'],
                              'published_at': datetime.fromtimestamp(row['published'], timezone.utc).isoformat()}
                             for row in rows if news.canonical_url(row['url'], news.FEED_BY_ID[SOURCE])]}
-    except aiosqlite.Error:
+    except psycopg.Error:
         return {'status': 'waiting', 'entries': []}
 
 

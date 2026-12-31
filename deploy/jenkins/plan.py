@@ -15,6 +15,8 @@ def classify(paths):
             continue
         if path in {'Jenkinsfile', 'deploy/vps/jenkins/Jenkinsfile', 'deploy/vps/host_metrics.py'} or path.startswith('deploy/jenkins/'):
             areas.add('ci')
+        elif path in {'front/playwright.config.mjs', 'scripts/qa_web.py'} or path.startswith('front/e2e/'):
+            areas.add('e2e')
         elif path == 'tests/navigation.test.mjs' or path.startswith(('front/tests/', 'race-game/tests/')):
             areas.add('web-tests')
         elif path.startswith(('front/src/', 'front/public/', 'race-game/src/')) or path in {'front/index.html', 'race-game/index.html'}:
@@ -31,6 +33,10 @@ def classify(paths):
         return 'docs'
     if areas == {'ci'}:
         return 'ci'
+    if areas == {'e2e'}:
+        return 'e2e'
+    if areas & {'web', 'backend'}:
+        areas.discard('e2e')  # Both application scopes already run the browser suite.
     if areas <= {'web', 'web-tests'}:
         return 'web' if 'web' in areas else 'web-tests'
     if areas <= {'backend', 'python-tests'}:

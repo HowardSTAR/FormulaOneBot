@@ -29,7 +29,7 @@ restrict,command="/usr/bin/env -i HOME=/root PATH=/usr/local/bin:/usr/bin:/bin W
   при изменениях. Ручной запуск выполняет только сборку и проверки.
 - Один executor, очередь сборок, последние 10 прогонов и отчётов.
 - Checkout → Docker build → lint и frontend/game tests → pytest →
-  изолированный health check. Только для запуска после push далее выполняются
+  изолированный health check → Playwright в Chromium и WebKit. Только для запуска после push далее выполняются
   развёртывание и публичный health check.
 - Развёртывается тот же образ, который прошёл проверки. Ошибка любой проверки
   пропускает обновление приложения. Устаревший commit не развёртывается.
@@ -41,6 +41,14 @@ restrict,command="/usr/bin/env -i HOME=/root PATH=/usr/local/bin:/usr/bin:/bin W
 - Тесты используют отдельную БД и фиктивный Telegram token.
 - Серверный набор запускается с `--live`: включены проверки настоящих FastF1
   и OpenF1. Они только читают API и не меняют результаты или рассылки.
+
+### Playwright перед публикацией
+
+Оба Jenkinsfile требуют успешного этапа Playwright до `publish`. На VPS этап обязателен и для изменений только в бэкенде. Правки только в `front/e2e/`, `front/playwright.config.mjs` или `scripts/qa_web.py` запускают сборку образа и Playwright без выпуска. Ручной полный прогон на VPS учитывает параметр `DEPLOY`.
+
+Команда `bash "$CI_SCRIPTS/run-ci.sh" playwright` запускает тестовый HTTP-сервер внутри собранного кандидата и использует его `/app/front/dist`. В сеть одноразовой PostgreSQL с `--network none` подключаются кандидат и браузеры. Порты не публикуются. Браузерный контейнер берётся из `mcr.microsoft.com/playwright` по точной версии из `front/package.json`. Если этап frontend пропущен, зависимости ставятся отдельно по lock-файлу до запуска изолированных сервисов. На агенте нужно место под браузерный образ, сборку и артефакты.
+
+Тесты выполняются по одному, без повторных попыток. Ошибка, таймаут, пропуск, пустой отчёт или отсутствие одного из браузеров останавливают выпуск. Jenkins сохраняет `reports/playwright.xml` и каталог `reports/playwright/` даже после ошибки. [Как посмотреть видео и трассы](../../docs/qa-checklist.md#как-увидеть-действия-браузера).
 
 ## Доступ
 
@@ -67,7 +75,6 @@ override. Проверяется именно кандидат; импорт в�
 а текущий — совместимость схемы для отката. После успешной проверки дамп
 сохраняется в `/opt/f1hub/data/ci-backups/before-last-deploy.dump`.
 См. [порядок восстановления PostgreSQL](../../docs/postgresql.md).
-На установках с SQLite сохраняется `data/ci-backups/before-last-deploy.db`.
 Предыдущий образ сохраняется как formulaonebot-rollback:previous.
 Проверенный образ получает тег formulaonebot-app:latest; bot/web пересоздаются
 с --no-build --no-deps --wait, затем Nginx перечитывает адрес web.

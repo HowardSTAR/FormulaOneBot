@@ -85,8 +85,9 @@ in the build description, administrator report and archived `reports/scope.txt`.
 |---|---|---|
 | Recognized documentation only | Git diff check | No |
 | CI scripts and VPS metrics | Diff check, shell syntax and isolated CI tests with Git and Bash | No |
-| Web or game source | Image build, type and budget checks, web and game tests, isolated startup | Yes |
-| Python application source | Image build, entire Python suite with branch coverage, isolated startup | Yes |
+| Web or game source | Image build, type and budget checks, web and game tests, isolated startup, Playwright | Yes |
+| Python application source | Image build, entire Python suite with branch coverage, isolated startup, Playwright | Yes |
+| Playwright tests, configuration or test server alone | Image build and Playwright | No |
 | Only Python or web tests | Corresponding suite | No |
 | Mixed components, shared inputs, unknown paths or incomplete history | All checks | Yes |
 
@@ -106,8 +107,10 @@ Install the reviewed `deploy/jenkins/plan.py` next to `run-ci.sh` before updatin
 the VPS job. The build agent needs Python 3 and Git. The separate CI test image
 uses Python 3.11, Bash and Git. It runs without a network or a Docker socket.
 The rootless builder reuses one npm download cache, `f1hub-ci-npm`. Both projects
-still install from their own lockfile with `npm ci`. Passing SQLite test fixtures
-are discarded promptly from a per-run temporary filesystem capped at 192 MiB.
+still install from their own lockfile with `npm ci`. Server tests use temporary
+PostgreSQL schemas. Playwright runs Chromium and WebKit against the candidate
+bundle and a separate disposable PostgreSQL container. Both browser projects
+must pass before publishing. See [recordings and traces](../../docs/qa-checklist.md#как-увидеть-действия-браузера).
 
 ### Single-host agents
 

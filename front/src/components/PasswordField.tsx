@@ -30,7 +30,7 @@ export function PasswordField({ label, id, disabled, racer = false, onChange, on
         }}
         spellCheck={false} autoCapitalize="none" autoCorrect="off" />
       <button type="button" disabled={disabled} aria-controls={inputId} aria-pressed={visible}
-        aria-label={`${visible ? 'Скрыть пароль' : 'Показать пароль'}: ${label}`}
+        aria-label={`${visible ? translatePage('Скрыть пароль') : translatePage('Показать пароль')}: ${label}`}
         onClick={() => { setVisible(value => !value); input.current?.focus({ preventScroll: true }); }}>
         {visible ? translatePage("Скрыть") : translatePage("Показать")}
       </button>

@@ -18,7 +18,7 @@ x-app-common: &app-common
     FRONTEND_VARIANT: legacy
     APP_ENV: production
     AUTH_COOKIE_SECURE: "true"
-    DATABASE_PATH: /app/data/bot.db
+    APP_DATA_DIR: /app/data
     DATABASE_AUTO_MIGRATE: "false"
     BACKUP_DIR: /app/data/backups
     BACKUP_KEEP: ${BACKUP_KEEP:-3}
@@ -79,7 +79,7 @@ services:
       redis:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "python", "-c", "import sys; from app.db import DB_PATH; from app.services.operations import component_ready; sys.exit(0 if component_ready(DB_PATH, 'bot') else 1)"]
+      test: ["CMD", "python", "-c", "import sys; from app.services.operations import component_ready; sys.exit(0 if component_ready(None, 'bot') else 1)"]
       interval: 30s
       timeout: 5s
       retries: 3

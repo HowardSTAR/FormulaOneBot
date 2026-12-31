@@ -27,7 +27,7 @@ async def test_backup_ssh_and_scp_never_open_an_interactive_console(monkeypatch,
     monkeypatch.setattr(backup_pull.subprocess, 'run', capture)
     remote = backup_pull.SSH('user@example.test', '/backups')
     assert remote.command('print("ok")') == '[]'
-    remote.download('backup.db.gz', tmp_path/'backup.db.gz')
+    remote.download('backup.dump', tmp_path/'backup.dump')
     assert [command[0] for command, _ in calls] == ['ssh', 'scp']
     for command, options in calls:
         assert 'BatchMode=yes' in command
@@ -44,13 +44,12 @@ async def fetch(database, key='recover'):
     return dict(await (await database.conn.execute('SELECT * FROM prediction_analytics WHERE id=?',(key,))).fetchone())
 
 
-@pytest.mark.sqlite
 async def test_existing_database_upgrades_without_rewriting_data(tmp_path):
-    from app.migrations.legacy import initialize_legacy_schema
-    database = Database(tmp_path/'old.db')
+
+    database = Database(tmp_path)
     await database.connect()
     try:
-        await initialize_legacy_schema(database.conn)
+        await database.init_tables()
         await forecast_row(database)
         await database.init_tables()
         await database.init_tables()
@@ -62,10 +61,9 @@ async def test_existing_database_upgrades_without_rewriting_data(tmp_path):
         await database.close()
 
 
-@pytest.mark.sqlite
 async def test_runtime_requires_migration_in_production(tmp_path, monkeypatch):
     monkeypatch.setenv('DATABASE_AUTO_MIGRATE','false')
-    database = Database(tmp_path/'empty.db')
+    database = Database(tmp_path)
     try:
         with pytest.raises(RuntimeError,match='app.migrate'):
             await database.initialize()
@@ -172,34 +170,44 @@ async def test_frozen_forecast_closes_after_session_start_without_new_network(db
     prepare.assert_not_awaited()
 
 
-@pytest.mark.sqlite
-async def test_server_retention_is_bounded_even_when_mac_is_offline(db_session, monkeypatch, tmp_path):
-    monkeypatch.setenv('BACKUP_DIR',str(tmp_path/'backups'))
-    monkeypatch.delenv('BACKUP_KEEP', raising=False)
-    await forecast_row(db_session)
-    first, second, third = [await asyncio.to_thread(backup.create_backup) for _ in range(3)]
+def publish_dump(directory):
+    directory.mkdir(parents=True, exist_ok=True)
+    from datetime import datetime, timezone
+    path = directory / datetime.now(timezone.utc).strftime('backup_%Y%m%dT%H%M%S%fZ.dump')
+    path.write_bytes(b"PGDMP" + bytes(range(256)) * 3)
+    info = dict(name=path.name, verified=True, bytes=path.stat().st_size,
+                sha256=backup_pull.digest(path), created=time.time())
+    path.with_suffix(".json").write_text(json.dumps(info))
+    return info
+
+
+def test_worker_checks_published_dump_and_replication(monkeypatch, tmp_path):
+    monkeypatch.setenv("BACKUP_DIR", str(tmp_path))
     directory = backup.backup_directory()
-    assert len(list(directory.glob('backup_*.db.gz'))) == 3
-    backup.verify_backup(directory/first['name'])
-    fourth = await asyncio.to_thread(backup.create_backup)
-    assert not (directory/first['name']).exists()
-    assert not (directory/first['name']).with_suffix('.json').exists()
-    assert sorted(p.name for p in directory.glob('*.gz')) == [second['name'], third['name'], fourth['name']]
-    assert backup.backup_status()['pending_replication'] == 3
-    (directory/second['name']).with_suffix('.replicated').write_text(second['sha256'])
-    assert backup.clean_old_backups(2) == 1
-    assert not list(directory.glob('*.replicated'))
+    with pytest.raises(RuntimeError, match="Missing"):
+        backup.create_backup()
+    info = publish_dump(directory)
+    assert backup.create_backup() == info
+    assert backup.backup_status()["pending_replication"] == 1
+    (directory/info["name"]).with_suffix(".replicated").write_text(info["sha256"])
+    assert backup.backup_status()["pending_replication"] == 0
 
 
-@pytest.mark.sqlite
-async def test_backup_verification_failure_does_not_publish_snapshot(db_session,monkeypatch,tmp_path):
-    monkeypatch.setenv('BACKUP_DIR',str(tmp_path/'backups'))
-    def fail(path):
-        raise RuntimeError('restore failed')
-    monkeypatch.setattr(backup,'verify_backup',fail)
-    with pytest.raises(RuntimeError):
-        await asyncio.to_thread(backup.create_backup)
-    assert not list(backup.backup_directory().glob('backup_*'))
+@pytest.mark.parametrize("error", ["expired", "corrupt", "unverified"])
+def test_worker_rejects_bad_dump(monkeypatch, tmp_path, error):
+    monkeypatch.setenv("BACKUP_DIR", str(tmp_path))
+    directory = backup.backup_directory()
+    info = publish_dump(directory)
+    path = directory/info["name"]
+    if error == "expired":
+        info["created"] -= 37 * 3600
+    elif error == "unverified":
+        info["verified"] = False
+    else:
+        path.write_bytes(b"bad")
+    path.with_suffix(".json").write_text(json.dumps(info))
+    with pytest.raises(RuntimeError, match="stale or damaged"):
+        backup.create_backup()
 
 
 class Remote:
@@ -219,17 +227,16 @@ class Remote:
         self.acknowledged.append((name,digest))
 
 
-@pytest.mark.sqlite
 async def test_mac_rotates_only_published_snapshots(db_session, monkeypatch, tmp_path):
     server, mac = tmp_path/'server', tmp_path/'mac'
     mac.mkdir()
     monkeypatch.setattr(backup_pull, 'MAC_BACKUPS', mac)
     monkeypatch.setenv('BACKUP_DIR', str(server))
-    other = mac/'backup_personal.db.gz'
+    other = mac/'backup_personal.dump'
     other.write_bytes(b'other')
     snapshots = []
     for _ in range(6):
-        manifest = await asyncio.to_thread(backup.create_backup)
+        manifest = publish_dump(server)
         snapshots.append(manifest['name'])
         assert backup_pull.sync(Remote(server, manifest), mac) == 1
     assert sorted(p.name for p in mac.iterdir() if backup_pull.NAME.fullmatch(p.name)) == snapshots[-5:]
@@ -237,10 +244,9 @@ async def test_mac_rotates_only_published_snapshots(db_session, monkeypatch, tmp
     assert other.read_bytes() == b'other'
 
 
-@pytest.mark.sqlite
 async def test_corrupt_retained_backup_blocks_rotation(db_session, monkeypatch, tmp_path):
     monkeypatch.setenv('BACKUP_DIR', str(tmp_path))
-    first, last = [await asyncio.to_thread(backup.create_backup) for _ in range(2)]
+    first, last = [publish_dump(tmp_path) for _ in range(2)]
     path = tmp_path/last['name']
     path.write_bytes(b'x' * path.stat().st_size)
     with pytest.raises(ValueError, match='checksum'):
@@ -248,10 +254,9 @@ async def test_corrupt_retained_backup_blocks_rotation(db_session, monkeypatch, 
     assert (tmp_path/first['name']).exists()
 
 
-@pytest.mark.sqlite
 async def test_offline_pc_waits_then_transfers_and_lost_ack_does_not_redownload(db_session,monkeypatch,tmp_path):
     monkeypatch.setenv('BACKUP_DIR',str(tmp_path/'server'))
-    manifest = await asyncio.to_thread(backup.create_backup)
+    manifest = publish_dump(backup.backup_directory())
     remote = Remote(backup.backup_directory(),manifest)
     destination = tmp_path/'offline-drive'
     assert backup_pull.sync(remote,destination) == 0
@@ -266,7 +271,7 @@ async def test_offline_pc_waits_then_transfers_and_lost_ack_does_not_redownload(
 def test_corrupt_transfer_is_not_acknowledged(tmp_path):
     server,destination = tmp_path/'server',tmp_path/'pc'
     server.mkdir(); destination.mkdir()
-    name='backup_20261020T120000000000Z.db'
+    name='backup_20261020T120000000000Z.dump'
     (server/name).write_bytes(b'invalid database')
     manifest={'name':name,'sha256':backup_pull.digest(server/name),'bytes':16,'verified':True}
     remote=Remote(server,manifest)
@@ -277,7 +282,7 @@ def test_corrupt_transfer_is_not_acknowledged(tmp_path):
 
 async def test_worker_status_detects_stale_process_and_job_failures(db_session,monkeypatch):
     await operations.component('worker','test-instance',starting=True)
-    assert operations.worker_ready(db_session.db_path)
+    assert operations.worker_ready()
     await operations.register_job('fixture',5)
     async def fail():
         raise ValueError('provider secret')
@@ -288,7 +293,7 @@ async def test_worker_status_detects_stale_process_and_job_failures(db_session,m
     assert 'provider secret' not in json.dumps(result)
     await db_session.conn.execute('UPDATE runtime_components SET heartbeat=?',(time.time()-100,))
     await db_session.conn.commit()
-    assert not operations.worker_ready(db_session.db_path)
+    assert not operations.worker_ready()
     assert not (await operations.status())['worker_healthy']
 
 

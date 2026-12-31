@@ -44,7 +44,7 @@ if os.environ['FAIL'] in args:
 
     def test_smoke_checks_prepared_postgres(self):
         seed, app = [call for call in self.stage('smoke') if 'test:71' in call]
-        self.assertIn('transfer(src, dsn())', seed[-1])
+        self.assertEqual(seed[-4:], ['python', '-m', 'app.migrate', '--init'])
         self.assertIn('TT_DATABASE=postgres', app)
         self.assertIn('TT_POSTGRES_URL=postgresql://tt_test@127.0.0.1:5432/tt_test', app)
 

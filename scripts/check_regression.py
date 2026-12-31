@@ -22,7 +22,7 @@ def main():
     reports = ROOT / ".tmp/code-optimization"
     reports.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="f1hub-regression-") as directory:
-        environment = {**os.environ, "BOT_TOKEN": "123456:TEST", "DATABASE_PATH": str(Path(directory) / "test.db"),
+        environment = {**os.environ, "BOT_TOKEN": "123456:TEST", "APP_DATA_DIR": directory,
                        "ADMIN_EMAIL": "admin@example.test", "ADMIN_TELEGRAM_ID": "999001", "RUN_LIVE_PREDICTION_APIS": "0"}
         checks = [(ROOT, [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider",
                            "--ignore=tests/test_prediction_api_sources_live.py", f"--junitxml={reports / 'regression.xml'}"])]

@@ -1,7 +1,9 @@
 # Локальный запуск сайта TurboTears
 
 Эта инструкция запускает только сайт и API с данными Formula 1. Telegram-бот,
-`BOT_TOKEN`, Docker и Redis для этого не нужны.
+`BOT_TOKEN` и Redis для этого не нужны. Нужна доступная PostgreSQL 17.
+Настройте подключение по [инструкции](docs/postgresql.md) после установки зависимостей Python.
+Для Playwright достаточно работающего Docker и [подготовки тестов](docs/qa-checklist.md).
 
 ## Что будет запущено
 
@@ -198,7 +200,7 @@ docker compose -f docker-compose-build.yml logs --tail=100 web bot nginx
 
 `/health` должен вернуть `{"status":"ok","database":"ready"}`, а гостевой
 `/api/auth/me` — ожидаемый `401`. Для обновления кода повторите `build --pull` и
-`up -d --remove-orphans`; SQLite и Redis сохраняются в volumes/bind mounts.
+`up -d --remove-orphans`. Постоянный том PostgreSQL управляется отдельно.
 
 Реальная проверка обоих шаблонов Yandex Postbox из production-контейнера:
 
@@ -213,10 +215,4 @@ docker compose -f docker-compose-build.yml run --rm web \
 переключите `.env` на `EMAIL_DELIVERY_MODE=yandex_postbox_api` и используйте
 статический ключ доступа, описанный выше.
 
-Перед обновлением сервера сделайте резервную копию базы:
-
-```bash
-docker compose -f docker-compose-build.yml stop bot web
-cp data/bot.db "data/bot.db.backup-$(date +%Y%m%d-%H%M%S)"
-docker compose -f docker-compose-build.yml start web bot
-```
+Перед обновлением сервера создайте и проверьте [резервную копию PostgreSQL](docs/postgresql.md).

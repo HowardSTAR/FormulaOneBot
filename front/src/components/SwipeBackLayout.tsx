@@ -26,9 +26,12 @@ export function SwipeBackLayout() {
   const { t } = useLanguage();
   const navigate = useNavigate();
   const location = useLocation();
-  useEffect(() => bindTelegramBack(location.pathname !== '/' || !!location.search, () => {
+  const goBack = useCallback(() => {
+    if (!document.dispatchEvent(new Event('turbotears-back', {cancelable: true}))) return;
     if (Number(window.history.state?.idx) > 0) navigate(-1); else navigate('/');
-  }), [navigate, location.pathname, location.search]);
+  }, [navigate]);
+  useEffect(() => bindTelegramBack(location.pathname !== '/' || !!location.search, goBack),
+    [goBack, location.pathname, location.search]);
   const startX = useRef(0);
   const startY = useRef(0);
   const tracking = useRef(false);
@@ -77,10 +80,10 @@ export function SwipeBackLayout() {
       tracking.current = false;
       if (deltaX >= SWIPE_THRESHOLD && location.pathname !== "/") {
         hapticImpact("light");
-        if (Number(window.history.state?.idx) > 0) navigate(-1); else navigate('/');
+        goBack();
       }
     },
-    [navigate, location.pathname]
+    [goBack, location.pathname]
   );
 
   const routeKey =

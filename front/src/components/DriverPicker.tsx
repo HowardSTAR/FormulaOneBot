@@ -17,6 +17,8 @@ export function DriverPicker({ drivers, value, season, label, disabled, onChange
 }) {
   const { t: translatePage } = usePageLanguage();
   const [open, setOpen] = useState(false);
+  // A deadline may pass while the panel is still open.
+  if (open && disabled) setOpen(false);
   const [search, setSearch] = useState("");
   const [position, setPosition] = useState({ top: 0, left: 0, width: 360, maxHeight: 500 });
   const trigger = useRef<HTMLButtonElement>(null);
@@ -42,12 +44,22 @@ export function DriverPicker({ drivers, value, season, label, disabled, onChange
     // Keep the mobile keyboard closed until the user taps search.
     if (window.matchMedia("(min-width: 701px)").matches) input.current?.focus();
     else panel.current?.focus();
+    const dismiss = (event: Event) => {
+      event.preventDefault();
+      setOpen(false);
+    };
+    document.addEventListener("turbotears-back", dismiss);
     window.addEventListener("resize", update);
-    return () => { document.body.style.overflow = previous; window.removeEventListener("resize", update); triggerElement.focus(); };
+    return () => {
+      document.body.style.overflow = previous;
+      document.removeEventListener("turbotears-back", dismiss);
+      window.removeEventListener("resize", update);
+      triggerElement.focus();
+    };
   }, [open]);
   const close = () => setOpen(false);
   return <div className={`driver-picker${variant === 'slot' ? ' driver-picker--slot' : ''}`}>
-    <button type="button" ref={trigger} className="driver-picker-trigger" aria-label={`${label}: ${selected?.name || value || "Выберите пилота"}`}
+    <button type="button" ref={trigger} className="driver-picker-trigger" aria-label={`${label}: ${selected?.name || value || translatePage("Выберите пилота")}`}
       data-team={variant === 'slot' && selected?.constructorName ? homeTeamIdentity('', selected.constructorName) : undefined}
       data-filled={variant === 'slot' && Boolean(value) || undefined}
       aria-haspopup="dialog" aria-expanded={open} disabled={disabled} onClick={() => { setSearch(""); setOpen(true); }}>

@@ -1,6 +1,5 @@
 """Daily encrypted TurboTears recovery copies for macOS and Windows."""
 import argparse
-from contextlib import closing
 from datetime import date, datetime, time
 import errno
 import gzip
@@ -14,7 +13,6 @@ import plistlib
 import re
 import shlex
 import shutil
-import sqlite3
 import subprocess
 import tarfile
 import time as clock
@@ -74,12 +72,12 @@ def category(error):
 
 def check_snapshot(stream, work):
     """Read only the two expected regular files. Never unpack paths or execute archive content."""
-    snapshot = work / "snapshot.db"
+    snapshot = work / "snapshot.dump"
     info = None
     with gzip.GzipFile(fileobj=stream, mode="rb") as decoded:
         with tarfile.open(fileobj=decoded, mode="r|") as archive:
             for entry in archive:
-                if entry.name not in {"backup-info.json", "f1hub/data/bot.db", "f1hub/data/bot.dump"}:
+                if entry.name not in {"backup-info.json", "f1hub/data/bot.dump"}:
                     continue
                 if not entry.isfile():
                     raise BackupError("invalid_archive")
@@ -88,10 +86,9 @@ def check_snapshot(stream, work):
                         if info is not None or not 0 < entry.size <= 65536:
                             raise BackupError("invalid_manifest")
                         info = json.load(member)
-                        if not isinstance(info, dict) or info.get("format") not in (1, 2):
+                        if not isinstance(info, dict) or info.get("format") != 2:
                             raise BackupError("invalid_manifest")
                     else:
-                        dump = entry.name.endswith(".dump")
                         if snapshot.exists() or entry.size < 512:
                             raise BackupError("invalid_snapshot")
                         with snapshot.open("xb") as writer:
@@ -108,23 +105,11 @@ def check_snapshot(stream, work):
     except (ValueError, KeyError, TypeError, OverflowError):
         raise BackupError("invalid_manifest") from None
     with snapshot.open("rb") as header:
-        if info["format"] == 2:
-            if not dump or header.read(5) != b"PGDMP" or info.get("postgres_checks") != ["pg_restore"]:
-                raise BackupError("invalid_snapshot")
-            header.seek(0)
-            if hashlib.file_digest(header, "sha256").hexdigest() != info.get("sha256"):
-                raise BackupError("invalid_snapshot")
-            return
-        if dump or header.read(16) != b"SQLite format 3\0":
+        if header.read(5) != b"PGDMP" or info.get("postgres_checks") != ["pg_restore"]:
             raise BackupError("invalid_snapshot")
-    with closing(sqlite3.connect(snapshot.as_uri() + "?mode=ro&immutable=1", uri=True)) as source:
-        with closing(sqlite3.connect(work / "restored.db")) as restored:
-            restored.execute("PRAGMA trusted_schema=OFF")
-            source.backup(restored)
-            if restored.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
-                raise BackupError("sqlite_integrity")
-            if restored.execute("PRAGMA foreign_key_check").fetchone() is not None:
-                raise BackupError("sqlite_foreign_keys")
+        header.seek(0)
+        if hashlib.file_digest(header, "sha256").hexdigest() != info.get("sha256"):
+            raise BackupError("invalid_snapshot")
 
 
 def expand(value):
@@ -226,13 +211,11 @@ class Backup:
                 stream.seek(0)
                 try:
                     check_snapshot(stream, work)
-                except sqlite3.Error:
-                    raise BackupError("sqlite_restore") from None
                 except (tarfile.TarError, gzip.BadGzipFile, zlib.error, EOFError, ValueError):
                     raise BackupError("invalid_archive") from None
         STATE.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.verification_stamp.touch()
-        logging.info("Local SQLite restore check passed device=%s", self.device)
+        logging.info("Local PostgreSQL dump verification passed device=%s", self.device)
 
     @property
     def verification_stamp(self):
@@ -382,7 +365,7 @@ def main():
                 print("External backup is within the 36-hour window.")
             elif args.action == "verify-latest":
                 backup.verify_latest()
-                print("SQLite restore check passed.")
+                print("PostgreSQL dump verification passed.")
             else:
                 backup.pull()
     except (OSError, KeyError, TypeError, ValueError, RuntimeError, subprocess.SubprocessError) as error:

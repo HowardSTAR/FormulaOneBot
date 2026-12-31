@@ -117,7 +117,7 @@ async def test_settlement(db_session, first_loses):
 
 
 async def test_noop_changes_and_immutable_ledger(db_session):
-    import sqlite3
+    import psycopg
 
     from app.services import coins
     from app.services import prediction_service as service
@@ -141,14 +141,13 @@ async def test_noop_changes_and_immutable_ledger(db_session):
     assert await order() == [2, 1]
     await service.score_prediction_round(2031, 1, "GP", picks())
     assert (await coins.balance(db_session.conn, 2))["balance"] == 26
-    with pytest.raises(sqlite3.IntegrityError):
+    with pytest.raises(psycopg.IntegrityError):
         async with db_session.transaction() as conn:
             await conn.execute("DELETE FROM tt_ledger")
 
-    with pytest.raises(sqlite3.IntegrityError):
+    with pytest.raises(psycopg.IntegrityError):
         async with db_session.transaction() as conn:
-            await conn.execute("INSERT INTO tt_ledger SELECT * FROM tt_ledger ON CONFLICT (id) DO UPDATE SET amount=0"
-                               if db_session.postgres else "INSERT OR REPLACE INTO tt_ledger SELECT * FROM tt_ledger")
+            await conn.execute("INSERT INTO tt_ledger SELECT * FROM tt_ledger ON CONFLICT (id) DO UPDATE SET amount=0")
 
 
 async def test_concurrent_shop(db_session):
@@ -339,43 +338,19 @@ async def test_privacy_of_stage_answers(api_client, db_session):
     assert (await api_client.get(url)).status_code == 404
 
 
-@pytest.mark.sqlite
-async def test_migrate_populated_v8_without_touching_scores(tmp_path):
-    from app.db import Database
-    from app.migrations import require_current
-
-    database = Database(tmp_path / "existing.db")
-    await database.connect()
-    try:
-        # Minimal old-schema rows exercise the actual ordered migration, including reruns.
-        conn = database.conn
-        await conn.executescript("""
-            CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY, applied_at REAL);
-            INSERT INTO schema_migrations VALUES(1,0),(2,0),(3,0),(4,0),(5,0),(6,0),(7,0),(8,0);
-            CREATE TABLE users(id INTEGER PRIMARY KEY);
-            INSERT INTO users VALUES(765);
-            CREATE TABLE prediction_round_results(season,round);
-            INSERT INTO prediction_round_results VALUES(2030,7);
-            CREATE TABLE race_predictions(season,round,user_id,points);
-            INSERT INTO race_predictions VALUES(2030,7,765,34),(2030,8,765,NULL);
-            CREATE TABLE ui_events(event_id TEXT PRIMARY KEY);
-            CREATE TABLE telegram_deliveries(next_attempt,error);
-            CREATE TABLE web_push_subscriptions(user_id);
-        """)
-        for _ in range(2):
-            await database.init_tables()
-            await require_current(conn)
-            assert (await one(conn, "SELECT guide_status FROM fan_preferences WHERE user_id=765"))[
-                0
-            ] == "existing"
-            assert (await one(conn, "SELECT count(*) FROM tt_rounds WHERE policy IS NULL"))[0] == 2
-            assert not await one(conn, "SELECT 1 FROM tt_ledger")
-            assert [
-                tuple(r)
-                for r in await conn.execute_fetchall("SELECT * FROM race_predictions ORDER BY round")
-            ] == [(2030, 7, 765, 34), (2030, 8, 765, None)]
-    finally:
-        await database.close()
+async def test_reopening_existing_database_preserves_scores_and_inventory(db_session):
+    from app.services import prediction_service as service
+    await users(db_session)
+    await service.save_prediction_profile(1, "Pilot")
+    await service.save_user_prediction(1, 2030, 7, picks())
+    await service.score_prediction_round(2030, 7, "Race", picks())
+    before = await service.get_user_prediction(1, 2030, 7)
+    assert before["points"] > 0
+    count = await one(db_session.conn, "SELECT COUNT(*) FROM tt_items")
+    for _ in range(2):
+        await db_session.init_tables()
+        assert await service.get_user_prediction(1, 2030, 7) == before
+        assert await one(db_session.conn, "SELECT COUNT(*) FROM tt_items") == count
 
 
 async def test_streak_and_rolling_back_duplicate_events(db_session):
@@ -453,3 +428,58 @@ async def test_collection_repeat_and_equipment_visibility(db_session):
     assert (await shop.personal(conn, 1))["theme"] == themes[1]["color"]
     await shop.change(1, themes[1]["id"], "remove", 1, "second")
     assert "theme" not in await shop.personal(conn, 1)
+
+
+async def test_ticket_photo_from_bot_and_admin_reply_on_site(db_session, api_client, app_with_overrides):
+    import base64
+    import io
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from PIL import Image
+    from app.api.auth_api import require_hybrid_user_id
+    from app.db import get_or_create_user
+    from app.handlers import tickets
+
+    user = await get_or_create_user(999888)
+    admin = await get_or_create_user(999889)
+    other = await get_or_create_user(999890)
+    async with db_session.transaction() as conn:
+        await conn.execute("UPDATE users SET role='admin' WHERE id=?", (admin,))
+    photo = io.BytesIO()
+    Image.new("RGB", (18, 19)).save(photo, format="PNG")
+    photo.seek(0)
+    message = SimpleNamespace(
+        text=None, caption="QA photo", photo=[SimpleNamespace(file_size=len(photo.getvalue()))],
+        bot=SimpleNamespace(download=AsyncMock(return_value=photo)), reply=AsyncMock(),
+        chat=SimpleNamespace(id=999888), message_id=15, answer=AsyncMock(),
+    )
+    route = dict(uid=user, staff=0, ticket=0, action="post", category="bug", revision=0)
+    message.bot.download.side_effect = [io.BytesIO(), photo]
+    await tickets.reply(message, route)
+    message.reply.assert_not_called()
+    assert "вложение" in message.answer.call_args.args[0]
+    await tickets.reply(message, route)
+    confirm = message.reply.call_args.kwargs["reply_markup"].inline_keyboard[0][0]
+    await tickets.dispatch(message, user, ["confirm", confirm.callback_data.split(":")[-1]], "qa-confirm")
+    root = "/api/hub/tickets"
+    overrides = app_with_overrides.dependency_overrides
+    overrides[require_hybrid_user_id] = lambda: user
+    tid = (await api_client.get(root)).json()["items"][0]["id"]
+    url = f"{root}/{tid}"
+    first = (await api_client.get(url)).json()["posts"][0]
+    image = f"{url}/{first['id']}"
+    expected = desk.attachment(photo.getvalue())
+    assert base64.b64decode((await api_client.get(image)).json()["data"]) == expected
+    overrides[require_hybrid_user_id] = lambda: other
+    assert (await api_client.get(image)).status_code == 404
+    assert (await api_client.get(url + "?staff=true")).status_code == 403
+    overrides[require_hybrid_user_id] = lambda: admin
+    assert (await api_client.get(image + "?staff=true")).status_code == 200
+    revision = (await api_client.get(url + "?staff=true")).json()["ticket"]["revision"]
+    reply = dict(tid=tid, staff=True, nonce="qa-reply", revision=revision, body="Received")
+    for _ in range(2):
+        assert (await api_client.post(root, json=reply)).status_code == 200
+    overrides[require_hybrid_user_id] = lambda: user
+    posts = (await api_client.get(url)).json()["posts"]
+    assert [p["body"] for p in posts] == ["QA photo", "Received"]

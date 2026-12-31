@@ -6,7 +6,6 @@ TurboTears depends on third-party software and data services. This file records 
 
 - FastAPI — MIT License — <https://github.com/fastapi/fastapi>
 - Aiogram — MIT License — <https://github.com/aiogram/aiogram>
-- aiosqlite — MIT License — <https://github.com/omnilib/aiosqlite>
 - FastF1 — MIT License for the library code — <https://github.com/theOehrly/Fast-F1>
 - React and React DOM — MIT License — <https://github.com/facebook/react>
 - React Router — MIT License — <https://github.com/remix-run/react-router>

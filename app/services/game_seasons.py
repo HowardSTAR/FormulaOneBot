@@ -1,4 +1,4 @@
-"""Calendar-year rankings. SQLite stamps all three games with CURRENT_TIMESTAMP (UTC)."""
+"""Calendar-year rankings. PostgreSQL stamps all three games with CURRENT_TIMESTAMP (UTC)."""
 from datetime import datetime, timezone
 
 FIRST_SEASON = 2026

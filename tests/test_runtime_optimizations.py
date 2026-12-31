@@ -245,33 +245,29 @@ async def test_failed_redis_initialization_releases_failed_pool(monkeypatch):
 
 
 @pytest.mark.asyncio
-@pytest.mark.sqlite
-async def test_concurrent_database_connect_opens_once_with_same_pragmas(tmp_path, monkeypatch):
+async def test_concurrent_database_connect_opens_one_pool(tmp_path, monkeypatch):
     from app import db as db_module
-    original, calls = db_module.aiosqlite.connect, []
+    original, calls = db_module.postgres.pool, []
     def connect(path):
         calls.append(path)
         return original(path)
-    monkeypatch.setattr(db_module.aiosqlite, "connect", connect)
-    database = Database(tmp_path / "isolated.db")
+    monkeypatch.setattr(db_module.postgres, "pool", connect)
+    database = Database(tmp_path)
     await asyncio.gather(*(database.connect() for _ in range(20)))
     try:
         assert len(calls) == 1
-        for statement, expected in [("PRAGMA foreign_keys", 1), ("PRAGMA busy_timeout", 30000), ("PRAGMA journal_mode", "wal")]:
-            cursor = await database.conn.execute(statement)
-            assert (await cursor.fetchone())[0] == expected
+        assert (await (await database.conn.execute("SELECT 1")).fetchone())[0] == 1
     finally:
         await asyncio.gather(*(database.close() for _ in range(10)))
     assert database.conn is None
 
 
 @pytest.mark.asyncio
-@pytest.mark.sqlite
 async def test_failed_database_configuration_closes_half_open_connection(tmp_path, monkeypatch):
     from app import db as db_module
-    connection = SimpleNamespace(execute=AsyncMock(side_effect=RuntimeError("configuration")), close=AsyncMock())
-    monkeypatch.setattr(db_module.aiosqlite, "connect", AsyncMock(return_value=connection))
-    database = Database(tmp_path / "isolated.db")
+    connection = SimpleNamespace(open=AsyncMock(side_effect=RuntimeError("configuration")), close=AsyncMock())
+    monkeypatch.setattr(db_module.postgres, "pool", lambda _: connection)
+    database = Database(tmp_path)
     with pytest.raises(RuntimeError, match="configuration"):
         await database.connect()
     assert database.conn is None

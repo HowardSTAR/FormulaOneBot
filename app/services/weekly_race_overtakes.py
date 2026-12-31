@@ -161,7 +161,7 @@ async def dispatch_overtakes(bot, *, now=None):
             (current,current-COOLDOWN))).fetchone()
     if not due:
         return
-    # Resolve the destination before acquiring SQLite's writer lock.
+    # Resolve the destination before acquiring PostgreSQL's writer lock.
     track, _, _ = weekly_period(datetime.fromtimestamp(current,timezone.utc))
     keyboard = await mini_app_button(bot, 'Попробовать перебить →', '/race-game', track=track['id'],weekly=1)
     with bot_locale("en"):

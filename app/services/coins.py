@@ -105,7 +105,7 @@ async def submitted(conn, uid, season, rnd, values, sprint, title):
 async def settle(conn, season, rnd):
     from app.services.prediction_service import stage_top
 
-    if not await one(conn, "SELECT 1 FROM sqlite_master WHERE name='tt_rounds'"):
+    if not await one(conn, "SELECT 1 WHERE to_regclass('tt_rounds') IS NOT NULL"):
         return
     key = (season, rnd)
     stage = await one(conn, "SELECT * FROM tt_rounds WHERE season=? AND round=?", key)
@@ -179,7 +179,7 @@ async def settle(conn, season, rnd):
 
 
 async def round_details(conn, season, rnd, uid):
-    if not enabled("coins") or not await one(conn, "SELECT 1 FROM sqlite_master WHERE name='tt_rounds'"):
+    if not enabled("coins") or not await one(conn, "SELECT 1 WHERE to_regclass('tt_rounds') IS NOT NULL"):
         return None
     row = await one(conn, "SELECT policy,revision FROM tt_rounds WHERE season=? AND round=?", (season, rnd))
     if not row or not row["revision"]:

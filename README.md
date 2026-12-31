@@ -46,11 +46,11 @@ F1, FORMULA ONE, FORMULA 1, FIA FORMULA ONE WORLD CHAMPIONSHIP, GRAND PRIX and r
 
 ## Хранение данных
 
-На VPS и настроенной машине разработчика используется PostgreSQL 17. Схема, подключение, проверка копий, ограничения и восстановление описаны в [инструкции по PostgreSQL](docs/postgresql.md). Без конфигурации PostgreSQL чистый клон работает на SQLite.
+Приложение и автотесты работают на PostgreSQL 17. Для локального запуска настройте подключение по [инструкции](docs/postgresql.md). Без подключения запуск завершается ошибкой. Для тестов можно использовать одноразовые контейнеры Docker.
 
 ## Технологии
 
-- Python 3.11, FastAPI, Aiogram 3, PostgreSQL 17 и Psycopg 3. Для переноса и автономных тестов сохранён SQLite через aiosqlite.
+- Python 3.11, FastAPI, Aiogram 3, PostgreSQL 17 и Psycopg 3.
 - React 19, TypeScript, Vite;
 - Redis, Docker Compose, Nginx;
 - FastF1, OpenF1 и Jolpica-интеграции.
@@ -87,7 +87,9 @@ Backend:
 
 ```bash
 python -m venv .venv
-pip install -r requirements.txt
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python -m app.migrate
 python run_web.py
 ```
 
@@ -273,7 +275,15 @@ WCAG 2.2 AA — цель проверок. Автотесты и скриншо�
 
 ## Тесты
 
-Все автоматические наборы: `python scripts/run-test-suite.py --coverage`.
+[Чек-лист из 41 сценария и настройка Playwright](docs/qa-checklist.md) охватывает сайт, Telegram Mini App, бота и API. После установки зависимостей включите Docker и выполните из корня проекта
+
+```bash
+npm --prefix front run test:e2e:install
+npm --prefix front run test:e2e:all
+.tmp/qa-venv/bin/python scripts/qa_stack.py
+```
+
+Команда для модульных тестов и покрытия — `python scripts/run-test-suite.py --coverage`.
 Смена порядка: `python scripts/run-test-suite.py --seed 42`.
 Команды, техники тест-дизайна и границы проверок описаны в [docs/test-design.md](docs/test-design.md).
 

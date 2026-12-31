@@ -1,6 +1,6 @@
 """Aggregate authentication request metrics and confirmed account changes."""
 import logging
-import sqlite3
+import psycopg
 import time
 
 from app.services.social_login import ENDPOINTS, enabled
@@ -24,7 +24,7 @@ async def click(service, provider, source):
     try:
         async with service.database.transaction() as conn:
             await count(conn, provider, source)
-    except sqlite3.Error:
+    except psycopg.Error:
         logging.getLogger(__name__).warning("Could not count OAuth click")
 
 

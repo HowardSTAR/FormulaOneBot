@@ -73,7 +73,7 @@ async def confirmed_prediction(database, visitor, user_id, season, round_num):
 
 async def flush(database, session):
     from app.db import Database
-    isolated = Database(database.db_path)
+    isolated = Database(database.data_dir)
     try:
         await isolated.connect()
         await _flush(isolated, session)

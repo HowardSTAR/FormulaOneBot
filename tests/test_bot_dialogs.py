@@ -1,4 +1,4 @@
-"""Regression cases for Telegram updates with fake transport and a temporary SQLite."""
+"""Regression cases for Telegram updates with fake transport and a temporary PostgreSQL."""
 from copy import deepcopy
 from datetime import datetime, timezone, timedelta
 from io import BytesIO
@@ -250,3 +250,34 @@ def test_season_image_and_preliminary_classification_render_in_memory():
         with Image.open(payload) as image:
             assert image.format == "PNG" and image.width >= 1000
             image.verify()
+
+
+async def test_driver_timeout_removes_loader_and_allows_retry(dialog, monkeypatch, sample_driver_standings_df):
+    import asyncio
+    from aiogram.methods import DeleteMessage
+
+    started, release = asyncio.Event(), asyncio.Event()
+
+    async def delayed(season):
+        if not started.is_set():
+            started.set()
+            await release.wait()
+            raise TimeoutError
+        return sample_driver_standings_df
+
+    monkeypatch.setattr(drivers, "get_driver_standings_async", delayed)
+    monkeypatch.setattr(drivers, "create_driver_standings_image", lambda *a, **kw: BytesIO(b"table"))
+    request = asyncio.create_task(dialog.send("/drivers 2025"))
+    try:
+        await asyncio.wait_for(started.wait(), 3)
+        assert "Получаю таблицу" in dialog.methods[-1].text
+        assert dialog.methods[-1].reply_markup.inline_keyboard[0][0].callback_data.startswith("activity:stop:")
+    finally:
+        release.set()
+        await request
+    assert "Не удалось получить таблицу" in dialog.methods[-2].text
+    assert isinstance(dialog.methods[-1], DeleteMessage)
+    await dialog.send("/drivers 2025")
+    assert isinstance(dialog.methods[-2], SendPhoto)
+    assert "2025" in dialog.methods[-2].caption
+    assert isinstance(dialog.methods[-1], DeleteMessage)

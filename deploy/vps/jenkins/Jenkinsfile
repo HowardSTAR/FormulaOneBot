@@ -31,7 +31,7 @@ pipeline {
                     // A manual build always runs the complete test suite.
                     def mode = automatic && !params.DEPLOY ? 'auto' : 'full'
                     env.CI_SCOPE = sh(returnStdout: true, script: "python3 -I /opt/f1hub-ci/plan.py ${mode}").trim()
-                    if (!(env.CI_SCOPE in ['docs','ci','web','web-tests','backend','python-tests','full'])) {
+                    if (!(env.CI_SCOPE in ['docs','ci','web','web-tests','e2e','backend','python-tests','full'])) {
                         error('Unknown verification scope')
                     }
                     currentBuild.description = "Checks: ${env.CI_SCOPE}"
@@ -61,11 +61,21 @@ pipeline {
             when { expression { env.CI_SCOPE in ['backend', 'web', 'full'] } }
             steps { sh 'bash "$CI_SCRIPTS/run-ci.sh" smoke' }
         }
+        stage('Playwright') {
+            when { expression { env.CI_SCOPE in ['backend', 'web', 'full', 'e2e'] } }
+            options { timeout(time: 20, unit: 'MINUTES') }
+            steps {
+                sh 'bash "$CI_SCRIPTS/run-ci.sh" playwright'
+                script { env.PLAYWRIGHT_OK = 'yes' }
+            }
+            post { always { junit allowEmptyResults: false, testResults: 'reports/playwright.xml' } }
+        }
         stage('Deploy verified image') {
             when { expression { env.CI_RELEASE == 'yes' && currentBuild.currentResult == 'SUCCESS' &&
                 env.CI_SCOPE in ['backend', 'web', 'full'] } }
             steps {
                 script {
+                    if (env.PLAYWRIGHT_OK != 'yes') { error('Playwright did not complete successfully') }
                     def candidate = sh(returnStdout: true, script: 'bash "$CI_SCRIPTS/run-ci.sh" publish').trim()
                     if (candidate == 'superseded') {
                         writeFile file: 'reports/deployment.json', text: '{"status":"superseded"}'

@@ -1,16 +1,19 @@
-"""Explicit deployment step: python -m app.migrate."""
+"""Validate the deployed PostgreSQL schema or explicitly install an empty one."""
+import argparse
 import asyncio
-
-from dotenv import load_dotenv
-
-load_dotenv()
 
 
 async def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--init", action="store_true", help="Install the baseline in an empty schema")
+    args = parser.parse_args()
     from app.db import db
+    from app.migrations import initialize_empty
+    from app.postgres import dsn
+    if args.init:
+        initialize_empty(dsn())
     try:
-        await db.connect()
-        await db.init_tables()
+        await db.initialize()
     finally:
         await db.close()
 

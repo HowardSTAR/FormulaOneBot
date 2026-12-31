@@ -169,6 +169,65 @@ DOCKER
         python test_notify.py
       '
     ;;
+  playwright)
+    # A backend-only change also ships the frontend. Test the exact bundle from
+    # APP_IMAGE, even when the separate frontend unit-test stage was skipped.
+    pw_version=$(sed -nE 's/^[[:space:]]*"@playwright\/test":[[:space:]]*"([0-9]+\.[0-9]+\.[0-9]+)",?$/\1/p' front/package.json)
+    [[ "$pw_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+    browser_image="mcr.microsoft.com/playwright:v$pw_version-noble"
+    test -f scripts/qa_web.py
+    test -f front/playwright.config.mjs
+    test ! -e reports/playwright.xml
+    mkdir -p reports
+    runner="$WORKSPACE/front"
+    if [[ ! -f "$runner/node_modules/@playwright/test/cli.js" ]]; then
+      runner="$WORKSPACE/.tmp/ci-playwright"
+      mkdir -p "$runner"
+      cp front/package{,-lock}.json front/playwright.config.mjs "$runner/"
+      cp -R front/e2e "$runner/"
+      docker run --rm --name "f1hub-ci-pw-deps-$BUILD_NUMBER" --memory=512m --cpus=1 \
+        --user "$ci_user" -e HOME=/tmp -v "$runner:/work" -w /work "$browser_image" \
+        npm ci --ignore-scripts --no-audit --no-fund
+    fi
+    start_test_postgres none
+    server="f1hub-ci-pw-api-$BUILD_NUMBER"
+    browser="f1hub-ci-pw-browser-$BUILD_NUMBER"
+    cleanup_playwright() {
+      docker rm -f "$browser" "$server" >/dev/null 2>&1 || true
+      cleanup_test_postgres
+    }
+    trap cleanup_playwright EXIT
+    docker run -d --name "$server" --network "container:$pg_name" --memory=512m --cpus=1 \
+      --user "$ci_user" -e HOME=/tmp \
+      --tmpfs /app/f1bot_cache:rw,mode=1777,size=16m --tmpfs /app/fastf1_cache:rw,mode=1777,size=16m \
+      -v "$WORKSPACE/scripts/qa_web.py:/app/scripts/qa_web.py:ro" \
+      -v "$WORKSPACE/reports:/reports:ro" \
+      "$APP_IMAGE" python /app/scripts/qa_web.py --candidate >/dev/null
+    ready=no
+    for attempt in $(seq 1 45); do
+      if docker exec "$server" python -c \
+        'import json,urllib.request; assert json.load(urllib.request.urlopen("http://127.0.0.1:4189/health",timeout=3))["database"]=="ready"' \
+        >/dev/null 2>&1; then ready=yes; break; fi
+      [[ "$(docker inspect -f '{{.State.Running}}' "$server")" == true ]] || break
+      sleep 2
+    done
+    if [[ "$ready" != yes ]]; then docker logs --tail=80 "$server"; exit 1; fi
+    docker run --rm --init --name "$browser" --network "container:$pg_name" \
+      --memory=1024m --cpus=1 --shm-size=256m --user "$ci_user" \
+      -e HOME=/tmp -e CI=1 -e PLAYWRIGHT_JENKINS=1 \
+      -v "$runner:/work:ro" -v "$WORKSPACE/reports:/reports" -w /work \
+      "$browser_image" node node_modules/@playwright/test/cli.js test --project=chromium --project=webkit
+    test -s reports/playwright/index.html
+    test -s reports/playwright.xml
+    docker exec "$server" python -c '
+from xml.etree import ElementTree as ET
+cases = list(ET.parse("/reports/playwright.xml").iter("testcase"))
+if not cases or any(c.find(tag) is not None for c in cases for tag in ("skipped", "failure", "error")):
+    raise SystemExit("Playwright requires a nonempty report without skipped or failed tests")
+for project in ("chromium", "webkit"):
+    if not any(c.get("name", "").startswith("[" + project + "]") for c in cases):
+        raise SystemExit("Missing Playwright project: " + project)'
+    ;;
   smoke)
     name="f1hub-ci-smoke-$BUILD_NUMBER"
     start_test_postgres none
@@ -178,17 +237,7 @@ DOCKER
       -e DATABASE_AUTO_MIGRATE=false)
     # Bootstrap a fresh schema from the candidate's migrations and seed data.
     docker run --rm --name "f1hub-ci-schema-$BUILD_NUMBER" --memory=384m --cpus=1 \
-      "${smoke_env[@]}" "$APP_IMAGE" python -c '
-import asyncio, sqlite3, tempfile
-from pathlib import Path
-from contextlib import closing
-from app.pg_transfer import prepare, transfer
-from app.postgres import dsn
-with tempfile.TemporaryDirectory() as tmp:
-    path = Path(tmp) / "seed.db"
-    asyncio.run(prepare(path))
-    with closing(sqlite3.connect(path)) as src:
-        print("PostgreSQL smoke tables:", len(transfer(src, dsn())))'
+      "${smoke_env[@]}" "$APP_IMAGE" python -m app.migrate --init
     docker run -d --name "$name" --memory=512m --cpus=1 \
       "${smoke_env[@]}" "$APP_IMAGE" >/dev/null
     for attempt in $(seq 1 45); do
@@ -302,7 +351,7 @@ with tempfile.TemporaryDirectory() as tmp:
       -v "$WORKSPACE/reports:/reports:ro" python:3.11-alpine python /notify.py
     ;;
   cleanup)
-    for part in front python contracts smoke schema; do
+    for part in front python contracts smoke schema pw-deps pw-api pw-browser; do
       docker rm -f "f1hub-ci-$part-$BUILD_NUMBER" >/dev/null 2>&1 || true
     done
     docker rm -f --volumes "f1hub-ci-pg-$BUILD_NUMBER" >/dev/null 2>&1 || true

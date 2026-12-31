@@ -278,61 +278,33 @@ def test_prediction_points_follow_2026_matrix():
 
 
 @pytest.mark.asyncio
-@pytest.mark.sqlite
 async def test_prediction_schema_contains_optional_sprint_columns(api_client):
     """Миграция создаёт nullable спринт-поля и в прогнозах, и в итогах этапа."""
     from app.db import db
 
-    async with db.conn.execute("PRAGMA table_info(prediction_profiles)") as cursor:
+    async with db.conn.execute("SELECT column_name AS name FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='prediction_profiles'") as cursor:
         profile_columns = {row["name"]: row for row in await cursor.fetchall()}
     assert "user_id" in profile_columns
     assert "telegram_id" not in profile_columns
 
     for table_name in ("race_predictions", "prediction_round_results"):
-        async with db.conn.execute(f"PRAGMA table_info({table_name})") as cursor:
+        async with db.conn.execute("SELECT column_name AS name, is_nullable FROM information_schema.columns "
+                                   "WHERE table_schema=current_schema() AND table_name=?", (table_name,)) as cursor:
             columns = {row["name"]: row for row in await cursor.fetchall()}
         assert "sprint_pole_driver" in columns
         assert "sprint_winner_driver" in columns
-        assert columns["sprint_pole_driver"]["notnull"] == 0
+        assert columns["sprint_pole_driver"]["is_nullable"] == "YES"
 
 
 @pytest.mark.asyncio
-@pytest.mark.sqlite
-async def test_legacy_telegram_prediction_profile_migrates_to_user_id(temp_db_path):
-    """Существующий Telegram-профиль прогноза сохраняется при переходе на users.id."""
-    from app.db import Database
-
-    database = Database(temp_db_path)
-    await database.connect()
-    from app.migrations.legacy import initialize_legacy_schema
-    await initialize_legacy_schema(database.conn)
-    cursor = await database.conn.execute("INSERT INTO users(telegram_id) VALUES (770077)")
-    user_id = int(cursor.lastrowid)
-    await database.conn.execute("DROP TABLE prediction_profiles")
-    await database.conn.execute(
-        """
-        CREATE TABLE prediction_profiles (
-            telegram_id INTEGER PRIMARY KEY,
-            display_name TEXT NOT NULL,
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-        )
-        """
-    )
-    await database.conn.execute(
-        "INSERT INTO prediction_profiles(telegram_id, display_name) VALUES (770077, 'Legacy Racer')"
-    )
-    await database.conn.commit()
-
-    await database.init_tables()
-
-    async with database.conn.execute(
-        "SELECT user_id, display_name FROM prediction_profiles"
-    ) as rows:
-        migrated = await rows.fetchone()
-    assert migrated["user_id"] == user_id
-    assert migrated["display_name"] == "Legacy Racer"
-    await database.close()
+async def test_profile_is_keyed_by_internal_id(db_session):
+    from app.db import get_or_create_user
+    from app.services.prediction_service import save_prediction_profile
+    uid = await get_or_create_user(9999999999)
+    await save_prediction_profile(uid, "QA Racer")
+    await db_session.init_tables()
+    row = await (await db_session.conn.execute("SELECT user_id,display_name FROM prediction_profiles")).fetchone()
+    assert tuple(row) == (uid, "QA Racer")
 
 
 @pytest.mark.asyncio
@@ -387,8 +359,11 @@ async def test_bahrain_gp_picks_remain_open_without_rewriting_sprint(api_client,
     args = dict(require_sprint=True, deadline_utc=context["deadline_utc"],
                 sprint_deadline_utc=context["sprint_deadline_utc"])
     payload = prediction_payload() | {"sprint_pole_driver": "NOR", "sprint_winner_driver": "VER"}
+    sprint = service.parse_utc(context["sprint_deadline_utc"])
+    cutoff = service.parse_utc(context["deadline_utc"])
+    Clock.instant = sprint - timedelta(seconds=1)
     await service.save_user_prediction(user, 2027, 1, payload, **args)
-    Clock.instant = service.parse_utc(context["sprint_deadline_utc"])
+    Clock.instant = sprint
     assert (await service.get_prediction_context())["is_open"]
     payload.update(sprint_winner_driver="PIA", pole_driver="LEC")
     saved = await service.save_user_prediction(user, 2027, 1, payload, **args)
@@ -396,7 +371,32 @@ async def test_bahrain_gp_picks_remain_open_without_rewriting_sprint(api_client,
     late = await get_or_create_user(999890)
     await service.save_prediction_profile(late, "Late racer")
     assert (await service.save_user_prediction(late, 2027, 1, payload, **args))["sprint_pole_driver"] is None
-    Clock.instant = service.parse_utc(context["deadline_utc"])
-    assert not (await service.get_prediction_context())["is_open"]
-    with pytest.raises(service.PredictionWindowClosed):
-        await service.save_user_prediction(user, 2027, 1, payload, **args)
+    for instant, pole in ((sprint + timedelta(seconds=1), "NOR"), (cutoff - timedelta(seconds=1), "HAM")):
+        Clock.instant = instant
+        saved = await service.save_user_prediction(user, 2027, 1, payload | {"pole_driver": pole}, **args)
+        assert saved["sprint_winner_driver"] == "VER" and saved["pole_driver"] == pole
+    for instant in (cutoff, cutoff + timedelta(seconds=1)):
+        Clock.instant = instant
+        assert not (await service.get_prediction_context())["is_open"]
+        with pytest.raises(service.PredictionWindowClosed):
+            await service.save_user_prediction(user, 2027, 1, payload, **args)
+        assert (await service.get_user_prediction(user, 2027, 1))["pole_driver"] == "HAM"
+
+
+@pytest.mark.asyncio
+async def test_forecast_does_not_move_to_another_round_in_an_old_tab(api_client, monkeypatch):
+    from app.api import miniapp_api as api
+    from app.db import get_or_create_user
+    from app.services import prediction_service as service
+
+    user = await get_or_create_user(999888)
+    await service.save_prediction_profile(user, "Old tab")
+    context = {"season": 2027, "round": 2, "status": "ok", "is_open": True}
+    monkeypatch.setattr(api, "get_prediction_context", AsyncMock(return_value=context))
+    monkeypatch.setattr(api, "get_prediction_drivers", AsyncMock(return_value=[{"code": c} for c in DRIVERS]))
+    for season, number in ((2026, 2), (2027, 1)):
+        payload = prediction_payload() | {"season": season, "round": number}
+        assert (await api_client.post("/api/predictions/current", json=payload)).status_code == 409
+        assert not await service.get_user_prediction(user, 2027, 2)
+    payload = prediction_payload() | {"season": 2027, "round": 2}
+    assert (await api_client.post("/api/predictions/current", json=payload)).status_code == 200

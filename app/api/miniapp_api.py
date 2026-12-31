@@ -281,6 +281,9 @@ class PredictionProfileRequest(BaseModel):
 
 
 class PredictionRequest(BaseModel):
+    # Older clients omit the stage. New forms identify the event they displayed.
+    season: Optional[int] = None
+    round: Optional[int] = None
     sprint_pole_driver: Optional[str] = None
     sprint_winner_driver: Optional[str] = None
     pole_driver: str
@@ -493,6 +496,9 @@ async def api_prediction_save(
     context = await get_prediction_context()
     if context.get("status") != "ok":
         raise HTTPException(status_code=503, detail="Расписание этапа временно недоступно")
+    if ((data.season is not None and data.season != context["season"]) or
+            (data.round is not None and data.round != context["round"])):
+        raise HTTPException(409, "Этап изменился. Обновите страницу и проверьте прогноз.")
     if not context.get("is_open"):
         detail = ("Приём прогнозов закрыт: гонка уже началась" if context.get('race_day_exception')
                   else "Приём прогнозов закрыт: квалификация уже началась")
@@ -510,7 +516,7 @@ async def api_prediction_save(
             user_id,
             context["season"],
             context["round"],
-            data.model_dump(),
+            data.model_dump(exclude={"season", "round"}),
             allowed_driver_codes=allowed_codes,
             require_sprint=bool(context.get("has_sprint")),
             championship_context=title_context,

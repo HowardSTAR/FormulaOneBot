@@ -5,7 +5,7 @@ import sys
 import time
 from types import SimpleNamespace
 
-import aiosqlite
+import psycopg
 import httpx
 import pytest
 import pytest_asyncio
@@ -208,18 +208,14 @@ async def test_validation_auth_and_unscored_rounds(broadcasts):
 async def test_channels_rollback_together_on_persistence_failure(broadcasts):
     database, _, _ = broadcasts
     preview = await service.preview(2026, 16)
-    if database.postgres:
-        await database.conn.execute('ALTER TABLE web_notifications ADD CONSTRAINT "test failure" CHECK (false) NOT VALID')
-    else:
-        await database.conn.execute("CREATE TRIGGER reject_web BEFORE INSERT ON web_notifications BEGIN SELECT RAISE(ABORT, 'test failure'); END")
+    await database.conn.execute('ALTER TABLE web_notifications ADD CONSTRAINT "test failure" CHECK (false) NOT VALID')
     await database.conn.commit()
-    with pytest.raises(aiosqlite.IntegrityError, match='test failure'):
+    with pytest.raises(psycopg.IntegrityError, match='test failure'):
         await service.send(2026, 16, preview['fingerprint'], 1)
     assert await total(database, 'telegram_delivery_batches') == 0
     assert await total(database, 'telegram_deliveries') == 0
     assert await total(database, 'web_notification_events') == 0
-    await database.conn.execute('ALTER TABLE web_notifications DROP CONSTRAINT "test failure"'
-                                if database.postgres else 'DROP TRIGGER reject_web')
+    await database.conn.execute('ALTER TABLE web_notifications DROP CONSTRAINT "test failure"')
     await database.conn.commit()
     assert not (await service.send(2026, 16, preview['fingerprint'], 1))['already_sent']
 

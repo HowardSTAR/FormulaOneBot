@@ -27,7 +27,7 @@ def test_transport_child_has_no_console(operation, monkeypatch, tmp_path):
     if operation == 'list':
         assert remote.list() == []
     elif operation == 'download':
-        remote.download('backup.db.gz', tmp_path/'backup.db.gz')
+        remote.download('backup.dump', tmp_path/'backup.dump')
     else:
-        remote.acknowledge('backup.db.gz', 'a'*64)
+        remote.acknowledge('backup.dump', 'a'*64)
     assert calls == ['scp' if operation == 'download' else 'ssh']

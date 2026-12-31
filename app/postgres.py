@@ -1,7 +1,6 @@
 """PostgreSQL connection boundary for the application's asynchronous SQL API."""
 import os
 import re
-import sqlite3
 from contextlib import asynccontextmanager
 from decimal import Decimal
 from functools import lru_cache
@@ -15,7 +14,7 @@ from psycopg_pool import AsyncConnectionPool
 def dsn():
     secret = os.getenv('TT_POSTGRES_DSN_FILE')
     url = Path(secret).read_text().strip() if secret else os.getenv('TT_POSTGRES_URL', '')
-    if (secret or os.getenv('TT_DATABASE') == 'postgres') and not url:
+    if not url.strip():
         raise RuntimeError('Missing PostgreSQL configuration')
     return url
 
@@ -96,14 +95,6 @@ _IGNORE = re.compile(r'\bINSERT OR IGNORE INTO\b', re.I)
 @lru_cache(maxsize=2048)
 def statement(sql):
     sql = sql.strip().rstrip(';')
-    if sql.upper().startswith('PRAGMA '):
-        if re.fullmatch(r'PRAGMA (foreign_keys|busy_timeout)\s*=\s*(ON|\d+)', sql, re.I):
-            return '', (), False
-        raise ValueError('SQLite-only PRAGMA')
-    if 'sqlite_master' in sql:
-        sql = sql.replace('sqlite_master', """(SELECT table_name AS name,
-            CASE table_type WHEN 'VIEW' THEN 'view' ELSE 'table' END AS type
-            FROM information_schema.tables WHERE table_schema=current_schema()) AS objects""")
     if _IGNORE.search(sql):
         sql = _IGNORE.sub('INSERT INTO', sql)
         sql = re.sub(r'\s+RETURNING\b|$', lambda m: ' ON CONFLICT DO NOTHING' + m[0],
@@ -139,8 +130,6 @@ def statement(sql):
 
 
 class Connection:
-    postgres = True
-
     def __init__(self, raw=None, shared=None):
         self.raw = raw
         self.shared = shared
@@ -203,14 +192,12 @@ class Connection:
                 rows = [Row(tuple(map(_number, r)), names) for r in await cur.fetchall()]
                 return Result(rows, cur.rowcount, rows[0][0] if rows and auto_id else None, cur.description)
         except psycopg.IntegrityError as exc:
-            raise sqlite3.IntegrityError(exc.diag.constraint_name or exc.sqlstate) from None
+            raise psycopg.IntegrityError(exc.diag.constraint_name or exc.sqlstate) from None
         except psycopg.errors.LockNotAvailable:
-            error = sqlite3.OperationalError('database is locked')
-            error.sqlite_errorcode = sqlite3.SQLITE_BUSY
-            raise error from None
+            raise psycopg.errors.LockNotAvailable("PostgreSQL lock timeout") from None
         except psycopg.Error as exc:
             # Driver details may include personal data or a full rendered query.
-            raise sqlite3.OperationalError(
+            raise psycopg.OperationalError(
                 f'PostgreSQL {exc.sqlstate}: {exc.diag.message_primary or type(exc).__name__}'
             ) from None
 
@@ -230,6 +217,8 @@ async def session(connections, timeout=30, readonly=False):
 
 async def require_current(conn):
     from app.migrations import LATEST_VERSION
+    if not (await (await conn.execute("SELECT to_regclass('schema_migrations')")).fetchone())[0]:
+        raise RuntimeError("PostgreSQL schema migration required. For a new database run python -m app.migrate --init")
     row = await (await conn.execute("""
         SELECT max(version),to_regclass('delivery_payloads'),to_regclass('tt_ledger'),
                to_regclass('admin_error_incidents') FROM schema_migrations

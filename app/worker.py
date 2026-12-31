@@ -63,7 +63,7 @@ async def run(*, broadcast_only: bool = False):
         except NotImplementedError:
             signal.signal(signum, lambda *_: loop.call_soon_threadsafe(stop.set))
     # OS ownership is released on a kill too; no stale distributed lease to steal.
-    with ProcessLock(db.db_path.with_suffix('.worker.lock')):
+    with ProcessLock(db.data_dir / 'bot.worker.lock'):
         await db.initialize()
         bot = Bot(settings.bot.token, default=DefaultBotProperties(parse_mode='HTML'))
         scheduler = AsyncIOScheduler(timezone='UTC')
@@ -177,9 +177,8 @@ def main():
         print(json.dumps(asyncio.run(diagnostics())))
         return
     if args.check:
-        from app.db import DB_PATH
         from app.services.operations import worker_ready
-        raise SystemExit(0 if worker_ready(DB_PATH) else 1)
+        raise SystemExit(0 if worker_ready() else 1)
     asyncio.run(run(broadcast_only=args.broadcast_only))
 
 

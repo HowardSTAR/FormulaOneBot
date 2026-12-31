@@ -1,3 +1,4 @@
+import { claimDraft, clearDrafts } from '../../helpers/predictionDraft';
 import { useLanguage as usePageLanguage } from '../../helpers/language';
 import { SelectField } from '../../components/CustomSelect';
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -122,7 +123,10 @@ export default function AccountPage({ embedded = false }: { embedded?: boolean }
   useEffect(() => {
     const path = safeReturnPath(returnParams.get('returnPath'));
     if (user && path && (returnParams.get('requireTelegram') !== '1' || user.telegram_id)) navigate(path, {replace: true});
-    if (user && returnParams.get('returnTo') === 'predictions') navigate('/predictions', {replace: true});
+    if (user && returnParams.get('returnTo') === 'predictions') {
+      claimDraft(user.id);
+      navigate('/predictions', {replace: true});
+    }
     if (user && returnParams.get('returnTo') === 'leagues') navigate(`/predictions?tab=leagues${window.location.hash}`, {replace: true});
     if (user && returnParams.get('returnTo') === 'community') navigate('/community', {replace: true});
   }, [user, returnParams, navigate]);
@@ -320,6 +324,7 @@ export default function AccountPage({ embedded = false }: { embedded?: boolean }
         const result = await authFetch<{ user: User }>("/api/auth/login", {
           method: "POST", body: JSON.stringify({ email, password }),
         });
+        setPassword("");
         notifyAuthChanged();
         if (!result.user.email_verified) { navigate('/profile', { replace: true }); return; }
         setUser(result.user);
@@ -384,6 +389,8 @@ export default function AccountPage({ embedded = false }: { embedded?: boolean }
         catch { pushFailed = true; }
       }
       await authFetch("/api/auth/logout", { method: "POST" });
+      clearDrafts();
+      setEmail(""); setPassword(""); setManualCode("");
       setUser(null); setLinkSession(null); setMode("login");
       setBoosty(null); setBoostyError("");
       notifyAuthChanged();
@@ -404,6 +411,8 @@ export default function AccountPage({ embedded = false }: { embedded?: boolean }
           current_password: deletePassword || null,
         }),
       });
+      clearDrafts();
+      setEmail(""); setPassword(""); setManualCode("");
       setUser(null); setLinkSession(null); setMode("login");
       setBoosty(null); setBoostyError("");
       setDeletePassword(""); setDeleteConfirmation(""); setDeletePanelOpen(false);

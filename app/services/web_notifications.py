@@ -17,47 +17,10 @@ from app.db import db
 from app.team_identity import favorite_team_name
 
 logger = logging.getLogger(__name__)
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS web_notification_members (
- user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
- joined_at REAL NOT NULL
-);
-CREATE TABLE IF NOT EXISTS web_notifications (
- id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
- event_key TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, url TEXT NOT NULL,
- created_at REAL NOT NULL, read_at REAL, UNIQUE(user_id,event_key)
-);
-CREATE INDEX IF NOT EXISTS web_notifications_user ON web_notifications(user_id,id DESC);
-CREATE TABLE IF NOT EXISTS web_notification_events (event_key TEXT PRIMARY KEY, created_at REAL NOT NULL);
-CREATE TABLE IF NOT EXISTS web_push_subscriptions (
- id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
- endpoint TEXT NOT NULL UNIQUE, subscription TEXT NOT NULL, created_at REAL NOT NULL
-);
-CREATE TABLE IF NOT EXISTS web_push_outbox (
- notification_id INTEGER REFERENCES web_notifications(id) ON DELETE CASCADE,
- subscription_id INTEGER REFERENCES web_push_subscriptions(id) ON DELETE CASCADE,
- attempts INTEGER NOT NULL DEFAULT 0, next_attempt REAL NOT NULL, done INTEGER NOT NULL DEFAULT 0,
- PRIMARY KEY(notification_id,subscription_id)
-);
-CREATE INDEX IF NOT EXISTS web_push_pending ON web_push_outbox(done,next_attempt);
-CREATE TABLE IF NOT EXISTS web_notification_expirations (
- notification_id INTEGER PRIMARY KEY REFERENCES web_notifications(id) ON DELETE CASCADE,
- expires REAL NOT NULL
-);
-"""
-
 @asynccontextmanager
 async def connection():
     async with db.session(timeout=10) as conn:
         yield conn
-
-async def initialize(conn):
-    if getattr(conn, "postgres", False):
-        return
-    await conn.executescript(SCHEMA)
-    from app.services.notification_clicks import SCHEMA as notification_clicks_schema
-    from app.services.schedule_changes import SCHEMA as session_schedule_schema
-    await conn.executescript(notification_clicks_schema + session_schedule_schema)
 
 @lru_cache(maxsize=2)
 def _load_signer(path: Path, version: tuple, configured_public: str):

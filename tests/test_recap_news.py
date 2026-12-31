@@ -1,4 +1,4 @@
-"""News tests use invented headlines, local SQLite and mock RSS transports only."""
+"""News tests use invented headlines, local PostgreSQL and mock RSS transports only."""
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -111,7 +111,7 @@ async def test_new_sources_default_on_retired_sources_off_and_disabled_choice_pe
     database, _, client = workspace
     await database.conn.execute("DELETE FROM recap_news_sources")
     await database.conn.execute("INSERT INTO recap_news_sources(source_id,enabled) VALUES('championat-news',1)")
-    await news.ensure_schema(database.conn)
+    await news.seed_sources(database.conn)
     await database.conn.commit()
     sources = (await client.get('/api/admin/tools/recap-news?season=2026')).json()['sources']
     assert {s['id'] for s in sources if s['enabled']} == {'autosport', 'openf1-control'}
@@ -119,7 +119,7 @@ async def test_new_sources_default_on_retired_sources_off_and_disabled_choice_pe
     assert (await (await database.conn.execute("SELECT enabled FROM recap_news_sources WHERE source_id='championat-news'")).fetchone())[0] == 0
     for source in ('autosport', 'openf1-control'):
         assert (await client.patch(f'/api/admin/tools/recap-news/sources/{source}', json={'enabled': False})).status_code == 200
-    await news.ensure_schema(database.conn)
+    await news.seed_sources(database.conn)
     await database.conn.commit()
     assert not any(s['enabled'] for s in (await client.get('/api/admin/tools/recap-news?season=2026')).json()['sources'])
     assert (await client.patch('/api/admin/tools/recap-news/sources/autosport', json={'enabled': True})).status_code == 200

@@ -5,103 +5,55 @@ from contextlib import asynccontextmanager
 import os
 import asyncio
 import json
-import aiosqlite
+from dotenv import load_dotenv
+from app import postgres
 from pathlib import Path
 from typing import List, Tuple, Any, Optional
 from app.services import game_seasons
 from app.race_rules import SUPPORTED_TRACK_IDS, validate_race_path
 from app.team_identity import RED_BULL_KEYS, RED_BULL_NAME, favorite_team_name
 
-# Настройка путей и логгера
 BASE_DIR = Path(__file__).resolve().parent.parent
-# Direct local imports must use the same backend as run_web and the worker.
-# An explicitly supplied database path (e.g. isolated tooling) takes priority.
-if "DATABASE_PATH" not in os.environ and "TT_DATABASE" not in os.environ:
-    from dotenv import load_dotenv
+if "TT_POSTGRES_URL" not in os.environ and "TT_POSTGRES_DSN_FILE" not in os.environ:
     load_dotenv(BASE_DIR / ".env")
-DB_DIR = BASE_DIR / "data"
-DB_DIR.mkdir(exist_ok=True)
-
-# DATABASE_PATH — опционально, иначе всегда data/bot.db
-_raw = os.environ.get("DATABASE_PATH")
-if _raw:
-    DB_PATH = Path(_raw).resolve()
-    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-else:
-    DB_PATH = (DB_DIR / "bot.db").resolve()
-
+DATA_DIR = Path(os.getenv("APP_DATA_DIR") or BASE_DIR / "data").resolve()
+DATA_DIR.mkdir(parents=True, exist_ok=True)
 logger = logging.getLogger(__name__)
 
 
 class Database:
-    def __init__(self, db_path: Path, *, sqlite_only=False):
-        self.sqlite_only = sqlite_only
+    """One PostgreSQL pool. The directory is only for process locks and local caches."""
+
+    def __init__(self, data_dir: Path = DATA_DIR):
+        self.data_dir = data_dir
         self.pool = None
-        self.db_path = db_path
-        self.conn: Optional[aiosqlite.Connection] = None
+        self.conn: Optional[postgres.Connection] = None
         self.write_lock = asyncio.Lock()
         self._connection_lock = asyncio.Lock()
 
-    @property
-    def postgres(self):
-        if self.sqlite_only:
-            return False
-        return bool(self.pool or os.getenv('TT_POSTGRES_DSN_FILE') or os.getenv('TT_POSTGRES_URL')
-                    or os.getenv('TT_DATABASE') == 'postgres')
-
     @asynccontextmanager
     async def session(self, *, timeout=30, readonly=False):
-        if self.postgres:
-            from app.postgres import session
-            await self.connect()
-            async with session(self.pool, timeout, readonly) as conn:
-                yield conn
-        else:
-            path = self.db_path.as_uri() + '?mode=ro' if readonly else self.db_path
-            async with aiosqlite.connect(path, timeout=timeout, uri=readonly) as conn:
-                conn.row_factory = aiosqlite.Row
-                await conn.execute("PRAGMA foreign_keys=ON")
-                yield conn
+        await self.connect()
+        async with postgres.session(self.pool, timeout, readonly) as conn:
+            yield conn
 
     async def connect(self):
-        """Open the configured PostgreSQL pool or the legacy WAL connection."""
         async with self._connection_lock:
             if self.conn is not None:
                 return
-            if self.postgres:
-                from app.postgres import Connection, dsn, pool
-                self.pool = pool(dsn())
-                await self.pool.open()
-                self.conn = Connection(shared=self.pool)
-                return
-            connection = await aiosqlite.connect(self.db_path)
-            # Включаем доступ к полям по именам (dict-like access)
-            connection.row_factory = aiosqlite.Row
-            # bot и web работают с одним SQLite-файлом в разных контейнерах.
-            # Вместо мгновенного `database is locked` ждём освобождения записи.
+            pool = postgres.pool(postgres.dsn())
             try:
-                await connection.execute("PRAGMA foreign_keys = ON;")
-                await connection.execute("PRAGMA busy_timeout = 30000;")
-                await connection.execute("PRAGMA journal_mode = WAL;")
-                await connection.create_function("casefold", 1, str.casefold, deterministic=True)
-                await connection.commit()
+                await pool.open()
             except BaseException:
-                await connection.close()
+                await pool.close()
                 raise
-            # Publish only a fully configured connection, not a half-open one.
-            self.conn = connection
-            logger.info("Database connection established (WAL mode enabled).")
+            self.pool = pool
+            self.conn = postgres.Connection(shared=pool)
 
     @asynccontextmanager
     async def writer(self, *, timeout: float = 30):
-        """An isolated writer cannot inherit a stale WAL read snapshot from a job."""
-        if self.postgres:
-            async with self.session(timeout=timeout) as conn:
-                yield conn
-            return
-        async with self.write_lock:
-            async with self.session(timeout=timeout) as conn:
-                yield conn
+        async with self.session(timeout=timeout) as conn:
+            yield conn
 
     @asynccontextmanager
     async def transaction(self, *, timeout: float = 30):
@@ -115,44 +67,24 @@ class Database:
                 raise
 
     async def close(self):
-        """Закрывает соединение."""
         async with self._connection_lock:
-            if self.conn:
+            if self.pool:
                 try:
-                    if self.pool:
-                        await self.pool.close()
-                        self.pool = None
-                    else:
-                        await self.conn.close()
+                    await self.pool.close()
                 finally:
-                    self.conn = None
-                logger.info("Database connection closed.")
+                    self.pool = self.conn = None
 
     async def init_tables(self):
-        """Compatibility entry point for explicit migrations and isolated tests."""
-        from app.migrations import migrate
         await self.connect()
-        if self.postgres:
-            from app.pg_transfer import migrate_postgres
-            await migrate_postgres(self)
-        else:
-            await migrate(self)
+        await postgres.require_current(self.conn)
 
     async def initialize(self):
-        """Production requires migration first; local development can bootstrap."""
         await self.connect()
-        if os.getenv('DATABASE_AUTO_MIGRATE', 'true').lower() in {'1', 'true', 'yes'}:
-            await self.init_tables()
-        else:
-            from app.migrations import require_current
-            await require_current(self.conn)
+        await postgres.require_current(self.conn)
 
 
-# --- Создаем глобальный экземпляр БД ---
-db = Database(DB_PATH)
+db = Database()
 
-
-# --- Хелперы (теперь используют db.conn) ---
 
 async def get_or_create_user(telegram_id) -> int:
     """Ищет юзера по telegram_id. Если нет - создает."""
@@ -214,7 +146,7 @@ async def toggle_notification_interval(telegram_id: int, minutes: int) -> list[i
     await get_or_create_user(telegram_id)
     async with db.transaction() as conn:
         # One SQL update, not read-modify-write: bot/web use separate processes
-        # and their Python locks alone cannot protect the shared SQLite file.
+        # and their Python locks alone cannot protect writes by other processes.
         cases = " ".join(f"WHEN {value} THEN {bit}" for value, bit in INTERVAL_BITS.items())
         current = f"COALESCE(notify_before_mask, CASE notify_before {cases} ELSE 4 END)"
         cursor = await conn.execute(
@@ -267,7 +199,7 @@ async def add_favorite_team(telegram_id: int, constructor_name: str) -> None:
                            (user_id, favorite_team_name(constructor_name)))
 
 
-async def delete_favorite_team(conn: aiosqlite.Connection, user_id: int, name: str) -> int:
+async def delete_favorite_team(conn: postgres.Connection, user_id: int, name: str) -> int:
     if favorite_team_name(name) == RED_BULL_NAME:
         placeholders = ", ".join("?" for _ in RED_BULL_KEYS)
         cursor = await conn.execute(
@@ -381,7 +313,7 @@ async def get_all_users() -> list[int]:
         return []
 
     try:
-        # Используем точные имена из вашего PRAGMA: telegram_id и users
+        # Используем точные имена полей таблицы: telegram_id и users
         async with db.conn.execute("SELECT telegram_id FROM users WHERE telegram_id IS NOT NULL") as cursor:
             rows = await cursor.fetchall()
 
@@ -417,9 +349,7 @@ async def was_reminder_sent(telegram_id: int, season: int, round_num: int, is_qu
 
 async def set_reminder_sent(telegram_id: int, season: int, round_num: int, is_quali: bool, notify_before_min: int) -> None:
     """Отмечает, что напоминание этому пользователю для данного этапа/типа/за сколько минут отправлено."""
-    # Keep delivery receipts independent of unrelated work on db.conn. A
-    # pending read transaction on that shared connection cannot be upgraded to
-    # a writer after a different connection commits (SQLITE_BUSY_SNAPSHOT).
+    # Commit delivery receipts independently of any business transaction.
     async with db.session(timeout=30) as conn:
         await conn.execute("BEGIN IMMEDIATE")
         await conn.execute(

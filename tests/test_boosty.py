@@ -201,7 +201,7 @@ async def test_manual_check_with_signed_telegram_identity(db_session, monkeypatc
     service = BoostyService(db_session)
     monkeypatch.setenv('BOOSTY_PILOT_TELEGRAM_IDS', '2099386')
     monkeypatch.setenv('BOOSTY_ACCESS_TOKEN', 'test-only-token')
-    monkeypatch.setenv('BOOSTY_AUTH_FILE', str(db_session.db_path) + '.boosty.json')
+    monkeypatch.setenv('BOOSTY_AUTH_FILE', str(db_session.data_dir / 'test.boosty.json'))
     monkeypatch.setattr(boosty_api, 'get_boosty_service', lambda: service)
     async def fetch():
         return [subscriber(level={'name': 'Свой стиль'})]

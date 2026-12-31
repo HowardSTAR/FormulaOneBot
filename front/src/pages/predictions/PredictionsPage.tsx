@@ -1,3 +1,4 @@
+import { draftKey, stageDraft } from '../../helpers/predictionDraft';
 import { TablePosition } from '../../components/TablePosition';
 import { useLanguage as usePageLanguage } from '../../helpers/language';
 import {CoinRules} from '../../components/CoinRules'
@@ -154,7 +155,7 @@ export default function PredictionsPage() {
   const { t: translatePage } = usePageLanguage();
   const auth = useAuthState();
   if (!auth.loaded) return <p role="status">{translatePage("Проверяем вход…")}</p>;
-  return <PredictionsContent key={String(auth.signedIn)} guest={!auth.signedIn} />;
+  return <PredictionsContent key={auth.userId ?? String(auth.signedIn)} guest={!auth.signedIn} />;
 }
 
 function PredictionsContent({ guest }: { guest: boolean }) {
@@ -216,12 +217,13 @@ function PredictionsContent({ guest }: { guest: boolean }) {
         loaded.championship = valid;
       }
       setForm(loaded);
-      if (!currentData.prediction) {
+      if (!guest && currentData.round && !currentData.prediction) {
         try {
-          const draft = JSON.parse(sessionStorage.getItem(`prediction-draft:${currentData.season}:${currentData.round}`) || 'null');
+          const draft = JSON.parse(sessionStorage.getItem(draftKey(leaderboardData.current_user_id, currentData.season, currentData.round)) || 'null');
           if (draft && typeof draft === 'object' && canEditPrediction(currentData, Date.now() + clockOffset)) {
             const safe = { ...EMPTY_PREDICTION };
             for (const key of Object.keys(EMPTY_PREDICTION) as Array<keyof typeof EMPTY_PREDICTION>) {
+              if (key.startsWith('sprint_') && !(Date.now() + clockOffset < Date.parse(currentData.sprint_deadline_utc || ''))) continue;
               if (key === 'safety_car') safe.safety_car = draft.safety_car === true;
               else if (typeof draft[key] === 'string' && currentData.drivers.some(d => d.code === draft[key])) Object.assign(safe, {[key]: draft[key]});
             }
@@ -251,13 +253,39 @@ function PredictionsContent({ guest }: { guest: boolean }) {
 
   useEffect(() => { void load(); }, [load]);
   useEffect(() => {
-    const now = Date.now() + (current?.clockOffset ?? 0);
-    const nextBoundary = [current?.opens_at_utc, current?.deadline_utc]
-      .map(value => Date.parse(value || '')).filter(time => time > now).sort((a, b) => a - b)[0];
-    if (!Number.isFinite(nextBoundary)) return;
-    const timer = window.setTimeout(() => void load(), Math.min(nextBoundary - now + 100, 2147483647));
-    return () => window.clearTimeout(timer);
-  }, [current, load]);
+    if (!current) return;
+    const offset = current.clockOffset ?? 0;
+    const opens = Date.parse(current.opens_at_utc || '');
+    const closes = Date.parse(current.deadline_utc || '');
+    const sprint = Date.parse(current.sprint_deadline_utc || '');
+    const boundary = current.is_open ? closes : opens;
+    const last = clock + offset;
+    const next = [boundary, current.is_open ? sprint : NaN]
+      .filter(time => time > last).sort((a, b) => a - b)[0];
+    if (!Number.isFinite(next)) return;
+    const refresh = () => {
+      const now = Date.now() + offset;
+      setClock(Date.now());
+      if (now >= boundary) {
+        void load();
+      } else if (current.is_open && last < sprint && now >= sprint) {
+        // Only the saved sprint counts. Keep unsent GP choices editable.
+        setForm(value => ({
+          ...value,
+          sprint_pole_driver: current.prediction?.sprint_pole_driver ?? '',
+          sprint_winner_driver: current.prediction?.sprint_winner_driver ?? '',
+        }));
+      }
+    };
+    const resume = () => { if (!document.hidden) refresh(); };
+    const delay = Math.min(2147483647, Math.max(0, next - Date.now() - offset));
+    const timer = window.setTimeout(refresh, delay);
+    document.addEventListener('visibilitychange', resume);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', resume);
+    };
+  }, [clock, current, load]);
   useEffect(() => {
     if (!guest && current?.round && tab === 'form') trackPrediction('prediction_view',current.season,current.round);
   }, [guest,current?.season,current?.round,tab]);
@@ -303,7 +331,8 @@ function PredictionsContent({ guest }: { guest: boolean }) {
     if (!canEditPrediction(current, Date.now() + (current?.clockOffset ?? 0))) { void load(); return; }
     if (guest && current) {
       try {
-        sessionStorage.setItem(`prediction-draft:${current.season}:${current.round}`, JSON.stringify(form));
+        if (!current.round) return;
+        stageDraft(current.season, current.round, form);
         window.location.assign('/account?returnTo=predictions');
       } catch { setError('Не удалось сохранить черновик в браузере. Войдите в аккаунт перед заполнением.'); }
       return;
@@ -312,8 +341,11 @@ function PredictionsContent({ guest }: { guest: boolean }) {
     setError("");
     setNotice("");
     try {
-      await apiRequest("/api/predictions/current", { ...form, championship: current?.championship?.status === 'ok' ? form.championship || {} : null }, "POST");
-      try { sessionStorage.removeItem(`prediction-draft:${current?.season}:${current?.round}`); } catch { /* optional browser storage */ }
+      await apiRequest("/api/predictions/current", {
+        ...form, season: current?.season, round: current?.round,
+        championship: current?.championship?.status === 'ok' ? form.championship || {} : null,
+      }, "POST");
+      try { if (currentUserId && current?.round) sessionStorage.removeItem(draftKey(currentUserId, current.season, current.round)); } catch { /* optional browser storage */ }
       setNotice(current?.race_day_exception ? "Прогноз сохранён. Его можно изменить до старта гонки." : "Прогноз сохранён. Его можно изменить до закрытия приёма.");
       await load();
     } catch (e) {
@@ -323,13 +355,6 @@ function PredictionsContent({ guest }: { guest: boolean }) {
     }
   };
 
-  useEffect(() => {
-    if (!current?.is_open || !current.sprint_deadline_utc) return;
-    const remaining = Date.parse(current.sprint_deadline_utc) - Date.now() - (current.clockOffset ?? 0);
-    if (remaining <= 0) return;
-    const timer = window.setTimeout(() => setClock(Date.now()), remaining + 50);
-    return () => window.clearTimeout(timer);
-  }, [current]);
   const now = clock + (current?.clockOffset ?? 0);
   const sprintOpen = current?.has_sprint && now < Date.parse(current.sprint_deadline_utc || '');
   const driverFields = sprintOpen

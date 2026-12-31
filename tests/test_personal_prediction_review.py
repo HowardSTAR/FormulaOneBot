@@ -131,13 +131,11 @@ async def test_unchanged_round_repairs_legacy_review_without_database_writes(db_
 
 
 @pytest.mark.asyncio
-@pytest.mark.sqlite
 async def test_private_review_snapshot_and_old_history(temp_db_path, monkeypatch):
     database = Database(temp_db_path)
     await database.connect()
     try:
-        from app.migrations.legacy import initialize_legacy_schema
-        await initialize_legacy_schema(database.conn)
+        await database.init_tables()
         monkeypatch.setattr(service,'db',database)
         await database.conn.executemany("INSERT INTO users(id,telegram_id) VALUES(?,?)",[(1,10001),(2,10002)])
         p = prediction()
@@ -166,9 +164,6 @@ async def test_private_review_snapshot_and_old_history(temp_db_path, monkeypatch
         legacy = await service.get_personal_prediction_review(1,2026,14)
         assert not legacy['complete']
         assert next(i for i in legacy['items'] if i['key']=='winner_driver')['points'] is None
-        # Reproduce the production schema, not just a NULL in the new column.
-        await database.conn.execute("ALTER TABLE race_predictions DROP COLUMN breakdown_json")
-        await database.conn.commit()
         before = [dict(row) for row in await (await database.conn.execute(
             "SELECT * FROM race_predictions ORDER BY user_id,round"
         )).fetchall()]
@@ -185,10 +180,6 @@ async def test_private_review_snapshot_and_old_history(temp_db_path, monkeypatch
         after = [dict(row) for row in await (await database.conn.execute(
             "SELECT * FROM race_predictions ORDER BY user_id,round"
         )).fetchall()]
-        for row in after:
-            assert row.pop('breakdown_json') is None
-            assert row.pop('championship_json') is None
-            assert row.pop('championship_context_json') is None
         assert after == before
         assert await service.get_personal_prediction_review(1,2026,14) == legacy
         await service.score_prediction_round(2026,14,'Test Grand Prix',answers)

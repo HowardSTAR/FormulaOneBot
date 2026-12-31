@@ -45,17 +45,13 @@ async def test_posthog_requires_both_switches_and_does_not_flush_old_events(db_s
 
 
 @pytest.mark.asyncio
-@pytest.mark.sqlite
-async def test_upgrade_preserves_legacy_shares_without_granting_publication(db_session):
-    from app.migrations import migrate
+async def test_reopening_preserves_legacy_shares_without_granting_publication(db_session):
     from app.services import engagement
     token = 'a' * 32
     await db_session.conn.execute('''INSERT INTO engagement_shares
         (token,kind,payload,target,created,expires) VALUES (?,'prediction','{}','/',0,9999999999)''', (token,))
-    await db_session.conn.execute('DROP TABLE engagement_share_consents')
-    await db_session.conn.execute('DELETE FROM schema_migrations WHERE version=8')
     await db_session.conn.commit()
-    await migrate(db_session)
+    await db_session.init_tables()
     assert (await (await db_session.conn.execute('SELECT COUNT(*) FROM engagement_shares')).fetchone())[0] == 1
     assert (await (await db_session.conn.execute('SELECT COUNT(*) FROM engagement_share_consents')).fetchone())[0] == 0
     # Use the isolated store rather than the application singleton.

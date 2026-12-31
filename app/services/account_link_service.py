@@ -1,4 +1,4 @@
-"""SQLite-backed Telegram linking and deterministic account consolidation."""
+"""PostgreSQL-backed Telegram linking and deterministic account consolidation."""
 
 from __future__ import annotations
 

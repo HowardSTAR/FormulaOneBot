@@ -46,7 +46,7 @@ async def record_user_activity(
     primary_telegram_id = get_primary_admin_telegram_id()
     async with database.transaction(timeout=1 if source == "site" else 30) as conn:
         # One sample per five minutes is enough for rolling unique-user metrics
-        # and prevents an active client from growing SQLite on every API call.
+        # and prevents an active client from growing PostgreSQL on every API call.
         await conn.execute(
             f"""INSERT INTO user_activity_events(user_id, source, occurred_at)
                 SELECT ?, ?, ? WHERE NOT EXISTS ({recent})""",

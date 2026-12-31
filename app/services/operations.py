@@ -4,9 +4,9 @@ import json
 import logging
 import random
 import shutil
-import sqlite3
+import psycopg
 import time
-from contextlib import asynccontextmanager, closing
+from contextlib import asynccontextmanager
 
 
 from app.db import db
@@ -33,18 +33,15 @@ async def _write_status(name, phase, sql, params, *, best_effort=False):
                 await conn.execute(sql, params)
                 await conn.commit()
             return
-        except sqlite3.OperationalError as exc:
-            code = getattr(exc, 'sqlite_errorcode', 0) & 255
-            busy = code in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED) or str(exc) in (
-                'database is locked', 'database table is locked', 'database is busy')
+        except psycopg.errors.LockNotAvailable:
             waited = time.monotonic() - started
-            if not busy or attempt == len(_RETRY_DELAYS):
+            if attempt == len(_RETRY_DELAYS):
                 if not best_effort:
                     raise
                 log.exception('Status write failed job=%s phase=%s waited=%.2fs', name, phase, waited)
                 return
             delay = _RETRY_DELAYS[attempt] * random.uniform(.8, 1.2)
-            log.warning('SQLite busy job=%s phase=%s waited=%.2fs retry_in=%.2fs', name, phase, waited, delay)
+            log.warning('PostgreSQL lock timeout job=%s phase=%s waited=%.2fs retry_in=%.2fs', name, phase, waited, delay)
             await asyncio.sleep(delay)
 
 
@@ -98,26 +95,19 @@ async def run_tracked(name, function, *args, **kwargs):
             best_effort=True)
 
 
-def component_ready(path, name, max_age=90):
+def component_ready(_path, name, max_age=90):
+    # Keep the compose health check compatible with the previous image during rollback.
+    from app.postgres import dsn
     try:
-        if db.postgres:
-            import psycopg
-            from app.postgres import dsn
-            try:
-                with psycopg.connect(dsn(), connect_timeout=3) as conn:
-                    row = conn.execute('SELECT heartbeat,stopped FROM runtime_components WHERE name=%s', (name,)).fetchone()
-                return bool(row and row[1] is None and 0 <= time.time()-row[0] <= max_age)
-            except psycopg.Error:
-                return False
-        with closing(sqlite3.connect(path.resolve().as_uri() + '?mode=ro', uri=True, timeout=3)) as conn:
-            row = conn.execute('SELECT heartbeat,stopped FROM runtime_components WHERE name=?',(name,)).fetchone()
+        with psycopg.connect(dsn(), connect_timeout=3) as conn:
+            row = conn.execute('SELECT heartbeat,stopped FROM runtime_components WHERE name=%s', (name,)).fetchone()
         return bool(row and row[1] is None and 0 <= time.time()-row[0] <= max_age)
-    except sqlite3.Error:
+    except (psycopg.Error, RuntimeError, OSError):
         return False
 
 
-def worker_ready(path, max_age=90):
-    return component_ready(path, 'worker', max_age)
+def worker_ready(max_age=90):
+    return component_ready(None, 'worker', max_age)
 
 
 async def _delivery_summary(conn, now):
@@ -157,9 +147,9 @@ async def diagnostics(database=None):
         item['success_age_seconds'] = max(0, int(now-item['last_success'])) if item['last_success'] else None
     from app.services.pirelli_motorsport import source_status
     from app.services.source_budget import cooldowns
-    sources = {'pirelli': await asyncio.to_thread(source_status, database.db_path.parent),
-               'cooldowns': await asyncio.to_thread(cooldowns, database.db_path.parent)}
-    disk = await asyncio.to_thread(shutil.disk_usage, database.db_path.parent)
+    sources = {'pirelli': await asyncio.to_thread(source_status, database.data_dir),
+               'cooldowns': await asyncio.to_thread(cooldowns, database.data_dir)}
+    disk = await asyncio.to_thread(shutil.disk_usage, database.data_dir)
     level = 'critical' if disk.free <= 3 * 2**30 else 'warning' if disk.free <= 5 * 2**30 else 'ok'
     return {'worker_healthy': bool(worker and worker['healthy']), 'components': components,
             'jobs': jobs, 'forecasts': dict(forecast), 'sources': sources, 'deliveries': deliveries,
@@ -187,5 +177,5 @@ async def status(database=None):
     from app.utils.backup import backup_status
     result = await diagnostics(database)
     result['backups'] = await asyncio.to_thread(backup_status)
-    result['host'] = await asyncio.to_thread(_host_metrics, (database or db).db_path.parent)
+    result['host'] = await asyncio.to_thread(_host_metrics, (database or db).data_dir)
     return result

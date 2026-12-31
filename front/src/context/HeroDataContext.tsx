@@ -53,7 +53,7 @@ const initialState: HeroDataState = {
 
 export function HeroDataProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<HeroDataState>(initialState);
-  const { signedIn, loaded: identityLoaded } = useAuthState();
+  const { signedIn, loaded: identityLoaded, userId } = useAuthState();
   const setUserTimezone = useCallback((value: string) => {
     try { new Intl.DateTimeFormat('en', { timeZone: value }); } catch { return; }
     setState(previous => ({ ...previous, userTz: value }));
@@ -66,7 +66,7 @@ export function HeroDataProvider({ children }: { children: ReactNode }) {
       if (active && settings.timezone) setUserTimezone(settings.timezone);
     }).catch(() => { /* Keep device time when settings are unavailable. */ });
     return () => { active = false; };
-  }, [identityLoaded, signedIn, setUserTimezone]);
+  }, [identityLoaded, signedIn, userId, setUserTimezone]);
   const pending = useRef<Promise<void> | null>(null);
 
   const load = useCallback(() => {

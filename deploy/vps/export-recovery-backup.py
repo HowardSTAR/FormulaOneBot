@@ -6,15 +6,12 @@ import hashlib
 import io
 import json
 import os
-from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
-import sqlite3
 import subprocess
 import sys
 import tarfile
 import tempfile
-import time
 
 APP = Path("/opt/f1hub")
 CONFIG = (".env", "Dockerfile", "docker-compose-build.yml", "nginx.conf", "deploy/vps", "secrets")
@@ -26,51 +23,30 @@ EXTERNAL_CONFIG = (
 )
 
 
-def snapshot(source_path, copy_path):
-    deadline = time.monotonic() + 300
-
-    def check_deadline(_status, _remaining, _total):
-        if time.monotonic() > deadline:
-            raise TimeoutError("SQLite snapshot timed out")
-
-    with closing(sqlite3.connect(source_path.as_uri() + "?mode=ro", uri=True)) as source:
-        with closing(sqlite3.connect(copy_path)) as copy:
-            source.backup(copy, pages=1024, progress=check_deadline)
-            if copy.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
-                raise RuntimeError("SQLite integrity check failed")
-            if copy.execute("PRAGMA foreign_key_check").fetchone() is not None:
-                raise RuntimeError("SQLite foreign key check failed")
-
-
 def export():
     if os.environ.get("SSH_ORIGINAL_COMMAND", ""):
         raise PermissionError("This SSH key is restricted to the backup stream")
     with Path("/run/lock/turbotears-recovery-backup.lock").open("w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         with tempfile.TemporaryDirectory(prefix="turbotears-recovery-") as directory:
-            postgres = "TT_DATABASE=postgres" in (APP / ".env").read_text().splitlines()
-            name = "bot.dump" if postgres else "bot.db"
+            name = "bot.dump"
             copy_path = Path(directory) / name
-            if postgres:
-                subprocess.run(["/usr/bin/python3", str(APP / "deploy/vps/postgres-backup.py"),
-                                "--export", str(copy_path)], check=True, timeout=1200,
-                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                with copy_path.open("rb") as source:
-                    digest = hashlib.file_digest(source, "sha256").hexdigest()
-            else:
-                snapshot(APP / "data/bot.db", copy_path)
+            subprocess.run(["/usr/bin/python3", str(APP / "deploy/vps/postgres-backup.py"),
+                            "--export", str(copy_path)], check=True, timeout=1200,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            with copy_path.open("rb") as source:
+                digest = hashlib.file_digest(source, "sha256").hexdigest()
             image = subprocess.check_output(
                 ["/usr/bin/docker", "image", "inspect", "--format",
                  '{{.Id}} {{index .Config.Labels "version"}}', "formulaonebot-app:latest"],
                 text=True, timeout=10,
             ).strip().split()
             metadata = json.dumps({
-                "format": 2 if postgres else 1,
+                "format": 2,
                 "created_utc": datetime.now(timezone.utc).isoformat(),
                 "image_id": image[0],
                 "app_revision": image[1] if len(image) > 1 else None,
-                **({"postgres_checks": ["pg_restore"], "sha256": digest} if postgres else
-                   {"sqlite_checks": ["integrity_check", "foreign_key_check"]}),
+                "postgres_checks": ["pg_restore"], "sha256": digest,
             }, indent=2).encode() + b"\n"
 
             with gzip.GzipFile(fileobj=sys.stdout.buffer, mode="wb", compresslevel=3) as stream:

@@ -1,4 +1,4 @@
-"""OS-owned locks for processes sharing the local SQLite volume."""
+"""OS-owned locks for processes sharing the local data directory."""
 import os
 from pathlib import Path
 

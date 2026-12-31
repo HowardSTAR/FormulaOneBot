@@ -45,7 +45,7 @@ def normal(value: str) -> str:
 
 
 def snapshot_path() -> Path:
-    return db.db_path.parent / 'pirelli-motorsport.json'
+    return db.data_dir / 'pirelli-motorsport.json'
 
 
 def read_snapshot(directory: Path | None = None) -> dict:
@@ -286,7 +286,7 @@ async def circuit_records(client: httpx.AsyncClient, season: int, round_num: int
 
 
 async def refresh_profiles(season: int | None = None) -> None:
-    with ProcessLock(db.db_path.with_suffix('.pirelli.lock')):
+    with ProcessLock(db.data_dir / 'bot.pirelli.lock'):
         await _refresh_profiles(season)
 
 
@@ -391,7 +391,7 @@ async def _refresh_profiles(season: int | None = None) -> None:
     retry = data.setdefault('retryAt', {})
     if data.get('recordsRetryAt'):
         retry.setdefault('api.jolpi.ca', data['recordsRetryAt'])
-    retry.update(cooldowns(db.db_path.parent))
+    retry.update(cooldowns(db.data_dir))
     blocked = {host for host, until in retry.items() if _stamp(until) > now.timestamp()}
     press, images, history = 'press.pirelli.com', 'content.presspage.com', 'api.jolpi.ca'
 

@@ -14,7 +14,7 @@ def create_bot_and_dispatcher() -> tuple[Bot, Dispatcher]:
         default=DefaultBotProperties(parse_mode=ParseMode.HTML),
     )
 
-    # Linking state is durable in SQLite. FSM state may remain process-local,
+    # Linking state is durable in PostgreSQL. FSM state may remain process-local,
     # so the bot no longer requires an external Redis service.
     dp = Dispatcher(storage=MemoryStorage())
     from app.middlewares.button_analytics import IncomingButtonAnalytics, OutgoingButtonAnalytics

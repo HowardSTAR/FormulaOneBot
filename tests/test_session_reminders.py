@@ -28,20 +28,16 @@ def test_reminder_keys_are_distinct():
 
 
 @pytest.mark.asyncio
-async def test_existing_accounts_migrate_with_all_sessions(tmp_path):
-    import aiosqlite
-    from app.auth_schema import CREATE_USERS_SQL, ensure_auth_schema
-    async with aiosqlite.connect(tmp_path / "legacy.db") as conn:
-        legacy_sql = "\n".join(line for line in CREATE_USERS_SQL.splitlines() if "reminder_sessions" not in line and "results_spoiler" not in line)
-        await conn.execute(legacy_sql)
+async def test_existing_accounts_reopen_with_all_sessions(db_session):
+    async with db_session.session() as conn:
         await conn.execute("INSERT INTO users(telegram_id,notifications_enabled) VALUES(42,0)")
         await conn.commit()
-        await ensure_auth_schema(conn)
+        await db_session.init_tables()
         row = await (await conn.execute("SELECT reminder_sessions,notifications_enabled,results_spoiler FROM users WHERE telegram_id=42")).fetchone()
         assert tuple(row) == (31, 0, 0)
         await conn.execute("UPDATE users SET reminder_sessions=0,results_spoiler=1 WHERE telegram_id=42")
         await conn.commit()
-        await ensure_auth_schema(conn)
+        await db_session.init_tables()
         assert (await (await conn.execute("SELECT reminder_sessions FROM users WHERE telegram_id=42")).fetchone())[0] == 0
         assert (await (await conn.execute("SELECT results_spoiler FROM users WHERE telegram_id=42")).fetchone())[0] == 1
 

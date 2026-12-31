@@ -36,7 +36,7 @@ def official(year):
 
 def snapshot_path(year):
     from app.db import db
-    return db.db_path.parent / f"calendar-{year}.json"
+    return db.data_dir / f"calendar-{year}.json"
 
 
 def calendar(year):

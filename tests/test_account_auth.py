@@ -5,7 +5,6 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from urllib.parse import parse_qs, urlparse
 
-import aiosqlite
 import pytest
 
 from app.db import Database
@@ -39,52 +38,17 @@ def test_yandex_postbox_api_signature_does_not_expose_secret():
 
 
 @pytest.mark.asyncio
-@pytest.mark.sqlite
-async def test_legacy_users_schema_is_migrated_without_losing_ids(temp_db_path):
-    """Legacy Telegram users and related rows survive the nullable-ID auth migration."""
-    conn = await aiosqlite.connect(temp_db_path)
-    await conn.executescript(
-        """
-        PRAGMA foreign_keys = ON;
-        CREATE TABLE users (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            telegram_id INTEGER UNIQUE NOT NULL,
-            timezone TEXT DEFAULT 'Europe/Moscow',
-            notify_before INTEGER DEFAULT 60,
-            created_at TEXT DEFAULT CURRENT_TIMESTAMP
-        );
-        CREATE TABLE favorite_drivers (
-            user_id INTEGER NOT NULL,
-            driver_code TEXT NOT NULL,
-            PRIMARY KEY(user_id, driver_code),
-            FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
-        );
-        INSERT INTO users(id, telegram_id) VALUES (41, 900001);
-        INSERT INTO favorite_drivers(user_id, driver_code) VALUES (41, 'VER');
-        """
-    )
-    await conn.commit()
-    await conn.close()
-
-    database = Database(temp_db_path)
-    await database.connect()
-    await database.init_tables()
-    async with database.conn.execute("PRAGMA table_info(users)") as cursor:
-        columns = {row["name"]: row for row in await cursor.fetchall()}
-    assert columns["telegram_id"]["notnull"] == 0
-    assert "email" in columns and "password_hash" in columns
-    async with database.conn.execute("SELECT * FROM users WHERE id = 41") as cursor:
-        user = await cursor.fetchone()
-    assert user["telegram_id"] == 900001
-    async with database.conn.execute("SELECT driver_code FROM favorite_drivers WHERE user_id = 41") as cursor:
-        favorite = await cursor.fetchone()
-    assert favorite["driver_code"] == "VER"
-    await database.close()
+async def test_user_id_survives_reopen(db_session):
+    from app.db import get_or_create_user
+    uid = await get_or_create_user(1234567890123)
+    await db_session.close()
+    await db_session.init_tables()
+    assert await get_or_create_user(1234567890123) == uid
 
 
 @pytest.mark.asyncio
 async def test_registration_verification_and_login(temp_db_path, strong_password):
-    """A code verifies email, creates a session, and never appears in SQLite plaintext."""
+    """A code verifies email, creates a session, and never appears in PostgreSQL plaintext."""
     database = Database(temp_db_path)
     await database.connect()
     await database.init_tables()
@@ -273,7 +237,7 @@ async def test_keep_telegram_merge_moves_web_session_and_credentials(temp_db_pat
 
 @pytest.mark.asyncio
 async def test_bot_generated_code_links_on_website(temp_db_path):
-    """The reverse manual flow stores bot code in SQLite and consumes it once on the website."""
+    """The reverse manual flow stores bot code in PostgreSQL and consumes it once on the website."""
     database = Database(temp_db_path)
     await database.connect()
     await database.init_tables()

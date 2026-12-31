@@ -308,6 +308,8 @@ async def reply(message, route):
             if not media.file_size or media.file_size > desk.MAX_SIZE:
                 raise HTTPException(413)
             raw = (await message.bot.download(media)).read()
+            if not raw:
+                raise HTTPException(422, "Empty attachment")
             if staff and message.document and media.mime_type == "text/plain":
                 raw = b"TXT\0" + raw
             data = await asyncio.to_thread(desk.attachment, raw, staff)

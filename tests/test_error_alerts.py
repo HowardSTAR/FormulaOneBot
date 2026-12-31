@@ -1,6 +1,6 @@
 import asyncio
 import json
-import sqlite3
+import psycopg
 import sys
 import time
 from types import SimpleNamespace
@@ -17,8 +17,8 @@ from app.services import error_alerts as alerts, web_notifications as web
     (TelegramBadRequest(method=GetMe(), message="query is too old"), "minimal"),
     (TelegramNetworkError(method=GetMe(), message="Request timeout error"), "low"),
     (TimeoutError(), "low"), (ValueError("invalid state"), "medium"),
-    (sqlite3.OperationalError("no such table"), "critical"),
-    (sqlite3.DatabaseError("database disk image is malformed"), "blocking"),
+    (psycopg.OperationalError("no such table"), "critical"),
+    (psycopg.DatabaseError("disk is full"), "blocking"),
     (TelegramUnauthorizedError(method=GetMe(), message="Unauthorized"), "blocking"),
 ])
 def test_priorities(error, expected):
@@ -75,7 +75,7 @@ async def test_parallel_incidents_are_deduplicated(store):
 async def test_database_failure_falls_back_without_recursive_alerts(monkeypatch):
     sender = AsyncMock(return_value=True)
     monkeypatch.setattr('app.services.delivery_adapters.queued_message', sender)
-    monkeypatch.setattr(alerts, "record_incident", AsyncMock(side_effect=sqlite3.OperationalError("offline")))
+    monkeypatch.setattr(alerts, "record_incident", AsyncMock(side_effect=psycopg.OperationalError("offline")))
     monkeypatch.setattr(alerts, "get_primary_admin_telegram_id", lambda: 123)
     monkeypatch.setattr(alerts, "_fallback", {})
     bot = SimpleNamespace(send_message=AsyncMock())
@@ -100,7 +100,7 @@ async def test_middleware_reports_stale_callback_without_reply(monkeypatch):
 async def test_activity_lock_does_not_drop_bot_update(monkeypatch):
     from app.middlewares import error_logging
 
-    monkeypatch.setattr(error_logging, "record_telegram_activity", AsyncMock(side_effect=sqlite3.OperationalError("database is locked")))
+    monkeypatch.setattr(error_logging, "record_telegram_activity", AsyncMock(side_effect=psycopg.errors.LockNotAvailable("lock timeout")))
     reporter = AsyncMock()
     monkeypatch.setattr(error_logging, "report_error", reporter)
     handler = AsyncMock(return_value="handled")

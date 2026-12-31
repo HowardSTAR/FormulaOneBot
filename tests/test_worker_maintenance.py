@@ -7,7 +7,6 @@ from email.utils import format_datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
-import aiosqlite
 import httpx
 import pytest
 
@@ -22,14 +21,13 @@ async def scalar(conn, query, params=()):
     return (await (await conn.execute(query, params)).fetchone())[0]
 
 
-@pytest.mark.sqlite
 async def test_busy_status_does_not_skip_or_replay_jobs(db_session, monkeypatch, caplog):
     assert len({START_OFFSETS[key] for key in ('delivery_retention', 'backup', 'pirelli_motorsport')}) == 3
     await operations.register_job('delivery', 5)
     monkeypatch.setattr(operations, '_BUSY_TIMEOUT', .01)
     monkeypatch.setattr(operations, '_RETRY_DELAYS', (.01, .01, .1))
-    async with aiosqlite.connect(db_session.db_path) as writer:
-        await writer.execute('BEGIN IMMEDIATE')
+    async with db_session.session() as writer:
+        await writer.execute("UPDATE runtime_jobs SET failures=failures WHERE name='delivery'")
         calls = []
 
         async def deliver():
@@ -44,7 +42,7 @@ async def test_busy_status_does_not_skip_or_replay_jobs(db_session, monkeypatch,
 
         async def failure():
             calls.append(2)
-            await writer.execute('BEGIN IMMEDIATE')
+            await writer.execute("UPDATE runtime_jobs SET failures=failures WHERE name='delivery'")
             raise ValueError('application_error')
 
         task = asyncio.create_task(operations.run_tracked('delivery', failure))
@@ -82,7 +80,7 @@ async def test_album_shared_once_and_legacy_sql_round_trip(db_session):
     assert await scalar(conn, 'SELECT COUNT(*) FROM delivery_media') == 2
     await conn.execute("DELETE FROM delivery_payloads WHERE event_key='second'")
     assert await scalar(conn, 'SELECT COUNT(*) FROM delivery_media') == 0
-    check = "SELECT 1 FROM pg_constraint WHERE contype='f' AND NOT convalidated" if db_session.postgres else 'PRAGMA foreign_key_check'
+    check = "SELECT 1 FROM pg_constraint WHERE contype='f' AND NOT convalidated"
     assert not await (await conn.execute(check)).fetchall()
 
 
@@ -98,14 +96,10 @@ async def test_legacy_backfill_and_seven_retention_cycles(db_session):
         await conn.execute('INSERT INTO delivery_progress VALUES(?,?,?)', (key, 123, 1))
         await conn.commit()
     await conn.execute('CREATE TABLE touched(n INTEGER)')
-    if db_session.postgres:
-        await conn.execute("""CREATE FUNCTION count_prune() RETURNS trigger LANGUAGE plpgsql AS $$
-          BEGIN INSERT INTO touched VALUES(1); RETURN NEW; END $$""")
-        await conn.execute("""CREATE TRIGGER count_prune AFTER UPDATE OF payload ON delivery_payload_tails
-          FOR EACH ROW WHEN (NEW.payload='{}') EXECUTE FUNCTION count_prune()""")
-    else:
-        await conn.execute("""CREATE TRIGGER count_prune AFTER UPDATE OF payload ON delivery_payload_tails
-        WHEN NEW.payload='{}' BEGIN INSERT INTO touched VALUES(1); END""")
+    await conn.execute("""CREATE FUNCTION count_prune() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN INSERT INTO touched VALUES(1); RETURN NEW; END $$""")
+    await conn.execute("""CREATE TRIGGER count_prune AFTER UPDATE OF payload ON delivery_payload_tails
+      FOR EACH ROW WHEN (NEW.payload='{}') EXECUTE FUNCTION count_prune()""")
     await conn.commit()
     for _ in range(7):
         await queue.prune_payloads(batch_size=2)
@@ -151,7 +145,7 @@ async def test_host_budget_across_http_clients(db_session, monkeypatch):
         async with source_budget.budgeted_get(None, url):
             pytest.fail('must not send a request')
     await source_budget.wait_turn('press.pirelli.com')
-    paused = source_budget.cooldowns(db_session.db_path.parent)
+    paused = source_budget.cooldowns(db_session.data_dir)
     assert datetime.fromisoformat(paused[host]) == future.replace(microsecond=0)
     assert source_budget.retry_deadline('invalid', 1000) == 4600
     assert source_budget.retry_deadline('7200', 1000) == 8200

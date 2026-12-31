@@ -3,7 +3,7 @@ import hashlib
 import html
 import logging
 import re
-import sqlite3
+import psycopg
 import time
 import traceback
 import uuid
@@ -12,24 +12,19 @@ import httpx
 from aiogram.exceptions import (TelegramBadRequest, TelegramNetworkError, TelegramRetryAfter,
     TelegramForbiddenError, TelegramUnauthorizedError, TelegramConflictError)
 from app.admin_config import get_primary_admin_telegram_id
-from app.services.web_notifications import connection, initialize
+from app.services.web_notifications import connection
 
 logger = logging.getLogger(__name__)
 LEVELS = {"minimal": "Минимальный", "low": "Низкий", "medium": "Средний", "critical": "Критический", "blocking": "Блокирующий"}
 ICONS = {"minimal": "ℹ️", "low": "🟡", "medium": "🟠", "critical": "🔴", "blocking": "⛔"}
 _fallback = {}
-SCHEMA = """CREATE TABLE IF NOT EXISTS admin_error_incidents (
- fingerprint TEXT PRIMARY KEY, priority TEXT NOT NULL, occurrences INTEGER NOT NULL,
- first_at REAL NOT NULL, last_at REAL NOT NULL, last_notice REAL NOT NULL, event_key TEXT NOT NULL);"""
-
-
 def priority_for(error):
     message = str(error).lower()
     if isinstance(error, (TelegramUnauthorizedError, TelegramConflictError, MemoryError)):
         return "blocking"
     if isinstance(error, OSError) and error.errno in (28, 30):
         return "blocking"
-    if isinstance(error, sqlite3.DatabaseError):
+    if isinstance(error, psycopg.DatabaseError):
         return "blocking" if any(s in message for s in ("malformed", "disk i/o", "unable to open", "disk is full", "readonly")) else "critical"
     if isinstance(error, TelegramBadRequest) and any(s in message for s in ("query is too old", "query id is invalid", "message is not modified")):
         return "minimal"
@@ -53,9 +48,6 @@ async def record_incident(error, source, priority, *, once=False):
     location = f"{Path(frames[-1].filename).name}:{frames[-1].lineno}" if frames else source
     fingerprint = hashlib.sha256(f"{source}:{type(error).__name__}:{location}:{priority}".encode()).hexdigest()
     async with connection() as conn:
-        await initialize(conn)
-        if not getattr(conn, "postgres", False):
-            await conn.execute(SCHEMA)
         await conn.execute("BEGIN IMMEDIATE")
         old = await (await conn.execute("SELECT * FROM admin_error_incidents WHERE fingerprint=?", (fingerprint,))).fetchone()
         count = old["occurrences"] + 1 if old and now - old["last_at"] < 900 else 1

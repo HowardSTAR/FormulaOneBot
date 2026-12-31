@@ -47,5 +47,5 @@ Telegram-сообщения и email эта форма не отправляет
 
 Миграции таблиц выполняются обычным `db.init_tables()` при старте API/бота.
 Все API защищены существующей проверкой роли и CSRF для cookie-сессий.
-Тесты: `python -m pytest tests/test_admin_tools.py -q` — только временная SQLite,
+Тесты: `python -m pytest tests/test_admin_tools.py -q` — только временная схема PostgreSQL,
 никаких реальных сетевых отправок.

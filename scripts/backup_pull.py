@@ -7,14 +7,13 @@ import os
 from pathlib import Path
 import re
 import shlex
-import sqlite3
 import subprocess
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from app.utils.sqlite_backup import checksum as digest, verify_backup as verify, prune_snapshots
+from app.utils.backup_files import checksum as digest, verify_backup as verify, prune_snapshots
 
-NAME = re.compile(r'backup_\d{8}T\d{12}Z\.db(?:\.gz)?\Z')
+NAME = re.compile(r'backup_\d{8}T\d{12}Z\.dump\Z')
 LOG = logging.getLogger('backup-pull')
 LIST = '''import json,pathlib,sys
 p=pathlib.Path(sys.argv[1])
@@ -112,9 +111,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mac = sys.platform == 'darwin'
     parser.add_argument('--source', default='root@45.88.177.198' if mac else 'root@85.198.68.135')
-    parser.add_argument('--remote-dir', default='/opt/f1hub/data/backups' if mac else '/root/FormulaOneBot/data/backups')
+    parser.add_argument('--remote-dir', default='/opt/f1hub/data/backups/postgres' if mac else '/root/FormulaOneBot/data/backups/postgres')
     parser.add_argument('--destination', type=Path, default=MAC_BACKUPS if mac else Path(r'D:\backup - f1'))
-    parser.add_argument('--keep', type=int, help='Maximum verified SQLite snapshots (default 5 in ~/F1Hub-Backups)')
+    parser.add_argument('--keep', type=int, help='Maximum verified PostgreSQL snapshots (default 5 in ~/F1Hub-Backups)')
     parser.add_argument('--identity', type=Path)
     args = parser.parse_args()
     handlers = [RotatingFileHandler(args.destination/'backup-pull.log', maxBytes=1_000_000,
@@ -122,7 +121,7 @@ def main():
     logging.basicConfig(level=logging.INFO, format='%(asctime)s | %(message)s', handlers=handlers)
     try:
         sync(SSH(args.source, args.remote_dir, args.identity), args.destination, keep=args.keep)
-    except (OSError, subprocess.SubprocessError, ValueError, RuntimeError, sqlite3.Error) as exc:
+    except (OSError, subprocess.SubprocessError, ValueError, RuntimeError) as exc:
         # Log categories only: SSH output may contain host/account configuration.
         LOG.warning('Replication deferred (%s); originals remain on the server', type(exc).__name__)
         return 1

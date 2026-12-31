@@ -57,7 +57,7 @@ def cooldowns(directory: Path) -> dict[str, str]:
 def _update(host: str, *, retry: float | None = None) -> float:
     """Hold the OS lock only for atomic file updates, never during HTTP or pacing."""
     from app.db import db
-    path = db.db_path.parent / f'.budget-{host}.json'
+    path = db.data_dir / f'.budget-{host}.json'
     lock = ProcessLock(path.with_suffix('.lock'))
     timeout = time.monotonic() + 2
     while not lock.acquire():

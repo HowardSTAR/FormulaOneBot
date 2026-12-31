@@ -1,4 +1,4 @@
-"""Email/password authentication backed by SQLite opaque sessions."""
+"""Email/password authentication backed by PostgreSQL opaque sessions."""
 
 from __future__ import annotations
 
@@ -390,7 +390,7 @@ class AuthService:
                 await conn.rollback()
                 raise
 
-        # Mail delivery must not hold the shared SQLite write lock. A failure
+        # Mail delivery must not hold the shared PostgreSQL write lock. A failure
         # leaves the previous code usable and still counts toward the send limit.
         code = f"{secrets.randbelow(1_000_000):06d}"
         code_hash = self._hmac("email-code", f"{email}:{code}")
@@ -497,7 +497,7 @@ class AuthService:
         if not valid or not old_hash:
             await self._record_login_failure(normalized)
             raise InvalidCredentials("Неверный email или пароль")
-        # Password work must never hold SQLite's writer lock. Re-read the
+        # Password work must never hold PostgreSQL's writer lock. Re-read the
         # credential inside the transaction to detect password resets/deletion
         # that happened while verification was in progress.
         upgraded_hash = None
@@ -772,7 +772,7 @@ class AuthService:
         if not re.fullmatch(r"[A-Za-z0-9_-]{64}", token or ""):
             raise InvalidCredentials("Сессия недействительна. Войдите снова")
         await self._conn()
-        # Session reads and refreshes cannot inherit a stale shared WAL snapshot.
+        # Session reads and refreshes cannot inherit a stale snapshot from another transaction.
         async with self.database.session(timeout=30) as conn:
             async with conn.execute(
                 """
