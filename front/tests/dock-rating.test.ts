@@ -19,3 +19,11 @@ test('date-only schedules wait until the next UTC day', () => {
   assert.equal(latestDockRace([race], now), undefined);
   assert.equal(latestDockRace([race], Date.parse('2026-10-25T00:00:00Z')), race);
 });
+
+test('published results unlock rating before three hours, but live overrides estimates', () => {
+  const race = { round: 19, event_name: 'Finished', race_start_utc: '2026-10-24T10:00:00Z', race_status: 'results_ready' };
+  assert.equal(latestDockRace([race], now), race);
+  assert.equal(latestDockRace([{ ...race, race_status: 'suspended' }], now + 7200000), undefined);
+  assert.equal(latestDockRace([{ ...race, is_cancelled: true }], now), undefined);
+  assert.equal(latestDockRace([race], now - 7200001), undefined);
+});

@@ -4,7 +4,7 @@ import { useState, useEffect, useMemo } from "react";
 import { LanguageSwitch } from '../../components/LanguageSwitch';
 import { useLanguage } from '../../helpers/language';
 import { BackButton } from "../../components/BackButton";
-import { accountSubscription } from '../../helpers/devicePush';
+import { deviceStatus } from '../../helpers/devicePush';
 import { apiRequest } from "../../helpers/api";
 import { CustomSelect } from "../../components/CustomSelect";
 import { hapticSelection, hapticImpact } from "../../helpers/telegram";
@@ -49,8 +49,9 @@ function SettingsPage({ embedded = false }: { embedded?: boolean }) {
   const [deviceSubscribed, setDeviceSubscribed] = useState(false);
   useEffect(() => {
     let active = true;
-    const check = () => { void accountSubscription().then(sub => {
-      if (active) setDeviceSubscribed(!!sub);
+    const check = () => { void deviceStatus().then(status => {
+      if (active) setDeviceSubscribed(!!status && !status.needs_refresh && !status.delivery_error
+        && 'Notification' in window && Notification.permission === 'granted');
     }).catch(() => { if (active) setDeviceSubscribed(false); }); };
     check();
     window.addEventListener('focus', check);

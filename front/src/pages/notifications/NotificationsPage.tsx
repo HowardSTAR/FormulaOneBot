@@ -1,7 +1,7 @@
 import { useLanguage as usePageLanguage } from '../../helpers/language';
 import { CustomSelect } from '../../components/CustomSelect';
 import { mergeInbox } from '../../helpers/inboxPages';
-import { accountSubscription, disconnectDevice } from '../../helpers/devicePush';
+import { accountSubscription, connectDevice, deviceStatus, disconnectDevice } from '../../helpers/devicePush';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { apiRequest } from "../../helpers/api";
@@ -14,7 +14,7 @@ import { visibleInterval } from '../../helpers/visibleInterval';
 
 type Item = { id: number; title: string; body: string; url: string; created_at: number; read_at: number | null; reminder?: ReminderTiming | null; prediction_url?: string; historical_snapshot?: boolean; priority?: "minimal" | "low" | "medium" | "critical" | "blocking" | null };
 const priorityNames = { minimal: "Минимальный", low: "Низкий", medium: "Средний", critical: "Критический", blocking: "Блокирующий" };
-type Inbox = { items: Item[]; unread: number; next_before: number | null; push: { enabled: boolean; public_key: string } };
+type Inbox = { items: Item[]; unread: number; next_before: number | null; push: { enabled: boolean; public_key: string; channel: "web" | "telegram" | "inbox" | null } };
 function groupNotifications(items: Item[]) {
   const groups = new Map<string, Item & { copies: number }>();
   for (const item of items) {
@@ -26,10 +26,6 @@ function groupNotifications(items: Item[]) {
     } else groups.set(key, { ...item, copies: 1 });
   }
   return [...groups.values()];
-}
-function keyBytes(key: string) {
-  const value = atob(key.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4-key.length%4)%4));
-  return Uint8Array.from(value, char => char.charCodeAt(0));
 }
 const supported = () => window.isSecureContext && "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
 
@@ -52,7 +48,10 @@ export default function NotificationsPage() {
   }, [hasReminders]);
   const requestSequence = useRef(0);
   const mutating = useRef(false);
-  const [subscribed, setSubscribed] = useState(false);
+  const [device, setDevice] = useState<Awaited<ReturnType<typeof deviceStatus>>>();
+  const deviceSequence = useRef(0);
+  const channel = data?.push.channel;
+  const switchToWeb = channel === 'telegram' || channel === 'inbox';
   const [permission, setPermission] = useState<NotificationPermission | "unsupported">(
     supported() ? Notification.permission : "unsupported",
   );
@@ -97,8 +96,15 @@ export default function NotificationsPage() {
     const syncPermission = () => {
       if (!supported() || document.hidden) return;
       setPermission(Notification.permission);
-      void accountSubscription().then(sub => { if (alive) setSubscribed(Boolean(sub)); })
-        .catch(() => { if (alive) setPushError("Не удалось проверить доступность"); });
+      const sequence = ++deviceSequence.current;
+      void deviceStatus().then(status => {
+        if (alive && deviceSequence.current === sequence) { setDevice(status); setPushError(""); }
+      }).catch(() => {
+        if (alive && deviceSequence.current === sequence) {
+          setDevice(null);
+          setPushError("Не удалось проверить доступность");
+        }
+      });
     };
     syncPermission();
     const timer = window.setInterval(() => { if (!document.hidden && !mutating.current) void refresh(); }, 60000);
@@ -111,39 +117,38 @@ export default function NotificationsPage() {
       document.removeEventListener("visibilitychange", syncPermission);
     };
   }, [refresh]);
-  const togglePush = async () => {
-    if (!supported() || pushBusy) return;
+  const togglePush = async (enable: boolean) => {
+    if (!supported() || pushBusy || !data) return;
+    ++deviceSequence.current;
     setPushBusy(true); setPushError("");
     try {
-      if (subscribed) {
+      if (!enable) {
         const sub = await accountSubscription();
         if (sub) await disconnectDevice(sub);
-        setSubscribed(false); return;
+        setDevice(null); return;
       }
       // Permission is requested only from this explicit user gesture.
       if (Notification.permission === "denied") {
         setPermission("denied");
         throw new Error("Уведомления заблокированы в браузере. Разрешите их для f1hub.ru по инструкции ниже.");
       }
-      const nextPermission = await Notification.requestPermission();
+      const nextPermission = Notification.permission === "granted" ? "granted" : await Notification.requestPermission();
       setPermission(nextPermission);
       if (nextPermission !== "granted") throw new Error("Браузер не разрешил уведомления. Проверьте разрешения сайта по инструкции ниже.");
       try { await navigator.serviceWorker.register("/notifications-sw.js", { scope: "/" }); }
       catch { throw new Error("Не удалось запустить push-службу. Обновите страницу; если ошибка останется, переустановите приложение TurboTears."); }
-      const reg = await navigator.serviceWorker.ready;
-      const existing = await reg.pushManager.getSubscription();
-      if (existing) {
-        if (await accountSubscription()) { setSubscribed(true); return; }
-        if (!window.confirm(translatePage("Заменить текущую подписку браузера? Уведомления на этом устройстве будут приходить только для вашего аккаунта."))) return;
-        await existing.unsubscribe();
-      }
-      const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(data!.push.public_key) });
-      const keys = sub.toJSON().keys!;
-      try { await apiRequest("/api/web-notifications/subscription", { endpoint:sub.endpoint,p256dh:keys.p256dh,auth:keys.auth }, "POST"); }
-      catch (e) { await sub.unsubscribe(); throw e; }
-      setSubscribed(true);
-    } catch (e) { setPushError(e instanceof Error ? e.message : "Не удалось изменить подписку"); }
-    finally { setPushBusy(false); }
+      const sub = await connectDevice(data.push.public_key, switchToWeb, () =>
+        window.confirm(translatePage("Заменить текущую подписку браузера? Уведомления на этом устройстве будут приходить только для вашего аккаунта.")));
+      if (!sub) return;
+      setDevice({ subscribed: true, sub });
+      if (switchToWeb) setData(current => current && { ...current, push: { ...current.push, channel: 'web' } });
+    } catch (e) {
+      setPushError(e instanceof Error ? e.message : "Не удалось изменить подписку");
+      setDevice(await deviceStatus().catch(() => null));
+    } finally {
+      ++deviceSequence.current;
+      setPushBusy(false);
+    }
   };
   const markRead = async () => {
     if (!data?.items.length || readBusy) return;
@@ -175,11 +180,21 @@ export default function NotificationsPage() {
   };
   const visibleItems = groupNotifications(data?.items || []);
   const pushAvailable = supported();
+  const reconnect = device?.needs_refresh || device?.delivery_error;
+  const receiving = device && !reconnect && permission === 'granted' && !switchToWeb && data?.push.enabled;
   const pushStatus = !pushAvailable ? 'Недоступны в этом браузере'
     : permission === 'denied' ? 'Заблокированы браузером'
-    : subscribed ? 'Включены на этом устройстве'
-    : !data ? error ? 'Не удалось проверить доступность' : 'Проверяем доступность…'
-    : !data.push.enabled ? 'Пока недоступны' : 'Выключены';
+    : !data || device === undefined ? error ? 'Не удалось проверить доступность' : 'Проверяем доступность…'
+    : !data.push.enabled ? 'Пока недоступны'
+    : channel === 'telegram' ? 'Выбран Telegram'
+    : channel === 'inbox' ? 'Только история на сайте'
+    : device?.needs_refresh ? 'Подписка устарела'
+    : device?.delivery_error ? 'Сервис push отклонил доставку'
+    : receiving ? 'Включены на этом устройстве' : 'Выключены';
+  const pushAction = switchToWeb ? "Перейти на push" : reconnect ? "Переподключить push" : "Включить push";
+  const pushNote = channel === 'telegram'
+    ? "При переходе на push уведомления о гонках перестанут приходить в Telegram. История сохранится."
+    : "Новые события, даже когда сайт закрыт. История уведомлений сохраняется отдельно.";
   return <div className="notifications-page">
     <BackButton />
     <header className="notifications-header">
@@ -248,12 +263,16 @@ export default function NotificationsPage() {
       </section>
       <aside className="notifications-controls" aria-labelledby="notifications-push-heading">
         <div className="notifications-push-heading"><HomeIcon name="notifications" /><h2 id="notifications-push-heading">{translatePage("Push на устройстве")}</h2></div>
-        <p className={`notifications-push-status${subscribed ? ' is-enabled' : ''}`} role="status">{translatePage(pushStatus)}</p>
-        <p>{translatePage("Новые события, даже когда сайт закрыт. История уведомлений сохраняется отдельно.")}</p>
-        <button type="button" className={`notifications-button${subscribed ? '' : ' notifications-primary'}`} disabled={pushBusy || !pushAvailable || (!subscribed && !data?.push.enabled)} onClick={togglePush}>{pushBusy ? translatePage("Сохраняем…") : subscribed ? translatePage("Отключить push") : translatePage("Включить push")}</button>
+        <p className={`notifications-push-status${receiving ? ' is-enabled' : ''}`} role="status">{translatePage(pushStatus)}</p>
+        <p>{translatePage(pushNote)}</p>
+        {!receiving && <button type="button" className="notifications-button notifications-primary"
+          disabled={pushBusy || !pushAvailable || device === undefined || !data?.push.enabled}
+          onClick={() => togglePush(true)}>{translatePage(pushBusy ? "Сохраняем…" : pushAction)}</button>}
+        {device && <button type="button" className="notifications-button" disabled={pushBusy}
+          onClick={() => togglePush(false)}>{translatePage("Отключить push")}</button>}
         {!pushAvailable ? <p className="notifications-note">{translatePage("В этом режиме браузера push недоступен. История уведомлений продолжает работать.")}</p>
           : data && !data.push.enabled && <p className="notifications-note">{translatePage("Push ещё не настроен на сервере.")}</p>}
-        {pushError && <p className="notifications-feedback" role="alert">{pushError}</p>}
+        {pushError && <p className="notifications-feedback" role="alert">{translatePage(pushError)}</p>}
         {permission === 'denied' && <div className="notifications-help">
           <h3>{translatePage("Разрешите уведомления в браузере")}</h3>
           <p>{translatePage("На компьютере нажмите значок настроек слева от адреса f1hub.ru → «Разрешения для этого сайта» → «Уведомления» → «Разрешить». Затем обновите страницу.")}</p>

@@ -5,6 +5,8 @@ export function notificationsPreview(query: URLSearchParams) {
   let readFailures = scenario === 'notifications-read-error' ? 1 : 0;
   let moreFailures = scenario === 'notifications-more-error' ? 1 : 0;
   let read = false;
+  let needsRefresh = scenario === 'notifications-push-stale';
+  let channel = scenario === 'notifications-push-telegram' ? 'telegram' : null;
   const items = [
     { id: 6, title: 'Гран-при США: результаты гонки', body: 'Ландо Норрис выигрывает гонку в Остине.\nОскар Пиастри — второй, Макс Ферстаппен — третий.\nОткройте полную классификацию и очки пилотов.', url: '/race-results?season=2026&round=19', created_at: 1792962000, read_at: null, historical_snapshot: true, category: 'results' },
     { id: 5, title: 'Открыты прогнозы на Гран-при Мексики', body: 'Выберите свою тройку на ближайшую гонку. Прогноз можно изменить до начала квалификации.', url: '/predictions?season=2026&round=20', created_at: 1792922400, read_at: null, category: 'predictions' },
@@ -21,7 +23,13 @@ export function notificationsPreview(query: URLSearchParams) {
       if (readFailures-- > 0) return json({}, 503);
       read = true; return json({ ok: true });
     }
-    if (url.pathname.endsWith('/subscription')) return scenario === 'notifications-push-error' ? json({ detail: 'Не удалось сохранить подписку. Попробуйте ещё раз.' }, 503) : json({ ok: true });
+    if (url.pathname.endsWith('/subscription/status')) return json({ subscribed: true, needs_refresh: needsRefresh });
+    if (url.pathname.endsWith('/subscription')) {
+      if (scenario === 'notifications-push-error') return json({ detail: 'Не удалось сохранить подписку. Попробуйте ещё раз.' }, 503);
+      needsRefresh = false;
+      channel = 'web';
+      return json({ ok: true });
+    }
     if (url.pathname !== '/api/web-notifications') return json({}, 404);
     if (scenario === 'notifications-loading') return new Promise<Response>(() => {});
     if (loadFailures-- > 0) return json({ detail: 'История временно недоступна.' }, 503);
@@ -34,7 +42,7 @@ export function notificationsPreview(query: URLSearchParams) {
     if (scenario === 'notifications-duplicates' && !before) filtered = [items[0], { ...items[0], id: 1 }];
     return json({ items: filtered.map(item => ({ ...item, read_at: read ? 1793000000 : item.read_at })), unread,
       next_before: !before && category === 'all' && filtered.length ? 2 : null,
-      push: { enabled: scenario !== 'notifications-push-off', public_key: 'BA' },
+      push: { enabled: scenario !== 'notifications-push-off', public_key: 'BA', channel },
     });
   };
 }

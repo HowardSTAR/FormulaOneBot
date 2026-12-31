@@ -1,6 +1,7 @@
-export type ReminderTiming = {kind: string; start_utc: string | null; duration_minutes: number; cancelled?: boolean; updated?: boolean};
+export type ReminderTiming = {kind: string; start_utc: string | null; duration_minutes: number; cancelled?: boolean; finished?: boolean; updated?: boolean};
 export function reminderClock(reminder: ReminderTiming, now: number) {
   if (reminder.cancelled) return {phase: 'cancelled', label: 'Сессия отменена', estimated: false};
+  if (reminder.finished) return {phase: 'finished', label: reminder.kind === 'race' ? 'Этап прошёл' : 'Сессия прошла', estimated: false};
   const start = reminder.start_utc ? Date.parse(reminder.start_utc) : NaN;
   if (!Number.isFinite(start) || !Number.isFinite(now)) return {phase: 'unknown', label: 'Время старта уточняется', estimated: false};
   const seconds = Math.max(0, Math.ceil((start - now) / 1000));

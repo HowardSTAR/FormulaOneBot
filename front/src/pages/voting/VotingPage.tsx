@@ -8,6 +8,7 @@ import { Chart, type ChartConfiguration, registerables } from "chart.js";
 import { hapticSelection } from "../../helpers/telegram";
 import { getTheme, subscribeTheme } from "../../helpers/theme";
 import { PageFeedback } from '../../components/PageFeedback';
+import { raceReadyForVoting, type DockRace } from '../../helpers/dockRating';
 import { RaceRating } from './RaceRating';
 import "./voting.css";
 
@@ -15,13 +16,12 @@ Chart.register(...registerables);
 
 const currentRealYear = new Date().getFullYear();
 
-type Race = { is_cancelled?: boolean; is_testing?: boolean; round: number; event_name: string; location: string; date: string; race_start_utc?: string };
+type Race = DockRace & { location: string; date: string };
 type DriverOption = PickerDriver;
 type SeasonResponse = { races?: Race[] };
 type DriversResponse = { drivers?: DriverOption[] };
 function isFinished(race: Race) {
-  return !race.is_cancelled && !race.is_testing && !!race.race_start_utc
-    && Date.parse(race.race_start_utc) <= Date.now() - 3 * 3600000;
+  return raceReadyForVoting(race, Date.now());
 }
 type VotesResponse = { race_votes: Record<number, number>; driver_votes: Record<number, string> };
 type StatsResponse = { stats: { round: number; avg: number; count: number }[] };

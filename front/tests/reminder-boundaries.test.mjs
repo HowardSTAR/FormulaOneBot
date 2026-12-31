@@ -55,3 +55,8 @@ test('simultaneous actionable events follow business priority without mutating i
   assert.deepEqual(visitReminders(input,[{name:'Race',utc_iso:iso(3600000)}],now).map(hint=>hint.priority),[100,90,80]);
   assert.deepEqual(input,before);
 });
+
+test('a published classification ends the race reminder before the estimated end', () => {
+  const result = reminderClock({kind:'race', start_utc:iso(-7200000), duration_minutes:180, finished:true}, now);
+  assert.deepEqual(result, {phase:'finished', label:'Этап прошёл', estimated:false});
+});
