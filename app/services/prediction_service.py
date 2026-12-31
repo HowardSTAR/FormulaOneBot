@@ -227,7 +227,10 @@ async def get_prediction_context(now_utc: datetime | None = None) -> dict[str, A
         "deadline_utc": deadline.isoformat() if deadline else None,
         "race_start_utc": event.get("race_start_utc"),
         "has_sprint": has_sprint,
-        "sprint_deadline_utc": event.get("sprint_quali_start_utc"),
+        "sprint_deadline_utc": event.get("sprint_quali_start_utc") if sprint_prediction_deadline(event) else None,
+        "pole_closed": event.get("qualifying_status") in {"live", "finished", "completed", "abandoned"},
+        "bets_closed": bool(event.get("is_postponed") or event.get("race_status") in
+                            {"cancelled", "canceled", "abandoned", "live", "finished", "completed"}),
         "is_open": bool(opens_at and deadline and opens_at <= now < deadline),
         "race_day_exception": race_day_prediction_exception(event),
         "server_now_utc": now.isoformat(),
@@ -313,6 +316,7 @@ async def save_user_prediction(
     championship_context: dict | None = None,
     deadline_utc: str | None = None,
     sprint_deadline_utc: str | None = None,
+    betting_context: dict | None = None,
 ) -> dict[str, Any]:
     profile = await get_prediction_profile(user_id)
     if not profile["completed"]:
@@ -359,9 +363,13 @@ async def save_user_prediction(
             )).fetchone() if require_sprint else None
             for field in SPRINT_FIELDS:
                 normalized[field] = saved[field] if saved else None
+        from app.services.prediction_bets import place, write_draft
+        await write_draft(conn, user_id, (season, round_num), payload.get("draft_version"))
         values = [normalized[field] for field in PREDICTION_FIELDS]
+        old_values = ", ".join("race_predictions." + k for k in PREDICTION_FIELDS)
+        new_values = ", ".join("excluded." + k for k in PREDICTION_FIELDS)
         await conn.execute(
-            """
+            f"""
             INSERT INTO race_predictions(
                 user_id, season, round, sprint_pole_driver, sprint_winner_driver,
                 pole_driver, winner_driver, second_driver,
@@ -381,6 +389,7 @@ async def save_user_prediction(
                 first_retirement_driver=excluded.first_retirement_driver,
                 safety_car=excluded.safety_car,
                 updated_at=CURRENT_TIMESTAMP
+            WHERE ({old_values}) IS DISTINCT FROM ({new_values})
             """,
             (user_id, int(season), int(round_num), *values),
         )
@@ -393,6 +402,8 @@ async def save_user_prediction(
                 'WHERE user_id=? AND season=? AND round=?',
                 (json.dumps(title_answers, ensure_ascii=False), json.dumps(title_snapshot, ensure_ascii=False),
                  user_id, int(season), int(round_num)))
+        await place(conn, user_id, (season, round_num), normalized, payload.get("bets"),
+                    betting_context, payload.get("bet_version"))
         from app.services.coins import submitted
         await submitted(conn,user_id,season,round_num,values,require_sprint,title_answers)
     from app.services.engagement import activate_saved
@@ -729,7 +740,7 @@ async def stage_top(conn,season,round_num,limit):
         FROM race_predictions rp
         JOIN prediction_profiles pp ON pp.user_id = rp.user_id
         WHERE rp.season = ? AND rp.round = ? AND rp.points IS NOT NULL
-        ORDER BY rp.points DESC, rp.updated_at ASC, pp.display_name COLLATE NOCASE
+        ORDER BY rp.points DESC, rp.updated_at ASC, pp.display_name COLLATE NOCASE, rp.user_id
         LIMIT ?
         """,
         (int(season), int(round_num), int(limit)),

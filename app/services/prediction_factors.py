@@ -2,7 +2,7 @@
 import math
 
 
-def features(driver, history, session, current):
+def features(driver, history, session, current, *, custom_weights=None):
     values = {k: [] for k in ("long", "recent", "team", "qualifying", "circuit", "teammate", "gains")}
     race_starts = race_failures = team_starts = team_failures = 0.0
     positions, timeline = [], []
@@ -58,6 +58,8 @@ def features(driver, history, session, current):
     weights = {"long": .20, "recent": .22, "team": .20, "qualifying": .12, "circuit": .10, "teammate": .10, "gains": .06} if session == "race" else {"long": .24, "recent": .22, "team": .18, "qualifying": .16, "circuit": .10, "teammate": .10, "gains": 0}
     labels = {"long": "Долгосрочная форма", "recent": "Последние 6 выступлений", "team": "Форма текущей команды",
               "qualifying": "Квалификационный темп", "circuit": "История этой трассы", "teammate": "Сравнение с напарником", "gains": "Старт → финиш"}
+    if custom_weights:
+        weights = {k: custom_weights.get(k, 0) / 100 for k in weights}
     current_map = {r["code"]: r["position"] for r in current}
     live_weight = (.30 if session == "race" else .12) if driver["code"] in current_map else 0
     factors = []

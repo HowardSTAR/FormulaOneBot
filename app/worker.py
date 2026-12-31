@@ -33,6 +33,7 @@ async def run(*, broadcast_only: bool = False):
     from app.services.standings_history import refresh_titles
     from app.services.boosty_service import BoostyService
     from app.services.posthog_bridge import flush
+    from app.services.prediction_bets import tick as update_bets
     from app.services.prediction_analytics import run_job, settle_forecasts
     from app.services.prediction_notifications import check_and_notify_predictions
     from app.services.season_review import check_and_queue_season_review
@@ -103,6 +104,7 @@ async def run(*, broadcast_only: bool = False):
             async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10)) as http:
                 boosty = BoostyService(db)
                 jobs = [
+                    ("prediction_odds", 60, update_bets, (), {}, True),
                     ("ticket_delivery", 10, drain_tickets, (bot,), {}, False),
                     ('calendar_sync', 3600, sync_calendars, (), {}, True),
                     ('pirelli_motorsport', PIRELLI_INTERVAL, refresh_profiles, (), {}, True),

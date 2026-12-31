@@ -443,6 +443,22 @@ class AccountLinkService:
             await conn.execute('UPDATE tt_inventory SET user_id=? WHERE user_id=?',(target_id,source_id))
         await conn.execute('UPDATE tickets SET owner=? WHERE owner=?',(target_id,source_id))
         await conn.execute('UPDATE ticket_queue SET recipient=? WHERE recipient=? AND NOT EXISTS (SELECT 1 FROM ticket_queue q WHERE q.recipient=? AND q.post=ticket_queue.post)',(target_id,source_id,target_id))
+        # Do not let a merge silently substitute a different forecast for a paid pick.
+        if await one(conn, """SELECT 1 FROM tt_bets b JOIN race_predictions r USING(season,round)
+                  WHERE b.status='pending' AND
+                  ((b.user_id=? AND r.user_id=?) OR
+                   (b.market='contest' AND b.choice=? AND r.user_id=?) OR
+                   (b.market='contest' AND b.choice=? AND b.user_id=?)) LIMIT 1""",
+                     (source_id, target_id, str(source_id), target_id, str(target_id), source_id)):
+            raise LinkConflict('У аккаунтов есть пересекающиеся прогнозы с активными ставками. Дождитесь расчёта этапа.')
+        await conn.execute("UPDATE tt_bets SET user_id=? WHERE user_id=?", (target_id, source_id))
+        await conn.execute("UPDATE tt_bets SET choice=? WHERE market='contest' AND choice=?",
+                           (str(target_id), str(source_id)))
+        await conn.execute("""UPDATE prediction_drafts d SET user_id=?,version=version+1
+                     WHERE d.user_id=? AND NOT EXISTS (
+                     SELECT 1 FROM prediction_drafts t WHERE t.user_id=? AND (t.season,t.round)=(d.season,d.round))""",
+                     (target_id, source_id, target_id))
+        await conn.execute("DELETE FROM prediction_drafts WHERE user_id=?", (source_id,))
         for table in ('tt_awards','tt_submissions'):
             await conn.execute(f'UPDATE {table} SET user_id=? WHERE user_id=? AND NOT EXISTS (SELECT 1 FROM {table} t WHERE t.user_id=? AND t.season={table}.season AND t.round={table}.round)',(target_id,source_id,target_id))
         await conn.execute('UPDATE fan_preferences SET user_id=? WHERE user_id=? AND NOT EXISTS (SELECT 1 FROM fan_preferences WHERE user_id=?)',(target_id,source_id,target_id))

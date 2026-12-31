@@ -10,8 +10,10 @@ from app.migrations.collections import OPENING_COLLECTION
 from app.migrations.shop import INITIAL_ITEMS
 from app.postgres import require_current
 
-LATEST_VERSION = 12
+LATEST_VERSION = 13
+BETS = Path(__file__).with_name("013_prediction_bets.sql").read_text(encoding="utf-8")
 DDL = Path(__file__).with_name("postgres.sql").read_text(encoding="utf-8")
+DDL += "\n" + BETS
 TABLES = tuple(re.findall(r"^CREATE TABLE (\w+)", DDL, re.M))
 
 
@@ -37,3 +39,14 @@ def initialize_empty(url: str):
                             [(feed.id, int(feed.enabled_by_default)) for feed in FEEDS])
             cur.executemany("INSERT INTO tt_items(category,name,english,color,rarity,price) "
                             "VALUES(%s,%s,%s,%s,%s,%s)", [*INITIAL_ITEMS, *OPENING_COLLECTION])
+
+
+def upgrade(url: str):
+    with psycopg.connect(url) as conn:
+        conn.execute("SELECT pg_advisory_xact_lock(724126482)")
+        version = conn.execute("SELECT max(version) FROM schema_migrations").fetchone()[0]
+        if version == 12:
+            conn.execute(BETS)
+            conn.execute("INSERT INTO schema_migrations VALUES(13,extract(epoch FROM now()))")
+        elif version != LATEST_VERSION:
+            raise RuntimeError("Expected PostgreSQL schema version 12 or 13")

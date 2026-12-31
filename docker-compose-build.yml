@@ -47,7 +47,7 @@ x-app-common: &app-common
 services:
   migrate:
     <<: *app-common
-    command: ["python", "-m", "app.migrate"]
+    command: ["python", "-m", "app.migrate", "--upgrade"]
     restart: "no"
 
   redis:

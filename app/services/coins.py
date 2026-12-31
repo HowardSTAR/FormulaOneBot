@@ -107,6 +107,12 @@ async def settle(conn, season, rnd):
 
     if not await one(conn, "SELECT 1 WHERE to_regclass('tt_rounds') IS NOT NULL"):
         return
+    from app.services.prediction_bets import settle as settle_bets
+    await _settle_awards(conn, season, rnd, stage_top)
+    await settle_bets(conn, season, rnd)
+
+
+async def _settle_awards(conn, season, rnd, stage_top):
     key = (season, rnd)
     stage = await one(conn, "SELECT * FROM tt_rounds WHERE season=? AND round=?", key)
     if not stage or not stage["policy"] or not enabled("coins"):

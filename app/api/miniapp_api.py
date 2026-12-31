@@ -79,6 +79,7 @@ from app.services.race_schedule import (
     build_next_race_payload, last_completed_race, latest_started_weekend_round, parse_utc_iso,
 )
 from app.services.admin_feedback_service import send_admin_feedback
+from app.services import prediction_bets
 from app.services.prediction_service import (
     PREDICTION_FIELDS,
     PREDICTION_SCORING_RULES,
@@ -296,6 +297,9 @@ class PredictionRequest(BaseModel):
     first_retirement_driver: str
     safety_car: bool
     championship: Optional[dict] = None
+    bets: dict[str, prediction_bets.Wager] = Field(default_factory=dict, max_length=12)
+    bet_version: int | None = None
+    draft_version: int | None = None
 
 
 class AdminFeedbackRequest(BaseModel):
@@ -440,16 +444,23 @@ async def api_prediction_championship():
 
 
 @web_app.get("/api/predictions/current")
-async def api_prediction_current(user_id: int = Depends(get_prediction_user_id)):
+async def api_prediction_current(response: Response, user_id: int = Depends(get_prediction_user_id)):
+    response.headers["Cache-Control"] = "private, no-store"
     context = await get_prediction_context()
     profile = await get_prediction_profile(user_id)
     drivers = await get_prediction_drivers(int(context.get("season") or datetime.now(timezone.utc).year))
+    if db.conn is None:
+        await db.connect()
+    # Read the revision first so a concurrent write can only make this form stale.
+    draft = await prediction_bets.draft(db.conn, user_id, (context["season"], context["round"])) if context.get("is_open") else None
     prediction = None
     if context.get("round") is not None:
         prediction = await get_user_prediction(user_id, context["season"], context["round"])
     return {
         **context,
         "profile": profile,
+        "betting": await prediction_bets.board(user_id, context),
+        "draft": draft,
         "drivers": drivers,
         "prediction": _serialize_prediction(prediction),
         "scoring_rules": PREDICTION_SCORING_RULES,
@@ -486,6 +497,11 @@ async def api_prediction_profile(
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
+@web_app.post("/api/predictions/draft")
+async def api_prediction_draft(data: prediction_bets.Draft, user_id: int = Depends(get_prediction_user_id)):
+    return {"version": await prediction_bets.save_draft(user_id, await get_prediction_context(), data)}
+
+
 @web_app.post("/api/predictions/current")
 async def api_prediction_save(
     data: PredictionRequest,
@@ -503,6 +519,8 @@ async def api_prediction_save(
         detail = ("Приём прогнозов закрыт: гонка уже началась" if context.get('race_day_exception')
                   else "Приём прогнозов закрыт: квалификация уже началась")
         raise HTTPException(status_code=409, detail=detail)
+    if data.bets and (not data.season or not data.round or data.draft_version is None):
+        raise HTTPException(422, "Для ставок укажите этап и версию прогноза")
     drivers = await get_prediction_drivers(context["season"])
     allowed_codes = {item["code"] for item in drivers if item.get("code")}
     if not allowed_codes:
@@ -520,6 +538,7 @@ async def api_prediction_save(
             allowed_driver_codes=allowed_codes,
             require_sprint=bool(context.get("has_sprint")),
             championship_context=title_context,
+            betting_context=context,
             deadline_utc=context.get('deadline_utc'),
             sprint_deadline_utc=context.get('sprint_deadline_utc'),
         )
@@ -570,7 +589,10 @@ async def api_personal_prediction_review(season: int, round_num: int, response: 
     review = await get_personal_prediction_review(user_id,season,round_num)
     if review is None:
         raise HTTPException(404, "У вас нет прогноза на этот этап")
-    return review
+    if db.conn is None:
+        await db.connect()
+    tickets = await prediction_bets.tickets(db.conn, user_id, (season, round_num))
+    return {**review, "bets": tickets} if tickets else review
 
 
 @web_app.get("/api/predictions/personal-season")

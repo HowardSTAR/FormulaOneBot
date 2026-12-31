@@ -10,7 +10,7 @@ MODEL_VERSION = "deep-history-monte-carlo-v2"
 
 def simulate(roster: list[dict], history: list[dict], session: str,
              current: list[dict], wet_probability: float | None, seed: int = 42,
-             trials: int = 12000, news: list[dict] | None = None) -> dict:
+             trials: int = 12000, news: list[dict] | None = None, *, betting=False, weights=None, distance=1) -> dict:
     if len(roster) < 10 or not history:
         raise ValueError("Недостаточно истории или участников для расчёта")
     codes = [r["code"] for r in roster]
@@ -20,7 +20,7 @@ def simulate(roster: list[dict], history: list[dict], session: str,
     ratings, reliability, explanations, news_noise = [], [], [], []
     diagnostics = []
     for driver in roster:
-        diagnostic = features(driver, history, session, current)
+        diagnostic = features(driver, history, session, current, custom_weights=weights)
         diagnostics.append(diagnostic)
         rating = diagnostic["rating"]
         strongest = sorted(diagnostic["factors"], key=lambda f: abs(f["contribution"]), reverse=True)[:3]
@@ -45,10 +45,24 @@ def simulate(roster: list[dict], history: list[dict], session: str,
     wet = rng.random(trials) < (wet_probability if wet_probability is not None else 0)
     noise = np.where(wet, .24, .15) if wet_probability is not None else np.full(trials, .20)
     scores = ratings + (rng.gumbel(size=(trials, n)) - np.euler_gamma) * noise[:, None] * np.asarray(news_noise)[None, :]
-    dnf = rng.random((trials, n)) < np.clip(np.asarray(reliability)[None, :] * np.where(wet[:, None], 1.3, 1), 0, .8)
+    risk = np.clip(np.asarray(reliability)[None, :] * np.where(wet[:, None], 1.3, 1), 0, .8)
+    # A shorter race means less exposure to retirement, assuming a constant hazard per km.
+    if distance != 1:
+        risk = 1 - (1 - risk) ** distance
+    dnf = rng.random((trials, n)) < risk
     scores -= dnf * 5
     order = np.argsort(-scores, axis=1)
     positions = np.argsort(order, axis=1) + 1
+    if betting:
+        # Supplemental markets are proxies. A randomized retirement order only
+        # among simulated DNFs, and a separate noisy pace sample for fastest lap.
+        first = np.where(dnf, rng.random(dnf.shape), 2.).argmin(axis=1)
+        fastest = (scores + rng.gumbel(0, .24, scores.shape)).argmax(axis=1)
+        return {code: {
+            "places": [float(np.mean(positions[:, i] == p)) for p in range(1, 6)],
+            "fastest": float(np.mean(fastest == i)),
+            "first": float(np.mean((first == i) & dnf[:, i])),
+        } for i, code in enumerate(codes)}
     result = []
     for i, driver in enumerate(roster):
         result.append({**driver, "win": float(np.mean(positions[:, i] == 1)),

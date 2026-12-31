@@ -221,7 +221,8 @@ async def require_current(conn):
         raise RuntimeError("PostgreSQL schema migration required. For a new database run python -m app.migrate --init")
     row = await (await conn.execute("""
         SELECT max(version),to_regclass('delivery_payloads'),to_regclass('tt_ledger'),
-               to_regclass('admin_error_incidents') FROM schema_migrations
+               to_regclass('admin_error_incidents'),to_regclass('tt_bets'),to_regclass('tt_bet_config'),
+               to_regclass('tt_odds'),to_regclass('prediction_drafts') FROM schema_migrations
     """)).fetchone()
     if row[0] != LATEST_VERSION or not all(row[1:]):
         raise RuntimeError('PostgreSQL schema migration required')

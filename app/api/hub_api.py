@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 from app.api.admin_api import AdminContext, require_admin_session, require_superadmin
 from app.api.auth_api import require_hybrid_user_id
 from app.db import db
-from app.services import coins, profile_avatar, shop, support
+from app.services import prediction_odds, coins, profile_avatar, shop, support
 from app.services.hub import audit, enabled, one
 from app.team_identity import favorite_team_name
 
@@ -317,7 +317,7 @@ async def reverse(data: Correction, admin: Annotated[AdminContext, Depends(requi
                 "DELETE FROM tt_inventory WHERE user_id=? AND item=? AND purchase=?",
                 (row["owner"], item, row["id"]),
             )
-        if row["kind"] == "correction":
+        if row["kind"] == "correction" or row["kind"].startswith("bet"):
             raise HTTPException(409)
         changed = await coins.post(
             conn,
@@ -375,3 +375,26 @@ async def edit_catalog(data: Item, admin: Annotated[AdminContext, Depends(requir
     shop.check()
     await shop.edit(admin.id, data)
     return await shop.catalog(admin.id, True)
+
+
+class BettingSettings(BaseModel):
+    version: int
+    rules: prediction_odds.Rules
+
+
+@router.get("/betting")
+async def betting_settings(admin: Annotated[AdminContext, Depends(require_admin_session)]):
+    config, version = await prediction_odds.config(db.conn)
+    return BettingSettings(version=version, rules=config)
+
+
+@router.patch("/betting")
+async def update_betting(data: BettingSettings, admin: Annotated[AdminContext, Depends(require_admin_session)]):
+    async with db.transaction() as conn:
+        changed = await conn.execute(
+            "UPDATE tt_bet_config SET rules=?,version=version+1 WHERE id=1 AND version=?",
+            (data.rules.model_dump_json(), data.version))
+        if not changed.rowcount:
+            raise HTTPException(409, "Настройки изменились. Обновите данные.")
+        await audit(conn, admin.id, "coins.betting", **data.model_dump())
+    return BettingSettings(version=data.version+1, rules=data.rules)

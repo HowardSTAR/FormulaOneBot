@@ -135,7 +135,7 @@ class ForecastClosed(ValueError):
     """A forecast cannot be created once its target session has started."""
 
 
-async def prepare_forecast(season, round_number, session, *, cutoff=None):
+async def prepare_forecast(season, round_number, session, *, cutoff=None, include_practice=False):
     cutoff = time.time() if cutoff is None else cutoff
     schedule = await get_season_schedule_short_async(season)
     event = next((e for e in schedule if int(e["round"]) == round_number and not e.get("is_cancelled")), None)
@@ -175,7 +175,7 @@ async def prepare_forecast(season, round_number, session, *, cutoff=None):
                 current_label = "Квалификация (не стартовая решётка; штрафы не учтены)"
             except (httpx.HTTPError, ValueError):
                 pass
-        if session == "qualifying":
+        if session == "qualifying" or (include_practice and not current):
             for number in (3, 2, 1):
                 if 0 < timestamp(event.get(f"practice{number}_start_utc")) < cutoff - 90 * 60:
                     try:
