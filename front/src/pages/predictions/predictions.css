@@ -90,18 +90,18 @@
 .prediction-leaderboard-title span { display: block; margin-bottom: 6px; color: var(--design-muted); font-size: .8125rem; }
 .prediction-leaderboard-title button { min-height: 44px; padding: 10px 16px; border: 1px solid var(--design-control); border-radius: 24px; background: var(--design-surface); color: var(--design-ink); font: inherit; font-size: .875rem; cursor: pointer; }
 .prediction-leaderboard-title button:hover { background: var(--design-tint); }
-#root .prediction-leaderboard-hint { margin-block: 16px; color: var(--design-muted); font-size: .8125rem; max-width: 80ch; }
+#root .prediction-leaderboard .prediction-leaderboard-hint { margin-block: 12px 16px; color: var(--design-muted); font-size: .8125rem; max-width: 80ch; }
 .prediction-leaderboard-scroll { width: 100%; max-height: 70dvh; overflow: auto; border-radius: 12px; scroll-padding: 64px 0; }
 .prediction-leaderboard table { width: max-content; min-width: 100%; border-collapse: separate; border-spacing: 0; font-variant-numeric: tabular-nums; }
 .prediction-leaderboard :is(th,td) { min-width: 80px; height: 60px; padding: 12px; border-bottom: 1px solid var(--design-line); color: var(--design-muted); background: var(--design-surface); font-size: .875rem; text-align: center; white-space: nowrap; }
-.prediction-leaderboard thead th { position: sticky; top: 0; z-index: 3; height: 44px; background: var(--design-bg); font-size: .75rem; font-weight: 500; }
-.prediction-leaderboard .is-place { position: sticky; left: 0; z-index: 2; min-width: 64px; width: 64px; }
-.prediction-leaderboard .is-name { position: sticky; left: 64px; z-index: 2; min-width: 170px; max-width: 210px; white-space: normal; overflow-wrap: anywhere; text-align: left; font-weight: 550; color: var(--design-ink); }
+.prediction-leaderboard thead th { position: sticky; top: 0; z-index: 3; height: 44px; }
+.prediction-leaderboard { --place-width: 4.25rem; }
+.prediction-leaderboard .is-place { position: sticky; left: 0; z-index: 2; min-width: var(--place-width); width: var(--place-width); padding-inline: 4px; }
+.prediction-leaderboard .is-name { position: sticky; left: var(--place-width); z-index: 2; min-width: 170px; max-width: 210px; white-space: normal; overflow-wrap: anywhere; text-align: left; font-weight: 550; color: var(--design-ink); }
 .prediction-leaderboard thead :is(.is-place,.is-name) { z-index: 4; }
-.prediction-leaderboard tbody .is-place { color: var(--design-accent); font-family: 'Space Grotesk',sans-serif; font-size: 1.125rem; }
+.prediction-leaderboard tbody .is-place { font-size: 1rem; }
 .prediction-leaderboard .is-total { color: var(--design-ink); }
 .prediction-leaderboard .is-total strong { font-size: 1.25rem; font-weight: 650; }
-.prediction-leaderboard tbody tr:is(:hover,.is-current-user) > * { background: var(--design-tint); }
 #root .predictions-page .prediction-own-score { color: var(--design-accent); background: var(--design-surface); border-color: var(--design-control); }
 .predictions-empty { display: grid; justify-items: start; gap: 16px; padding: 32px 24px; border-radius: 16px; background: var(--design-surface); }
 .predictions-empty > svg { color: var(--design-accent); width: 32px; height: 32px; }
@@ -137,8 +137,8 @@ body:has(.predictions-page) .driver-picker-panel :is(button,input):focus-visible
   .prediction-name-row { flex-direction: column; }
   .prediction-name-row input { flex-basis: auto; }
   .prediction-leaderboard :is(th,td) { min-width: 68px; padding-inline: 8px; }
-  .prediction-leaderboard .is-place { min-width: 44px; width: 44px; }
-  .prediction-leaderboard .is-name { left: 44px; min-width: 7rem; max-width: 9rem; font-size: .8125rem; }
+  .prediction-leaderboard { --place-width: 3.5rem; }
+  .prediction-leaderboard .is-name { min-width: 7rem; max-width: 9rem; font-size: .8125rem; }
 }
 @container (max-width: 24rem) {
   .prediction-round-title, .prediction-name-card, .prediction-submit-row { padding: 16px; }
@@ -156,7 +156,7 @@ body:has(.predictions-page) .driver-picker-panel :is(button,input):focus-visible
 
 .predictions-page > .predictions-telegram-reminder { margin-top: 24px; background: transparent; border-top: 1px solid var(--design-line); padding: 20px 0 0; border-radius: 0; }
 
-.prediction-table-options { display: flex; flex-wrap: wrap; gap: 8px; }
+.prediction-table-options { display: flex; flex-wrap: wrap; gap: 12px; }
 .prediction-table-options button[aria-pressed="true"] { color: var(--design-accent); background: var(--design-tint); border-color: var(--design-accent); }
 .prediction-table-tools { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin-top: 20px; }
 .prediction-participant-search { flex: 1 1 12rem; min-width: 0; }

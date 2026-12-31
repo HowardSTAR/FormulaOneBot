@@ -1,3 +1,4 @@
+import { TablePosition } from '../../components/TablePosition';
 import { useLanguage as usePageLanguage } from '../../helpers/language';
 import { SelectField } from '../../components/CustomSelect';
 import { useEffect, useState } from 'react';
@@ -28,7 +29,7 @@ export function StageScores({entries, round, rewards}: {entries: ScoreEntry[]; r
     </>}
     <ol className="league-score-list">
       {sorted.map(e => <li key={e.user_id}>
-        <strong>#{places.get(e.points)}</strong> {e.display_name}
+        <TablePosition place={places.get(e.points)} standalone /> {e.display_name}
         {rewards && e.coins != null && <small>+{e.coins} TT</small>}
         <b>{e.points}{translatePage(" очк.")}</b>
       </li>)}
@@ -109,7 +110,7 @@ export function LeaguePanel() {
       </details> : <button disabled={busy} onClick={() => void action(`/api/predictions/leagues/${l.id}`, {action: 'leave'})}>{translatePage("Покинуть лигу")}</button>}
       {selected === l.id && (scores && loadedKey === scoreKey ? <>
         <label>{translatePage("Зачёт ")}<SelectField value={round} onChange={e => setRound(Number(e))}><option value={0}>{scores.mode === 'cup' ? translatePage("Мини-чемпионат · 3 этапа") : translatePage("Сезон {{0}}", [(scores.season)])}</option>{scores.rounds.map(r => <option key={r.round} value={r.round}>{r.event_name}</option>)}</SelectField></label>
-        {round ? <StageScores entries={scores.entries} round={round} /> : <ol className="league-score-list">{scores.entries.map((e, index) => <li key={e.user_id}>#{index + 1} {e.display_name} {e.place_change != null && <small>{e.place_change > 0 ? '↑' : e.place_change < 0 ? '↓' : '·'}{Math.abs(e.place_change)}</small>}<b>{e.total_points}{translatePage(" очк.")}</b></li>)}</ol>}
+        {round ? <StageScores entries={scores.entries} round={round} /> : <ol className="league-score-list">{scores.entries.map((e, index) => <li key={e.user_id}><TablePosition place={index + 1} standalone /> {e.display_name} {e.place_change != null && <small>{e.place_change > 0 ? '↑' : e.place_change < 0 ? '↓' : '·'}{Math.abs(e.place_change)}</small>}<b>{e.total_points}{translatePage(" очк.")}</b></li>)}</ol>}
       </> : <p role="status">{translatePage("Загружаем таблицу…")}</p>)}
     </article>)}
     {!leagues.length && <p>{translatePage("Пока нет лиг. Создайте свою или примите приглашение друга.")}</p>}

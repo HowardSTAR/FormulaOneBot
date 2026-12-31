@@ -226,7 +226,7 @@ function HistorySearch() {
               return <td role="cell" key={item.id} headers={`history-season-${year.season} history-column-${index}`}>
                 <span className="history-mobile-entrant" aria-hidden="true"><SeriesKey index={index} /><strong>{item.name}</strong></span>
                 {standing ? <>
-                  <div className="history-table-score"><strong>{standing.position ? `P${standing.position}` : translatePage("Без места ({{0}})", [(standing.position_text || '—')])}</strong><span>{numberFormat.format(standing.points)}<span className="history-points-unit">{translatePage(" очк.")}</span></span></div>
+                  <div className="history-table-score"><strong className={standing.position ? 'table-position' : undefined} data-place={standing.position}>{standing.position ? `P${standing.position}` : translatePage("Без места ({{0}})", [(standing.position_text || '—')])}</strong><span>{numberFormat.format(standing.points)}<span className="history-points-unit">{translatePage(" очк.")}</span></span></div>
                   <small className="history-table-meta">{translatePage("Победы: ")}{standing.wins}{translatePage(" · после этапа ")}{standing.round}{standing.teams.length ? ` · ${standing.teams.join(', ')}` : ''}</small>
                 </> : <span className="history-missing">{year.status === 'available' ? translatePage("Нет записи в зачёте") : translatePage("Данные недоступны")}</span>}
               </td>;

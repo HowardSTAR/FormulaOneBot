@@ -76,13 +76,12 @@
 .home-full-standing:hover { color: var(--design-accent); }
 .home-full-standing:active { text-decoration: underline; }
 .home-standing-table { border-collapse: collapse; table-layout: fixed; width: 100%; margin-top: 10px; color: var(--design-ink); }
-.home-standing-table thead th { padding: 14px 0; color: var(--design-muted); font-size: .75rem; font-weight: 400; text-align: left; }
-.home-standing-table :is(th, td):first-child { width: 48px; }
+.home-standing-table thead th { padding-inline: 0; text-align: left; }
+.home-standing-table :is(th, td):first-child { width: 48px; text-align: center; }
 .home-standing-table :is(th, td):nth-child(3) { width: 100px; text-align: right; }
-.home-standing-table :is(th, td):last-child { width: 110px; text-align: right; }
+.home-standing-table :is(th, td):last-child { width: 110px; padding-right: var(--table-inset); text-align: right; }
 .home-standing-table tbody :is(th, td) { padding: 16px 0; height: 76px; border-top: 1px solid var(--design-line); vertical-align: middle; }
 .home-standing-table tbody th { text-align: left; font-weight: 500; }
-.home-standing-table tbody tr:first-child .home-position { color: var(--design-accent); font-weight: 650; }
 .home-position { color: var(--design-muted); font-size: .9375rem; font-variant-numeric: tabular-nums; }
 .home-entrant { display: grid; gap: 3px; padding-right: 12px; min-width: 0; }
 .home-entrant strong { font-size: 1rem; font-weight: 600; overflow-wrap: anywhere; }
@@ -129,11 +128,10 @@
   .home-schedule-content { padding: 16px; }
   .home-championship-head h2 { font-size: 1.25rem; }
   .home-full-standing { font-size: .8125rem; }
-  .home-standing-table :is(th, td):first-child { width: max(28px, 1.5rem); }
-  .home-standing-table :is(th, td):nth-child(3) { width: max(52px, 3rem); }
+  .home-standing-table :is(th, td):first-child { width: max(44px, 2.25rem); }
+  .home-standing-table :is(th, td):nth-child(3) { width: max(60px, 3.75rem); padding-right: 8px; }
   .home-standing-table :is(th, td):last-child { display: none; }
   .home-standing-table tbody :is(th, td) { padding-block: 14px; }
-  .home-standing-table thead th { font-size: .6875rem; }
   .home-entrant strong { font-size: .9375rem; }
   .home-entrant small { font-size: .75rem; }
   .home-points { font-size: 1.125rem; }

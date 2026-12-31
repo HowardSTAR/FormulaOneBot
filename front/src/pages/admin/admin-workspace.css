@@ -54,7 +54,12 @@
 .admin-actions { min-width: 0; }
 .admin-actions button { font-size: .8125rem; }
 .admin-table-wrap { scrollbar-color: var(--design-control) var(--design-surface); }
-.admin-users-card th { font-size: .75rem; letter-spacing: normal; text-transform: none; }
+.admin-users-card th { overflow-wrap: normal; vertical-align: middle; }
+.admin-users-card .admin-role { display: inline-block; white-space: nowrap; }
+.admin-users-card .admin-sort-button { overflow-wrap: normal; padding-inline: 4px; }
+.recovery-result table { width: 100%; border-collapse: collapse; }
+.recovery-result :is(th, td) { text-align: right; padding: var(--table-inset); border-bottom: 1px solid var(--design-line); }
+.recovery-result tr > :first-child { text-align: left; }
 .admin-users-card td { font-size: .875rem; }
 .admin-page :is(td, time, .control-metrics strong, .admin-metric-grid strong) { font-variant-numeric: tabular-nums; }
 .admin-notice { align-items: center; gap: 12px; overflow-wrap: anywhere; }

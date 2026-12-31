@@ -49,7 +49,7 @@ body:has(.pa-delete-dialog[open]){overflow:hidden}
 @media(max-width:480px){.pa-hero h1{font-size:clamp(1.25rem,6vw,1.75rem)}}
 .pa-page .pa-comparison{min-width:0;font-size:.8125rem;margin-top:12px}
 .pa-page .pa-comparison :is(th,td){padding:12px 8px;text-transform:none;font-size:inherit;vertical-align:middle;border-bottom:1px solid var(--design-line);min-width:0}
-.pa-page .pa-comparison th:first-child{padding-left:0;width:60%}
+.pa-page .pa-comparison th:first-child{padding-left:var(--table-inset);width:60%}
 .pa-page .pa-comparison tbody th{color:var(--design-ink);font-weight:600}
 .pa-page .pa-comparison td:last-child{color:var(--design-accent);font-weight:600}
 .pa-page .pa-comparison small{display:none}

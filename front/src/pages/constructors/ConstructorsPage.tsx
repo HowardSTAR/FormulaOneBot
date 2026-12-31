@@ -1,3 +1,4 @@
+import { TablePosition } from '../../components/TablePosition';
 import { useLanguage as usePageLanguage } from '../../helpers/language';
 import { ChampionshipBackdrop } from '../../components/ChampionshipBackdrop';
 import { useChampionshipTitle } from '../../helpers/useChampionshipTitle';
@@ -156,7 +157,7 @@ function ConstructorsPage() {
             return <li key={team.constructorId || team.name}>
               <Link className="constructors-entry entrant-highlight" to={teamLink(team, year)} data-team={homeTeamIdentity(team.constructorId || '', team.name)}>
                 {isChampion(team.constructorId || '', team.points) && <><ChampionshipBackdrop /><span className="constructors-sr">{translatePage("Обладатель Кубка конструкторов ")}{year}. </span></>}
-                <span className="constructors-position"><span className="constructors-sr">{translatePage("Место ")}</span>{team.position}</span>
+                <TablePosition place={team.position} standalone />
                 <div className="constructors-identity">
                   <span className="constructors-logo" aria-hidden="true"><TeamImage key={`${year}:${team.name}`} sources={[...media.logo, teamLogoUrl(team.constructorId || '', team.name, year)]} className="constructors-logo-image" fallback={team.name.slice(0, 3)} width={480} height={480} bounds={year === 2026 && media.logo.length ? logoBounds[homeTeamIdentity(team.constructorId || '', team.name)] : undefined} /></span>
                   <span className="constructors-name">{team.name}{team.is_favorite && <svg className="constructors-favorite" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" role="img" aria-label={translatePage("Избранная команда")}><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9Z" /></svg>}</span>

@@ -1,3 +1,4 @@
+import { TablePosition } from '../../components/TablePosition';
 import { useLanguage as usePageLanguage } from '../../helpers/language';
 import {
   useCallback,
@@ -428,7 +429,7 @@ function ComparePage() {
             <p id="comparison-metrics-note" className="comparison-note">{translatePage("Лидерство в гонке и квалификации — лучший результат среди выбранных участников, включая ничьи. Очки чемпионата включают спринты и корректировки; среднее — только основные гонки.")}</p>
             <div className="comparison-table-scroll" role="region" aria-label={translatePage("Сводная таблица участников")} tabIndex={0}>
               <table aria-describedby="comparison-metrics-note"><thead><tr><th scope="col">{tab === "drivers" ? translatePage("Пилот") : translatePage("Команда")}</th><th scope="col">{translatePage("Лидерство")}<br />{translatePage("в гонках")}</th><th scope="col">{translatePage("Лидерство")}<br />{translatePage("в квалификациях")}</th><th scope="col">{translatePage("Средние очки")}<br />{translatePage("за гонку")}</th><th scope="col">{translatePage("Очки")}<br />{translatePage("чемпионата")}</th></tr></thead>
-                <tbody>{rankedSeries.map((series, index) => <tr key={series.code}><th scope="row"><div className="comparison-table-identity"><span className="comparison-rank">{index + 1}</span><i style={{ background: series.color }} aria-hidden="true" /><span>{series.name}<small>{tab === "drivers" ? series.code : series.teamName}</small></span></div></th><td>{series.race_wins}</td><td>{series.quali_samples ? translatePage("{{0}} из {{1}}", [(series.quali_wins), (series.quali_samples)]) : "—"}</td><td>{series.average_points?.toFixed(1) ?? '—'}<small>{translatePage('Гонок учтено {{0}}', [series.race_samples ?? series.history.filter(value => value != null).length])}</small></td><td><strong>{series.total_points.toFixed(series.total_points % 1 ? 1 : 0)}</strong></td></tr>)}</tbody>
+                <tbody>{rankedSeries.map((series, index) => <tr key={series.code}><th scope="row"><div className="comparison-table-identity"><TablePosition place={index + 1} standalone /><i style={{ background: series.color }} aria-hidden="true" /><span>{series.name}<small>{tab === "drivers" ? series.code : series.teamName}</small></span></div></th><td>{series.race_wins}</td><td>{series.quali_samples ? translatePage("{{0}} из {{1}}", [(series.quali_wins), (series.quali_samples)]) : "—"}</td><td>{series.average_points?.toFixed(1) ?? '—'}<small>{translatePage('Гонок учтено {{0}}', [series.race_samples ?? series.history.filter(value => value != null).length])}</small></td><td><strong>{series.total_points.toFixed(series.total_points % 1 ? 1 : 0)}</strong></td></tr>)}</tbody>
               </table>
             </div>
           </section>

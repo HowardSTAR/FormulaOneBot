@@ -1,3 +1,4 @@
+import { TablePosition } from '../../components/TablePosition';
 import { useLanguage as usePageLanguage } from '../../helpers/language';
 import { optionalNumber, timezoneName } from '../../helpers/presentation';
 import { useState, useEffect, useCallback, useMemo, useRef, useLayoutEffect } from "react";
@@ -353,7 +354,7 @@ function SeasonPage() {
               {!selectedPodium?.loading && selectedPodium?.error && <div className="calendar-podium-error" role="status"><p>{selectedPodium.error}</p><button type="button" className="calendar-secondary" onClick={() => void loadPodium(selectedRace.round)}>{translatePage("Повторить")}</button></div>}
               {!selectedPodium?.loading && Boolean(selectedPodium?.results.length) && <ol className="calendar-podium-list">
                 {selectedPodium!.results.map(result => <li key={result.position}>
-                  <span className="calendar-podium-place">{result.position}</span><span><strong>{result.name}</strong><small>{result.team || translatePage("Команда не указана")}</small></span><span>{optionalNumber(result.points) ?? '—'}{translatePage(" оч.")}</span>
+                  <TablePosition place={result.position} standalone /><span><strong>{result.name}</strong><small>{result.team || translatePage("Команда не указана")}</small></span><span>{optionalNumber(result.points) ?? '—'}{translatePage(" оч.")}</span>
                 </li>)}
               </ol>}
             </details>}

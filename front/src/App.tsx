@@ -10,6 +10,7 @@ import "./assets/design-system.css"
 import "./components/SidebarIcons.css"
 import "./pages/index/home-team-colors.css"
 import "./assets/entrant-highlight.css"
+import "./assets/data-tables.css"
 import { lazy, Suspense, useEffect } from 'react';
 import { observeActions } from './helpers/analytics';
 import { RouterProvider } from "react-router-dom"

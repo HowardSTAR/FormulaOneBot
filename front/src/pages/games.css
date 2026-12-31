@@ -367,7 +367,7 @@
 
 .reaction-leaderboard-list {
   display: grid;
-  gap: 9px;
+  font-variant-numeric: tabular-nums;
 }
 
 .reaction-row {
@@ -385,17 +385,14 @@
   border-radius: 12px;
 }
 
-.reaction-row-place,
 .reaction-row-time {
   font-variant-numeric: tabular-nums;
   font-weight: 800;
 }
 
 .reaction-row-name {
-  overflow: hidden;
   font-weight: 700;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .reaction-world-champion {

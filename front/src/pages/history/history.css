@@ -105,10 +105,9 @@
 #root .history-table { width: 100%; border-collapse: collapse; text-align: left; background: transparent; color: var(--design-ink); font-size: .9375rem; font-variant-numeric: tabular-nums; }
 #root .history-table caption { text-align: left; padding-block: 0 16px; color: var(--history-muted); font-size: .8125rem; }
 #root .history-table :is(th,td) { min-width: 13rem; padding: 16px; border: 0; border-bottom: 1px solid var(--design-line); background: transparent; color: inherit; line-height: 1.4; vertical-align: top; }
-#root .history-table th:first-child { position: sticky; left: 0; z-index: 1; min-width: 6rem; padding-left: 0; background: var(--design-bg); }
-#root .history-table th:last-child, #root .history-table td:last-child { padding-right: 4px; }
-#root .history-table thead th { color: var(--history-muted); font-size: .8125rem; font-weight: 550; }
-#root .history-table tbody tr:hover td { background: color-mix(in srgb, var(--design-ink) 3%, transparent); }
+#root .history-table th:first-child { position: sticky; left: 0; z-index: 1; min-width: 6rem; padding-left: var(--table-inset); }
+#root .history-table tbody th:first-child { background: var(--design-bg); }
+#root .history-table th:last-child, #root .history-table td:last-child { padding-right: var(--table-inset); }
 #root .history-table th a { display: inline-flex; flex-direction: column; justify-content: center; min-height: 44px; text-decoration: none; }
 #root .history-table th a:hover { text-decoration: underline; }
 .history-table-score { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 12px; }

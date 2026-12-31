@@ -34,9 +34,8 @@
 .community-archive { border-top: 1px solid var(--design-line); }
 .community-previous { display: grid; gap: 12px; padding-top: 4px; }
 #root .community-hub .community-ranking { display: grid; list-style: none; padding: 0; margin: 0; counter-reset: none; }
-.community-hub .community-ranking li { display: grid; grid-template-columns: 1.5rem minmax(0, 1fr) auto; align-items: baseline; gap: 10px; min-height: 44px; padding: 12px 0; border-bottom: 1px solid var(--design-line); color: var(--design-ink); font-size: .875rem; line-height: 1.5; }
+.community-hub .community-ranking li { display: grid; grid-template-columns: 1.75rem minmax(0, 1fr) auto; align-items: center; gap: 10px; min-height: 44px; padding: 12px 8px; border-bottom: 1px solid var(--design-line); color: var(--design-ink); font-size: .875rem; line-height: 1.5; }
 .community-hub .community-ranking li > span { overflow-wrap: anywhere; }
-.community-place { color: var(--design-muted); font-variant-numeric: tabular-nums; }
 .community-hub .community-ranking strong { float: none; white-space: nowrap; font-variant-numeric: tabular-nums; font-weight: 600; }
 #root .community-hub .community-empty { padding-block: 12px; }
 .community-destinations { display: grid; }
@@ -66,7 +65,7 @@
 }
 @container community (min-width: 48rem) { #root .community-hub .community-grid { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); } }
 @container community (max-width: 30rem) { .community-panel { padding: 20px 16px; } #root .community-hub .community-primary { align-self: stretch; } }
-@container community (max-width: 15rem) { .community-hub .community-ranking li { grid-template-columns: 1rem minmax(0, 1fr); gap: 8px; } .community-hub .community-ranking strong { grid-column: 2; } }
+@container community (max-width: 15rem) { .community-hub .community-ranking li { grid-template-columns: 1.75rem minmax(0, 1fr); gap: 8px; } .community-hub .community-ranking strong { grid-column: 2; } }
 @media (prefers-contrast: more) { .community-hub { --design-muted: var(--design-ink); --design-line: var(--design-control); } }
 @media (forced-colors: active) { .community-panel { border: 1px solid CanvasText; } #root .community-hub .community-primary { color: LinkText; border-color: LinkText; } }
 
@@ -92,8 +91,7 @@
 .community-rules { width: 100%; border-top: 1px solid var(--design-line); }
 .community-rules summary { min-height: 44px; padding-block: 12px; color: var(--design-muted); font-size: .8125rem; line-height: 1.5; cursor: pointer; }
 #root .community-hub .community-rules p { font-size: .8125rem; }
-.community-ranking-labels { display: flex; justify-content: space-between; gap: 12px; color: var(--design-muted); font-size: .75rem; line-height: 1.5; }
-.community-hub #community-current-results .community-ranking li:first-child .community-place { color: var(--design-accent); font-weight: 650; }
+.community-ranking-labels { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; padding-inline: 8px; }
 .community-first-finish { display: grid; justify-items: center; gap: 12px; padding: 24px 12px; text-align: center; }
 .community-first-finish > .home-icon { width: 44px; height: 44px; color: var(--design-accent); }
 .community-leagues { gap: 16px; }

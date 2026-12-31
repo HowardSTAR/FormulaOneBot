@@ -17,7 +17,9 @@
 .ui-data-context { color: #bfc3ce; font-size: .875rem; margin: 8px 0 16px; }
 .ui-table-scroll { overflow-x: auto; }
 .ui-table-scroll table { width: 100%; border-collapse: collapse; }
-.ui-table-scroll th, .ui-table-scroll td { padding: 10px; text-align: left; border-bottom: 1px solid #3c414c; }
+.ui-table-scroll :is(th, td) { padding: var(--table-inset); text-align: right; border-bottom: 1px solid var(--design-line); }
+.ui-table-scroll tr > :first-child { text-align: left; }
+.ui-table-scroll caption { text-align: left; padding-block: 12px; color: var(--table-label); font-size: .875rem; }
 .ui-warning { padding: 12px; border-left: 3px solid #f5bd60; background: #29231b; color: #ffe3b4; }
 .ui-profile-link { color: inherit; text-decoration: underline; text-underline-offset: .2em; }
 .race-recap-panel .glossary-term, .driver-bio-text .glossary-term { display: inline; }

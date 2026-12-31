@@ -11,12 +11,11 @@
 .pa-driver-context>span{flex:none}
 #root .pa-page .pa-driver-table{min-width:0;table-layout:fixed;width:100%;font-size:.8125rem;margin-bottom:20px}
 #root .pa-driver-table th,#root .pa-driver-table td{min-width:0;padding:14px 6px;border-bottom:1px solid var(--design-line);vertical-align:top;text-transform:none;font-size:inherit}
-#root .pa-driver-table thead th{font-size:.6875rem;font-weight:500;color:var(--design-muted);padding-block:8px}
-#root .pa-driver-table thead th:first-child{width:28%;padding-left:0}
+#root .pa-driver-table thead th:first-child{width:28%;padding-left:var(--table-inset)}
 #root .pa-driver-table thead button{display:inline-flex;align-items:center;justify-content:start;gap:4px;border:0;border-radius:6px;padding:6px 0;background:transparent;font:inherit;color:inherit;text-align:left;min-height:44px;max-width:100%}
 #root .pa-driver-table thead button:hover{color:var(--design-accent);background:var(--design-tint)}
 #root .pa-driver-table thead [aria-sort=ascending],#root .pa-driver-table thead [aria-sort=descending]{color:var(--design-accent)}
-#root .pa-driver-table .pa-driver-identity{color:var(--design-ink);text-align:left;font-weight:400;padding-left:0}
+#root .pa-driver-table .pa-driver-identity{color:var(--design-ink);text-align:left;font-weight:400;padding-left:var(--table-inset)}
 .pa-driver-identity summary{display:flex;align-items:start;gap:8px;list-style:none;min-height:44px}
 .pa-driver-identity summary::-webkit-details-marker{display:none}
 .pa-driver-identity summary>span:last-child{min-width:0;flex:1}

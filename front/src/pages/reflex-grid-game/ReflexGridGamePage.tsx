@@ -1,3 +1,4 @@
+import { TablePosition } from '../../components/TablePosition';
 import { GameSeasonPicker } from "../../components/GameSeasonPicker";
 import { useGameStandings } from "../../hooks/useGameStandings";
 import { useLanguage as usePageLanguage } from '../../helpers/language';
@@ -569,9 +570,7 @@ function ReflexGridGamePage() {
                     ref={entry.is_me ? meRowRef : null}
                     className={`reaction-row ${entry.is_me ? "is-me" : ""} ${entry.place <= 3 ? `top-${entry.place}` : ""}`}
                   >
-                    <div className="reaction-row-place">
-                      #{entry.place}
-                    </div>
+                    <TablePosition place={entry.place} standalone />
                     <div className="reaction-row-name-wrap">
                       <div className="reaction-row-name">{entry.name}</div>
                     </div>

@@ -1,0 +1,67 @@
+/* Common hierarchy for tables and responsive rankings.
+   Each page owns column widths, sticky cells and small-screen reflow. */
+.app-page-main {
+  --table-head: color-mix(in srgb, var(--design-accent) 7%, var(--design-surface));
+  --table-label: color-mix(in srgb, var(--design-muted) 68%, var(--design-ink));
+  --table-hover: color-mix(in srgb, var(--design-accent) 6%, transparent);
+  --table-inset: 12px;
+  --table-bronze: color-mix(in srgb, var(--bronze) 70%, white);
+}
+.app-page-main table {
+  border-spacing: 0;
+  color: var(--design-ink);
+  font-variant-numeric: tabular-nums;
+}
+#root .app-page-main :is(table > thead > tr > th, .drivers-columns, .constructors-columns, .community-ranking-labels) {
+  padding-block: 10px;
+  background-color: var(--table-head);
+  color: var(--table-label);
+  font-size: .8125rem;
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: normal;
+  text-transform: none;
+  border-bottom: 1px solid var(--design-line);
+}
+#root .app-page-main thead th:is([aria-sort="ascending"], [aria-sort="descending"]) { color: var(--design-accent); }
+.app-page-main table > tbody > tr:not(.entrant-highlight):is(:hover, :focus-within) { background-color: var(--table-hover); }
+.app-page-main table > thead button { min-height: 44px; }
+.app-page-main :is(.drivers-columns, .constructors-columns) > :first-child { text-align: center; }
+
+@media (min-width: 900px) {
+  .app-page-main :is(table, .drivers-classification, .constructors-classification, .comparison-table-scroll, .prediction-leaderboard-scroll) { scroll-margin-top: 96px; }
+}
+
+.table-position-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.table-position {
+  display: inline-grid;
+  place-items: center;
+  justify-self: center;
+  min-width: 1.8em;
+  flex: none;
+  min-height: 1.65em;
+  font-family: 'Space Grotesk', sans-serif;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+  color: var(--table-label);
+}
+.table-position[data-place="1"] { --place-color: var(--design-profile-gold); }
+.table-position[data-place="2"] { --place-color: var(--design-profile-silver); }
+.table-position[data-place="3"] { --place-color: var(--table-bronze); }
+.table-position:is([data-place="1"], [data-place="2"], [data-place="3"]) {
+  background: var(--place-color);
+  color: var(--design-media-bg);
+  border-radius: 6px 2px;
+}
+@media (prefers-contrast: more), (forced-colors: active) {
+  .app-page-main { --table-label: var(--design-ink); --table-head: var(--design-surface); }
+  .table-position { outline: 1px solid currentColor; }
+}

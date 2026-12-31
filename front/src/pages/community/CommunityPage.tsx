@@ -1,3 +1,4 @@
+import { TablePosition } from '../../components/TablePosition';
 import { useLanguage as usePageLanguage } from '../../helpers/language';
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -23,9 +24,14 @@ function CommunityLink({ to, icon, children }: { to: string; icon: HomeIconName;
 function Ranking({ entries, winners = false, limit = 10 }: { entries: Weekly['entries']; winners?: boolean; limit?: number }) {
   const { t: translatePage } = usePageLanguage();
   if (!entries.length) return <p className="community-empty">{winners ? translatePage("Сохранённых заездов не было — победителя нет.") : translatePage("Пока нет заездов — можно открыть таблицу первым.")}</p>;
-  return <ol className="community-ranking" role="list">{entries.slice(0, limit).map((entry, i) => <li key={i}>
-    <span className="community-place" aria-label={translatePage("Место {{0}}", [(entries.findIndex(candidate => candidate.time_ms === entry.time_ms) + 1)])}>{entries.findIndex(candidate => candidate.time_ms === entry.time_ms) + 1}</span><span>{winners && entry.time_ms === entries[0].time_ms && <span aria-label={translatePage("Победитель")}>🏆 </span>}{entry.name}</span><strong>{time(entry.time_ms)}</strong>
-  </li>)}</ol>;
+  return <ol className="community-ranking" role="list">{entries.slice(0, limit).map((entry, i) => {
+    const place = entries.findIndex(candidate => candidate.time_ms === entry.time_ms) + 1;
+    return <li key={i}>
+      <span className="community-place" aria-label={translatePage("Место {{0}}", [place])}><TablePosition place={place} /></span>
+      <span>{winners && place === 1 && <span aria-label={translatePage("Победитель")}>🏆 </span>}{entry.name}</span>
+      <strong>{time(entry.time_ms)}</strong>
+    </li>;
+  })}</ol>;
 }
 
 export default function CommunityPage() {

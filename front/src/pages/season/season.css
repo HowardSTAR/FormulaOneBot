@@ -69,8 +69,8 @@
 .calendar-podium > p, .calendar-podium-error { color: var(--design-muted); font-size: .875rem; padding-block: 12px; }
 .calendar-podium-error p { margin-bottom: 12px; }
 .calendar-podium-list { list-style: none; padding: 0; }
-.calendar-podium-list li { display: grid; grid-template-columns: 28px minmax(0,1fr) auto; gap: 12px; align-items: center; padding: 14px 0; border-top: 1px solid var(--design-line); font-size: .8125rem; }
-.calendar-podium-place { font-family: 'Space Grotesk', sans-serif; font-size: 1.375rem; font-variant-numeric: tabular-nums; color: var(--design-accent); }
+.calendar-podium-list li { display: grid; grid-template-columns: 2rem minmax(0,1fr) auto; gap: 12px; align-items: center; padding: 14px 0; border-top: 1px solid var(--design-line); font-size: .8125rem; }
+.calendar-podium-list .table-position { font-size: 1rem; }
 .calendar-podium-list strong { display: block; font-weight: 600; }
 .calendar-podium-list small { display: block; color: var(--design-muted); margin-top: 4px; }
 .calendar-podium-list li > span:last-child { font-variant-numeric: tabular-nums; }

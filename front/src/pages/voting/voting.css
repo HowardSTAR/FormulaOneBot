@@ -85,7 +85,7 @@
 .route-voting .voting-accordion-inner { padding: 12px clamp(12px, 2vw, 20px) 16px; }
 .route-voting .voting-drivers { display: block; max-height: none; overflow: visible; }
 .route-voting .voting-accordion-list { min-width: 0; }
-.route-voting .voting-accordion-list summary { padding-block: 10px; color: var(--design-ink); cursor: pointer; }
+.route-voting .voting-accordion-list summary { min-height: 44px; padding-block: 10px; color: var(--design-ink); cursor: pointer; }
 .route-voting .voting-empty { color: var(--design-muted); margin: 12px 0; }
 .design-shell .route-voting :is(.ui-data-context, .voting-closed-msg, .race-rating-score small, .race-rating-description > span) {
   color: var(--design-muted);

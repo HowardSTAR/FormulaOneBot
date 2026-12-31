@@ -1,3 +1,4 @@
+import { TablePosition } from '../../components/TablePosition';
 import { DriverTitles } from '../../components/DriverTitles';
 import { useDriverTitles } from '../../helpers/useDriverTitles';
 import { useLanguage as usePageLanguage } from '../../helpers/language';
@@ -206,7 +207,7 @@ function DriversPage() {
                 <Link className={`drivers-entry entrant-highlight${driver.code === championCode ? ' drivers-champion' : ''}`} to={driverLink(driver, year)}
                   data-team={homeTeamIdentity(driver.constructorId || '', driver.constructorName || '')}>
                   {driver.code === championCode && <><ChampionshipBackdrop /><span className="drivers-sr">{translatePage("Чемпион мира ")}{year}. </span></>}
-                  <span className="drivers-position"><span className="drivers-sr">{translatePage("Место ")}</span>{driver.position}</span>
+                  <TablePosition place={driver.position} standalone />
                   <div className="drivers-identity">
                     <DriverPortrait compact code={driver.code} name={driver.name} season={year} />
                     <div className="drivers-name-team">

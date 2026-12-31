@@ -1,3 +1,4 @@
+import { TablePosition } from '../../components/TablePosition';
 import { useLanguage as usePageLanguage } from '../../helpers/language';
 import { useLanguage } from '../../helpers/language';
 import { useEffect, useState } from 'react';
@@ -81,7 +82,7 @@ export function HomeStandings({ season, final }: { season: number; final: boolea
           const number = String(row.number || '').trim();
           const hasNumber = /^\d{1,2}$/.test(number);
           return <tr className="entrant-highlight" key={`${row.position}-${row.name}`} data-team={homeTeamIdentity(row.constructorId || '', team)}>
-            <td className="home-position">{row.position}</td>
+            <td className="home-position"><TablePosition place={row.position} /></td>
             <th scope="row"><span className="home-standing-identity">
               <span className="home-standing-mark" aria-hidden="true">{drivers ? <span className="home-standing-number" data-code={!hasNumber || undefined}>{hasNumber ? number : row.code || '—'}</span> : <TeamMark key={`${season}-${row.constructorId}-${team}`} id={row.constructorId || ''} name={team} season={season} />}</span>
               <span className="home-entrant"><strong>{row.name}</strong>{drivers && row.constructorName && <small>{row.constructorName}</small>}{drivers && hasNumber && <span className="home-sr-only">{t('Номер')} {number}</span>}</span>

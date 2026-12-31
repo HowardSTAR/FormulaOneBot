@@ -1,3 +1,4 @@
+import { TablePosition } from '../../components/TablePosition';
 import { useLanguage as usePageLanguage } from '../../helpers/language';
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -25,7 +26,7 @@ function Standings({ board }: { board: Board }) {
       <caption className="supporter-league-sr">{translatePage("Зачёт подписчиков TurboTears, сезон ")}{board.season}</caption>
       <thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">{translatePage("Место")}</th><th role="columnheader" scope="col">{translatePage("Участник")}</th><th role="columnheader" scope="col">{translatePage("Баллы")}</th><th role="columnheader" scope="col">{translatePage("Этапы")}</th><th role="columnheader" scope="col">{translatePage("Победы")}</th><th role="columnheader" scope="col">{translatePage("Лучший")}</th></tr></thead>
       <tbody role="rowgroup">{board.entries.map(entry => <tr role="row" key={entry.user_id} className={entry.user_id === board.current_user_id ? 'supporter-league-me' : undefined}>
-        <td role="cell" className={`supporter-league-rank supporter-league-rank-${entry.place}`}><span>{entry.place}</span></td>
+        <td role="cell" className="supporter-league-rank"><TablePosition place={entry.place} /></td>
         <th role="rowheader" scope="row"><Link to={`/profile/${entry.user_id}?season=${board.season}`}><span>{entry.display_name}</span><SupporterBadge tierName={entry.tier_name} /></Link>{entry.user_id === board.current_user_id && <small>{translatePage("Это ты")}</small>}</th>
         <td role="cell" className="supporter-league-points"><span className="supporter-league-mobile-label" aria-hidden="true">{translatePage("Баллы")}</span><strong>{entry.total_points}</strong></td>
         <td role="cell" className="supporter-league-detail">{entry.rounds_scored}</td>

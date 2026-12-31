@@ -1,3 +1,4 @@
+import { TablePosition } from '../../components/TablePosition';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { DriverPortrait } from '../../components/DriverPortrait';
 import { DriverTitles } from '../../components/DriverTitles';
@@ -174,7 +175,7 @@ export function SeasonComparison({ initialYear, champions }: {
       <div className="comparison-table-scroll" tabIndex={0} role="region" aria-label={t('Сводная таблица участников')}>
         <table><thead><tr><th>{t('Пилот')}</th><th>{t('Место')}</th><th>{t('Победы')}</th><th>{t('Подиумы')}</th><th>{t('Очки')}</th></tr></thead>
           <tbody>{ready.map(({ code, name, season, result: { standing, races } }) => <tr key={code}>
-            <th scope="row">{name} · {season}</th><td>{standing.position ?? '—'}</td><td>{standing.wins}</td>
+            <th scope="row">{name} · {season}</th><td><TablePosition place={standing.position} /></td><td>{standing.wins}</td>
             <td>{races.filter(r => r?.finish && r.finish <= 3).length}</td><td>{standing.points}</td>
           </tr>)}</tbody>
         </table>
