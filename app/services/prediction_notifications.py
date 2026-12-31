@@ -35,7 +35,7 @@ from app.services.telegram_outbox import enqueue, drain
 from app.utils.notifications import (
     FINISHED_STATUSES, get_users_with_settings, publishable_qualifying_results, race_results_ready,
 )
-from app.utils.mini_app_links import mini_app_button
+from app.utils.mini_app_links import mini_app_button, with_prediction_chat
 from app.utils.localized_text import BOT_LANGUAGE, bot_locale, bot_text
 from app.utils.telegram_presentation import personal_buttons
 from app.utils.time_tools import telegram_time
@@ -157,6 +157,8 @@ async def _send_prediction_opened(bot: Bot, event: dict, users: list[tuple], *, 
     with bot_locale("en"):
         english = (_prediction_opened_message(event),
                    await mini_app_button(bot, bot_text("🔮 Сделать прогноз"), "/predictions", tab="form"))
+    keyboard = with_prediction_chat(keyboard, event["season"], event["round"])
+    english = (english[0], with_prediction_chat(english[1], event["season"], event["round"], True))
     _, deadline = get_prediction_window(event)
     key = _prediction_key("open", event["season"], event["round"], revision=revision)
     stored = await publish_web(
@@ -261,7 +263,8 @@ async def _send_prediction_closing(bot: Bot, event: dict, users: list[tuple], *,
                 text += f"\n{deadline_label} {telegram_time(deadline)}"
                 if sprint:
                     text += ("\nRace predictions stay open." if english else "\nПрогноз на гонку можно будет изменить позже.")
-            return text, await mini_app_button(bot, "Make a prediction" if english else "Сделать прогноз", "/predictions", tab="form")
+            web = await mini_app_button(bot, "Make a prediction" if english else "Сделать прогноз", "/predictions", tab="form")
+            return text, with_prediction_chat(web, season, round_num, english)
 
     text, keyboard = await message("ru")
     english = await message("en")

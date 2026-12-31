@@ -360,7 +360,8 @@ async def test_qualification_and_forecast_share_one_message_and_respect_saved_fo
     sent = {call.kwargs['chat_id']: call.kwargs for call in bot.send_message.await_args_list}
     assert len(bot.send_message.await_args_list) == 2
     assert forecast_note('ru', kind) in sent[1]['text']
-    assert len(sent[1]['reply_markup'].inline_keyboard) == 2
+    assert len(sent[1]['reply_markup'].inline_keyboard) == 3
+    assert sent[1]['reply_markup'].inline_keyboard[-1][0].callback_data.startswith('predict:')
     assert forecast_note('ru', kind) not in sent[2]['text']
     assert len(sent[2]['reply_markup'].inline_keyboard) == 1
     assert await outbox.delivery_counts(key) == {'cancelled': 2}

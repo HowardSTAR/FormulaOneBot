@@ -80,3 +80,11 @@ async def mini_app_button(bot: Bot, label: str, path: str, **params) -> InlineKe
     if keyboard:
         keyboard.inline_keyboard[0][0].style = "primary"
     return keyboard
+
+
+def with_prediction_chat(keyboard, season, rnd, english=False):
+    rows = list(keyboard.inline_keyboard) if keyboard else []
+    rows.insert(1 if rows else 0, [InlineKeyboardButton(
+        text="Predict in chat" if english else "Сделать прогноз в боте",
+        callback_data=f"predict:{season}:{rnd}")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)

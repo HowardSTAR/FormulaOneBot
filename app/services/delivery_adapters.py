@@ -194,7 +194,7 @@ async def dispatch(bot, row, *, payload=None):
     if deadline and owner:
         from app.services.companion import delivery_allowed
         from app.services.session_alerts import closing_key, forecast_note
-        from app.utils.mini_app_links import mini_app_button
+        from app.utils.mini_app_links import mini_app_button, with_prediction_chat
         season, round_num = deadline
         kind = key.split(":")[3]
         async with connection() as conn:
@@ -202,6 +202,7 @@ async def dispatch(bot, row, *, payload=None):
         if show_forecast:
             english = owner["language"] == "en"
             button = await mini_app_button(bot, "Make a prediction" if english else "Сделать прогноз", "/predictions", tab="form")
+            button = with_prediction_chat(button, season, round_num, english)
             if button:
                 existing = kwargs.get('reply_markup')
                 kwargs['reply_markup'] = InlineKeyboardMarkup(

@@ -269,6 +269,8 @@ async def dispatch_reminder_edit(bot, row, kwargs):
             keyboard = InlineKeyboardMarkup.model_validate_json(original)
             for buttons in keyboard.inline_keyboard:
                 for button in buttons:
+                    if (button.callback_data or "").startswith("predict:") and kind != "sprint_quali":
+                        button.text = "My prediction in chat" if metadata.get("language") == "en" else "Мой прогноз в боте"
                     # Both current and legacy keyboards link to the same form.
                     url = urlsplit(button.web_app.url if button.web_app else button.url or '')
                     if url.path.rstrip('/') == '/predictions' and parse_qs(url.query).get('tab', ['form']) == ['form']:

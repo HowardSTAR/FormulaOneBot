@@ -61,6 +61,9 @@ async def section_content(bot, section: str, language: str = "ru"):
             hint += "\n\n" + menu_text('Приём открыт. Закрытие: ', language) + telegram_time(deadline)
             if web:
                 web.inline_keyboard[0][0].style = "primary"
+            if context.get("round"):
+                from app.utils.mini_app_links import with_prediction_chat
+                web = with_prediction_chat(web, context["season"], context["round"], language == "en")
         elif opens and now < opens:
             status = menu_text('Приём ещё не открыт', language)
             hint += "\n\n" + menu_text('Прогнозы откроются: ', language) + telegram_time(opens)

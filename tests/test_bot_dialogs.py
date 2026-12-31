@@ -12,7 +12,7 @@ from aiogram.methods import EditMessageText, SendMessage, SendPhoto
 from aiogram.types import CallbackQuery, Chat, Message, PhotoSize, Update, User
 
 from app.db import get_or_create_user, get_user_settings
-from app.handlers import account_link, companion, drivers, favorites, races, settings, start, teams
+from app.handlers import predictions, account_link, companion, drivers, favorites, races, settings, start, teams
 from app.services import web_notifications
 from app.services.companion import save
 from app.utils import notifications
@@ -32,7 +32,7 @@ def dialog(db_session, monkeypatch):
     bot = Bot("123456:LOCAL_TEST")
     bot.me = AsyncMock(return_value=AUTHOR)
     dispatcher = Dispatcher()
-    for router in (account_link.router, start.router, companion.router, races.router, drivers.router,
+    for router in (predictions.router, account_link.router, start.router, companion.router, races.router, drivers.router,
                    teams.router, favorites.router, settings.settings_router):
         dispatcher.include_router(deepcopy(router))
     state = dispatcher.fsm.get_context(bot=bot, chat_id=ACTOR.id, user_id=ACTOR.id)
@@ -281,3 +281,59 @@ async def test_driver_timeout_removes_loader_and_allows_retry(dialog, monkeypatc
     assert isinstance(dialog.methods[-2], SendPhoto)
     assert "2025" in dialog.methods[-2].caption
     assert isinstance(dialog.methods[-1], DeleteMessage)
+
+
+async def test_chat_forecast_with_custom_stake_and_duplicate_confirmation(dialog, monkeypatch):
+    from tests.test_prediction_bets import setup, KEY
+    from app.db import db
+    from app.services import coins, prediction_bets as bets
+    uid, _, _ = await setup(monkeypatch, ACTOR.id)
+    assert await dialog.send('predict:2032:1', click=True, group=True) is None
+    screen = await dialog.send('predict:2032:1', click=True)
+    async def click(text):
+        nonlocal screen
+        buttons = [b for row in screen.reply_markup.inline_keyboard for b in row if b.text.startswith(text)]
+        assert buttons, (text,screen.text,[b.text for row in screen.reply_markup.inline_keyboard for b in row])
+        button = buttons[0]
+        screen = await dialog.send(button.callback_data, click=True)
+        return button.callback_data
+    await click('VER ×2.50')
+    screen = await dialog.send('13')
+    assert (await bets.draft(db.conn,uid,KEY))["bets"]["winner_driver"]["stake"]==13
+    for item in ['NOR', 'Без ставки', 'PIA', 'LEC', 'HAM', 'VER', 'NOR', 'Далее', 'SAI', 'Без ставки',
+                 'Да', 'Без ставки', 'Проверить прогноз']:
+        await click(item)
+    assert (await coins.balance(db.conn,uid))['balance']==50
+    old = await click('Подтвердить')
+    assert "Прогноз сохранён" in screen.text
+    await dialog.send(old, click=True)
+    assert (await coins.balance(db.conn,uid))['balance']==37
+
+
+async def test_bot_resumes_web_draft_and_places_contest_bet(dialog, monkeypatch, api_client, app_with_overrides):
+    from app.api.miniapp_api import get_prediction_user_id
+    from app.db import db, get_or_create_user
+    from app.services import coins, prediction_service
+    from tests.test_prediction_bets import KEY, URL, WAGER, setup
+    from tests.test_predictions import prediction_payload
+
+    uid, _, _ = await setup(monkeypatch, ACTOR.id)
+    app_with_overrides.dependency_overrides[get_prediction_user_id] = lambda: uid
+    target = await get_or_create_user(333)
+    await prediction_service.save_prediction_profile(target, 'Blue')
+    await prediction_service.save_user_prediction(target, *KEY, prediction_payload())
+    draft = {'season': KEY[0], 'round': KEY[1], 'version': 0, 'bets': WAGER, 'picks': prediction_payload()}
+    assert (await api_client.post('/api/predictions/draft', json=draft)).status_code == 200
+    screen = await dialog.send('/predict')
+    for prefix in ['Победитель конкурса', 'Blue ×1.90', '10 TT', 'Проверить прогноз', 'Подтвердить']:
+        buttons = [b for row in screen.reply_markup.inline_keyboard for b in row if b.text.startswith(prefix)]
+        assert buttons, (screen.text, prefix)
+        assert (await coins.balance(db.conn, uid))['balance'] == 50
+        screen = await dialog.send(buttons[0].callback_data, click=True)
+    assert 'Прогноз сохранён' in screen.text
+    data = (await api_client.get(URL)).json()
+    assert data['betting']['balance'] == 30
+    saved = data['betting']['saved']
+    assert saved['winner_driver']['locked'] and not saved['contest']['locked']
+    assert saved['contest']['choice'] == str(target)
+    assert 'bets' not in data['draft']
