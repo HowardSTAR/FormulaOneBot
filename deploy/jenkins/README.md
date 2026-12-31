@@ -48,7 +48,22 @@ restrict,command="/usr/bin/env -i HOME=/root PATH=/usr/local/bin:/usr/bin:/bin W
 
 Команда `bash "$CI_SCRIPTS/run-ci.sh" playwright` запускает тестовый HTTP-сервер внутри собранного кандидата и использует его `/app/front/dist`. В сеть одноразовой PostgreSQL с `--network none` подключаются кандидат и браузеры. Порты не публикуются. Браузерный контейнер берётся из `mcr.microsoft.com/playwright` по точной версии из `front/package.json`. Если этап frontend пропущен, зависимости ставятся отдельно по lock-файлу до запуска изолированных сервисов. На агенте нужно место под браузерный образ, сборку и артефакты.
 
-Тесты выполняются по одному, без повторных попыток. Ошибка, таймаут, пропуск, пустой отчёт или отсутствие одного из браузеров останавливают выпуск. Jenkins сохраняет `reports/playwright.xml` и каталог `reports/playwright/` даже после ошибки. [Как посмотреть видео и трассы](../../docs/qa-checklist.md#как-увидеть-действия-браузера).
+Тесты выполняются по одному, без повторных попыток. Ошибка, таймаут, пропуск, пустой отчёт или отсутствие одного из браузеров останавливают выпуск. [Откройте Playwright в Jenkins](https://jenkins.f1hub.ru/job/F1Hub-main/Playwright/), выберите тест и запустите запись в **Videos**.
+
+Плагин HTML Publisher публикует `reports/playwright/index.html` вместе с медиафайлами даже при падении теста. С параметром `keepAll: false` каждый новый отчёт заменяет предыдущий в каталоге задания `htmlreports/Playwright`. Если этап пропущен или браузеры не создали отчёт, предыдущая публикация остаётся доступной. Архив сборки исключает `reports/playwright/**`, но сохраняет `reports/playwright.xml` и историю результатов.
+
+При настройке контроллера установите HTML Publisher. Администратор помещает проверенный [playwright-link.groovy](playwright-link.groovy) в `$JENKINS_HOME/init.groovy.d/f1hub-playwright-link.groovy` вне рабочего каталога сборки. Скрипт сохраняет ссылку HTML Publisher в меню F1Hub-main, если последняя успешная сборка пропустила Playwright. Он выполняется при запуске Jenkins. Для применения без перезапуска администратор может один раз выполнить тот же файл через Script Console.
+
+Nginx задаёт отдельную политику CSP только для `/job/F1Hub-main/Playwright/index.html`. При обновлении Playwright проверьте файлы рендерера и их хеши после `npm ci`. Обновите хеши в [конфигурации VPS](../vps/nginx.conf) и [конфигурации отдельного Nginx](nginx-jenkins.conf), проверьте `nginx -t` и перезагрузите конфигурацию прокси. Команды для запуска из корня проекта
+
+```bash
+for file in front/node_modules/playwright-core/lib/vite/htmlReport/report.{js,css}; do
+  printf '%s sha256-' "$file"
+  openssl dgst -sha256 -binary "$file" | openssl base64 -A
+  echo
+done
+node --test front/tests/playwright-report.test.mjs
+```
 
 ## Доступ
 

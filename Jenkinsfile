@@ -48,7 +48,24 @@ pipeline {
                 sh 'bash "$CI_SCRIPTS/run-ci.sh" playwright'
                 script { env.PLAYWRIGHT_OK = 'yes' }
             }
-            post { always { junit allowEmptyResults: false, testResults: 'reports/playwright.xml' } }
+            post {
+                always {
+                    script {
+                        try {
+                            // Keep the previous report if the browser runner never started.
+                            if (fileExists('reports/playwright/index.html')) {
+                                publishHTML(target: [
+                                    reportName: 'Playwright', reportDir: 'reports/playwright',
+                                    reportFiles: 'index.html', reportTitles: "Playwright #${env.BUILD_NUMBER}",
+                                    keepAll: false, alwaysLinkToLastBuild: true, allowMissing: false
+                                ])
+                            }
+                        } finally {
+                            junit allowEmptyResults: false, testResults: 'reports/playwright.xml'
+                        }
+                    }
+                }
+            }
         }
         stage('Deploy verified image') {
             when {
@@ -89,7 +106,7 @@ pipeline {
     }
     post {
         always {
-            archiveArtifacts allowEmptyArchive: true, artifacts: 'reports/**/*'
+            archiveArtifacts allowEmptyArchive: true, artifacts: 'reports/**/*', excludes: 'reports/playwright/**'
             script {
                 // Delivery is auxiliary; keep test/deploy failures and propagate aborts.
                 warnError(message: 'Не удалось отправить отчёт в Telegram; результаты проверок и развёртывания сохранены.', catchInterruptions: false) {

@@ -82,12 +82,31 @@ class BrowserGate(unittest.TestCase):
             with self.subTest(case=case):
                 self.stage(case)
 
-    def test_pipeline_cannot_publish_without_a_successful_browser_stage(self):
-        files = [HERE.parent / "vps/jenkins/Jenkinsfile"]
+    @staticmethod
+    def pipelines():
+        yield HERE.parent / "vps/jenkins/Jenkinsfile"
         root = HERE.parents[1] / "Jenkinsfile"
-        if root.exists():
-            files.append(root)
-        for pipeline in files:
+        if root.exists():  # Only deploy/ is mounted in the offline CI container.
+            yield root
+
+    def test_publish_latest_report_even_on_failure_without_archiving_video_history(self):
+        for pipeline in self.pipelines():
+            with self.subTest(pipeline=pipeline.name):
+                text = pipeline.read_text()
+                stage = text.split("stage('Playwright')")[1].split("stage('Deploy verified image')")[0]
+                post = stage.split("post {")[1].split("always {")[1]
+                self.assertIn("if (fileExists('reports/playwright/index.html'))", post)
+                publisher = post.split("publishHTML(target: [")[1].split("])")[0]
+                for option in ("reportName: 'Playwright'", "reportDir: 'reports/playwright'",
+                               "reportFiles: 'index.html'", "keepAll: false",
+                               "alwaysLinkToLastBuild: true", "allowMissing: false"):
+                    self.assertIn(option, publisher)
+                archives = [line for line in text.splitlines() if "archiveArtifacts" in line]
+                self.assertEqual(len(archives), 1)
+                self.assertIn("artifacts: 'reports/**/*', excludes: 'reports/playwright/**'", archives[0])
+
+    def test_pipeline_cannot_publish_without_a_successful_browser_stage(self):
+        for pipeline in self.pipelines():
             text = pipeline.read_text()
             before, deploy = text.split("stage('Deploy verified image')")
             stage = before.split("stage('Playwright')")[1]
