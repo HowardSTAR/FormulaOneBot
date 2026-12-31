@@ -85,17 +85,41 @@ export function SessionResultsPage({ kind }: { kind: SessionResultKind }) {
     <details className="protocol-options" open={!loading && !data?.results?.length}>
       <summary>{translatePage("Другой этап")}</summary>
       <div className="protocol-fields">
-      <div className="session-results-year"><span>{translatePage("Сезон")}</span><CustomSelect ariaLabel={translatePage("Сезон результатов")} value={season} onChange={selectSeason} options={Array.from({ length: latest - minYear + 1 }, (_,i) => ({ value: latest - i, label: String(latest - i) }))} /></div>
-      <div className="weekend-session-select"><CustomSelect ariaLabel={translatePage("Раздел результатов")} value={category} options={[{ value: 'practice', label: 'Практика', disabled: season < 2018 },{ value: 'sprint', label: 'Спринт', disabled: season < 2021 },{ value: 'weekend', label: 'Уик-энд' }]} onChange={value => navigate(link(value === 'practice' ? 'practice' : value === 'sprint' ? 'sprint-quali' : 'quali', value === 'practice' ? 1 : undefined))} /></div>
+        <GlassSwitch className="weekend-result-switch" label={translatePage("Период результатов")} selected={mode} replace
+          items={['latest', 'archive'].map(value => {
+            const query = new URLSearchParams(params);
+            query.set('mode', value);
+            query.delete('round');
+            return { id: value, label: value === 'latest' ? 'Последние' : 'Архив', to: `/${kind}-results?${query}` };
+          })} />
+        <div className="session-results-year">
+          <span>{translatePage("Сезон")}</span>
+          <CustomSelect ariaLabel={translatePage("Сезон результатов")} value={season} onChange={selectSeason}
+            options={Array.from({ length: latest - minYear + 1 }, (_, i) => ({ value: latest - i, label: String(latest - i) }))} />
+        </div>
+        {archive && <div className="session-results-round">
+          <CustomSelect ariaLabel={translatePage("Этап")} value={selectedRound ?? ''}
+            options={races.map(race => ({ value: race.round, label: translatePage('Этап {{0}} · {{1}}', [race.round, race.event_name || 'Grand Prix']) }))}
+            onChange={value => {
+              const race = races.find(race => race.round === Number(value));
+              const sessions = race?.available_practice_sessions || (race?.is_sprint_weekend ? [1] : [1,2,3]);
+              setSelectedRound(Number(value), kind === 'practice' && !sessions.includes(selectedSession) ? 1 : undefined);
+            }} />
+        </div>}
       </div>
-    <div className="session-results-archive"><GlassSwitch className="weekend-result-switch" label={translatePage("Период результатов")} selected={mode} replace items={['latest','archive'].map(value => { const query = new URLSearchParams(params); query.set('mode',value); query.delete('round'); return { id: value, label: value === 'latest' ? 'Последние' : 'Архив', to: `/${kind}-results?${query}` }; })} />
-    {archive && <div className="session-results-round"><CustomSelect ariaLabel={translatePage("Этап")} options={races.map(race => ({ value: race.round, label: translatePage('Этап {{0}} · {{1}}', [race.round, race.event_name || 'Grand Prix']) }))} value={selectedRound ?? ''} onChange={value => { const race = races.find(race => race.round === Number(value)); const available = race?.available_practice_sessions || (race?.is_sprint_weekend ? [1] : [1,2,3]); setSelectedRound(Number(value), kind === 'practice' && !available.includes(selectedSession) ? 1 : undefined); }} /></div>}
-    </div>
     </details>
     <section className="weekend-result-controls" aria-label={translatePage("Выбор результатов")}>
-      <GlassSwitch className={`weekend-result-switch${kind === 'practice' && !practiceSessions.includes(selectedSession) ? ' is-unavailable' : ''}`} label={translatePage("Сессия")} selected={kind === 'practice' ? String(selectedSession) : kind} replace items={sessionItems} />
-
-
+      <div className="weekend-session-select">
+        <CustomSelect ariaLabel={translatePage("Раздел результатов")} value={category}
+          options={[
+            { value: 'practice', label: 'Практика', disabled: season < 2018 },
+            { value: 'sprint', label: 'Спринт', disabled: season < 2021 },
+            { value: 'weekend', label: 'Уик-энд' },
+          ]}
+          onChange={value => navigate(link(value === 'practice' ? 'practice' : value === 'sprint' ? 'sprint-quali' : 'quali', value === 'practice' ? 1 : undefined))} />
+      </div>
+      <GlassSwitch className={`weekend-result-switch${kind === 'practice' && !practiceSessions.includes(selectedSession) ? ' is-unavailable' : ''}`}
+        label={translatePage("Сессия")} selected={kind === 'practice' ? String(selectedSession) : kind} replace items={sessionItems} />
     </section>
     {data?.data_incomplete && !!data.results?.length && <p role="status">{translatePage('Часть данных уточняется')}</p>}
     {loading ? <div className="weekend-result-loading" role="status">{translatePage("Загружаем классификацию…")}<div aria-hidden="true"><span /><span /><span /></div></div>

@@ -1,13 +1,51 @@
-.weekend-session-page { gap: 20px; }
-.weekend-result-controls { display: grid; grid-template-columns: repeat(2,minmax(0,22rem)); align-items: start; justify-content: space-between; gap: 10px 16px; min-width: 0; }
-.weekend-result-controls .weekend-session-select, .app-shell .weekend-session-page .weekend-result-switch { width: 100%; min-width: 0; }
-.app-shell .weekend-session-page .weekend-result-switch a { min-height: 44px; overflow-wrap: anywhere; text-align: center; font-size: .875rem; padding: 6px 8px; }
-.weekend-result-controls > .weekend-session-select { grid-column: 2; grid-row: 1; }
-.weekend-result-controls > .weekend-result-switch { grid-column: 1; grid-row: 1; }
+.weekend-page.weekend-session-page {
+  --session-field-width: 22rem;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+.protocol-options { border-block: 1px solid var(--design-line); }
+.protocol-options summary { cursor: pointer; min-height: 44px; padding: 10px 0; color: var(--design-accent); font-weight: 600; }
+.protocol-options summary:hover { text-decoration: underline; text-underline-offset: 3px; }
+.protocol-fields, .weekend-result-controls {
+  display: grid;
+  align-items: center;
+  gap: 12px 16px;
+  min-width: 0;
+}
+.protocol-fields {
+  grid-template-columns: minmax(0, var(--session-field-width)) auto minmax(0, 1fr);
+  padding-block: 4px 16px;
+}
+.session-results-year { display: flex; align-items: center; gap: 12px; color: var(--table-label); font-size: .875rem; }
+#root .session-results-year > .custom-select-wrapper { width: 7em; }
+.session-results-round { justify-self: end; width: min(100%, var(--session-field-width)); }
+.weekend-result-controls { grid-template-columns: minmax(0,1fr); }
+.weekend-session-page :is(.weekend-result-switch, .weekend-session-select, .session-results-round) { min-width: 0; }
+.app-shell .weekend-session-page .weekend-result-switch a {
+  min-height: 44px;
+  padding: 6px 10px;
+  text-align: center;
+  overflow-wrap: anywhere;
+  font-size: .875rem;
+  text-decoration: none;
+}
+@media (min-width: 900px) {
+  @container weekend (min-width: 37rem) {
+    .weekend-result-controls {
+      grid-template-columns: repeat(2, minmax(0, var(--session-field-width)));
+      justify-content: space-between;
+    }
+    .weekend-result-controls > .weekend-session-select { grid-column: 2; grid-row: 1; }
+    .weekend-result-controls > .weekend-result-switch { grid-column: 1; grid-row: 1; }
+  }
+}
 .weekend-result-session-name { grid-column: 1 / -1; color: var(--design-muted); font-size: .875rem; }
 .weekend-session-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
-#root .weekend-session-page .custom-select-trigger { min-height: 54px; background: var(--design-surface); color: var(--design-ink); border: 1px solid var(--design-line); border-radius: 24px; font: inherit; font-size: .875rem; }
-#root .weekend-session-page .custom-select-trigger:hover { background: var(--design-tint); }
+#root .weekend-session-page .custom-select-trigger { min-height: 54px; padding: 10px 18px; gap: 14px; transition: none; background: var(--design-surface); color: var(--design-ink); border: 1px solid var(--design-line); border-radius: 24px; font: inherit; font-size: .875rem; }
+#root .weekend-session-page .custom-select-trigger:is(:hover, [aria-expanded="true"]) { background: var(--design-tint); border-color: var(--design-accent); }
+#root .weekend-session-page .custom-select-trigger:focus-visible { outline: 3px solid var(--design-focus); outline-offset: 3px; }
+.weekend-session-page .custom-select-trigger > span { overflow-wrap: anywhere; }
+.weekend-session-page .custom-select-wrapper.open .select-arrow { border-color: var(--design-accent); }
 .weekend-session-page .select-arrow { border-color: var(--design-muted); }
 .weekend-session-page .custom-select-listbox { background: var(--design-surface); color: var(--design-ink); border: 1px solid var(--design-control); box-shadow: var(--design-glass-shadow); font-family: inherit; }
 .weekend-session-page .custom-select-option { min-height: 44px; color: var(--design-ink); }
@@ -21,17 +59,15 @@
 .weekend-result-loading { display: grid; gap: 16px; color: var(--design-muted); }
 .weekend-result-loading > div { display: grid; gap: 12px; }
 .weekend-result-loading span { min-height: 88px; background: var(--design-surface); border-radius: 12px; }
-.session-results-archive { display: grid; grid-template-columns: repeat(2,minmax(0,22rem)); align-items: start; gap: 16px; }
-.app-shell .weekend-session-page .session-results-archive > .home-glass-switch { width: 100%; }
-.session-results-year { display: flex; align-items: center; gap: 10px; color: var(--design-muted); font-size: .875rem; }
-.session-results-year > .custom-select-wrapper { width: 7rem; }
-.session-results-round { max-width: 45rem; }
-@container weekend (max-width: 28rem) {
-  .weekend-result-controls { grid-template-columns: minmax(0,1fr); }
-  .weekend-result-controls > .weekend-session-select { grid-column: 1; grid-row: 1; }
-  .weekend-result-controls > .weekend-result-switch { grid-column: 1; grid-row: 2; }
-  .session-results-archive { grid-template-columns: minmax(0,1fr); }
+@container weekend (max-width: 52rem) {
+  .protocol-fields { grid-template-columns: minmax(0, 1fr) auto; }
+  .session-results-round { grid-column: 1 / -1; width: 100%; }
 }
+@container weekend (max-width: 33rem) {
+  .protocol-fields { grid-template-columns: minmax(0, 1fr); }
+  #root .session-results-year > .custom-select-wrapper { flex: 1; }
+}
+.app-shell .weekend-session-page .race-recap-fold { margin-top: 0; padding: 4px 16px; border-color: var(--design-line); }
 .weekend-session-page .race-recap-fold > summary { min-height: 44px; padding-block: 10px; cursor: pointer; font-weight: 600; }
 .weekend-session-page .race-recap-panel { background: var(--design-surface); color: var(--design-ink); border-color: var(--design-line); border-radius: 12px; }
 .weekend-session-page .race-recap-panel :is(p,small,.history-note) { color: var(--design-muted); }
@@ -40,11 +76,19 @@
 .weekend-session-page .race-recap-panel button { min-height: 44px; color: var(--design-ink); background: var(--design-surface); border: 1px solid var(--design-control); border-radius: 12px; padding: 8px 12px; }
 
 .weekend-result-switch.is-unavailable :is(.home-section-lens,.home-section-light) { display: none; }
+.weekend-session-page .weekend-voting-link { display: inline-flex; align-items: center; min-height: 44px; justify-self: start; }
 
-@media (max-width: 899px) {
-  .weekend-result-controls { grid-template-columns: minmax(0,1fr); }
-  .weekend-result-controls > .weekend-session-select { grid-column: 1; grid-row: 1; }
-  .weekend-result-controls > .weekend-result-switch { grid-column: 1; grid-row: 2; }
+/* At increased text sizes a long session name needs the entire line. */
+@container weekend (max-width: 16rem) {
+  .app-shell .weekend-session-page .home-glass-switch.weekend-result-switch {
+    grid-template-columns: minmax(0, 1fr);
+    border-radius: 20px;
+  }
+  .weekend-result-switch :is(.home-section-lens, .home-section-light) { display: none; }
+  .app-shell .weekend-session-page .weekend-result-switch a[aria-current] {
+    background: var(--design-tint);
+    border-radius: 16px;
+    box-shadow: inset 0 0 0 1px var(--design-accent);
+  }
+  .weekend-session-title h1 { font-size: 1.25rem; }
 }
-
-.weekend-session-page .weekend-voting-link { display: inline-flex; align-items: center; min-height: 44px; margin-top: 8px; }
