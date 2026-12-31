@@ -7,7 +7,6 @@ from unittest.mock import AsyncMock, patch
 
 import pandas as pd
 import pytest
-import aiosqlite
 from aiogram.types import BufferedInputFile
 
 from app.utils.notifications import (
@@ -97,6 +96,37 @@ def test_notification_text_contains_local_date(request: pytest.FixtureRequest):
 
     assert "📅" in text
     assert "02.03.2026" in text
+
+
+@pytest.mark.parametrize("minutes,ru,en", [
+    (15, "Через 15 мин.", "In 15 min"), (30, "Через 30 мин.", "In 30 min"),
+    (60, "Через 1 ч.", "In 1 h"), (120, "Через 2 ч.", "In 2 h"),
+    (1440, "Через 24 ч.", "In 24 h"),
+])
+async def test_preseason_reminders_use_actual_start(monkeypatch, minutes, ru, en):
+    from app.utils import notifications as n
+
+    start = datetime.now(timezone.utc) + timedelta(minutes=minutes, seconds=-2)
+    event = dict(is_testing=True, event_name="Day 1 & 2", location="Sakhir <B>",
+                 race_start_utc=start.isoformat())
+    users = [(111, "UTC", minutes, 1, 4, False, None, "ru"),
+             (222, "UTC", minutes, 1, 4, False, None, "en")]
+    monkeypatch.setattr(n, "get_season_schedule_short_async", AsyncMock(return_value=[event]))
+    monkeypatch.setattr(n, "get_users_with_settings", AsyncMock(return_value=users))
+    send = AsyncMock(return_value=True)
+    monkeypatch.setattr(n, "safe_send_message", send)
+    await check_and_send_notifications(None)
+    assert send.await_count == 2
+    for call, title, countdown in zip(send.await_args_list, ("Предсезонные тесты", "Pre-season testing"), (ru, en)):
+        text = call.args[2]
+        assert title in text and countdown in text
+        assert "завтра" not in text and "Tomorrow" not in text
+        assert "Day 1 &amp; 2" in text and "Sakhir &lt;B&gt;" in text
+        assert f'unix="{int(start.timestamp())}" format="r"' in text
+        assert start.strftime("%H:%M") in text
+        assert call.kwargs["expires"] == start.timestamp()
+    group = get_notification_text(event, "UTC", minutes, for_group=True)
+    assert "Предсезонные тесты" in group and ru in group and "Начало в" not in group
 
 
 def test_voting_results_deadline_matches_moscow_wednesday():
@@ -308,7 +338,7 @@ async def test_quali_retries_when_one_recipient_fails_after_another_succeeds():
 async def test_startup_baseline_skips_completed_sessions_but_not_future_rounds():
     """A restart advances all result watermarks without dispatching old sessions."""
     now = datetime.now(timezone.utc)
-    past = (now - timedelta(hours=3)).isoformat()
+    past = (now - timedelta(hours=49)).isoformat()
     future = (now + timedelta(hours=3)).isoformat()
     schedule = [
         {
@@ -346,25 +376,42 @@ async def test_startup_baseline_skips_completed_sessions_but_not_future_rounds()
     set_sprint_quali.assert_awaited_once_with(season, 11)
     set_sprint.assert_awaited_once_with(season, 11)
     set_quali.assert_awaited_once_with(season, 11)
-    set_race.assert_not_awaited()  # Recent unsent races survive a restart.
+    set_race.assert_awaited_once_with(season, 11)
 
 
 @pytest.mark.asyncio
-@pytest.mark.sqlite
-async def test_startup_resumes_partially_queued_qualifying(tmp_path, monkeypatch):
-    from app.utils import notifications
+@pytest.mark.parametrize("previous,receipt", [(10, False), (11, False), (11, True)])
+async def test_recent_results_survive_restart(monkeypatch, previous, receipt):
+    from app.utils import notifications as n
+    now = datetime.now(timezone.utc)
+    past = (now - timedelta(hours=3)).isoformat()
+    event = dict(round=11, sprint_quali_start_utc=past, sprint_start_utc=past,
+                 quali_start_utc=past, race_start_utc=past)
+    monkeypatch.setattr(n, 'get_season_schedule_short_async', AsyncMock(return_value=[event]))
+    monkeypatch.setattr(n, '_result_delivery_started', AsyncMock(return_value=receipt))
+    setters = []
+    for kind in ('sprint_quali_', 'sprint_', 'quali_', ''):
+        monkeypatch.setattr(n, f'get_last_notified_{kind}round', AsyncMock(return_value=previous))
+        setters.append(AsyncMock())
+        monkeypatch.setattr(n, f'set_last_notified_{kind}round', setters[-1])
+    assert await n.initialize_result_notification_state()
+    for setter in setters:
+        if previous == 11 and not receipt:
+            setter.assert_awaited_once_with(now.year, 10)
+        else:
+            setter.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_startup_resumes_partially_queued_qualifying(db_session):
+    from app.services.telegram_outbox import enqueue
+    from app.utils.notifications import _result_delivery_started
 
     season = datetime.now(timezone.utc).year
-    path = tmp_path / "partial-classification.db"
-    monkeypatch.setattr(notifications.db, "db_path", path)
-    async with aiosqlite.connect(path) as conn:
-        await conn.execute("CREATE TABLE telegram_deliveries(event_key TEXT)")
-        await conn.execute(
-            "INSERT INTO telegram_deliveries VALUES(?)",
-            (f"classification:{season}:15:20000:123",),
-        )
-        await conn.commit()
-
+    await enqueue(f"classification:{season}:15:20000:123", "Results", None, [(123, "UTC")],
+                  (datetime.now(timezone.utc) + timedelta(hours=1)).timestamp())
+    assert await _result_delivery_started("qualifying_results", season, 15)
+    assert not await _result_delivery_started("sprint_qualifying_results", season, 15)
     schedule = [{"round": 15, "quali_start_utc": (datetime.now(timezone.utc) - timedelta(hours=3)).isoformat()}]
     with patch("app.utils.notifications.get_season_schedule_short_async", new_callable=AsyncMock, return_value=schedule), \
             patch("app.utils.notifications.get_last_notified_quali_round", new_callable=AsyncMock, return_value=14), \
@@ -606,7 +653,7 @@ async def test_race_results_include_spoiler_favorites_below_image(monkeypatch, n
 
 
 @pytest.mark.asyncio
-async def test_quali_does_not_fall_back_to_users_who_opted_out():
+async def test_quali_does_not_fall_back_to_users_who_opted_out(db_session):
     """An empty Telegram audience must not trigger rendering or a blanket send."""
     results = [{"position": 1, "driver": "VER", "name": "Max Verstappen", "best": "1:29.0", "gap": "1:29.0"}]
 
@@ -644,7 +691,7 @@ async def test_quali_does_not_fall_back_to_users_who_opted_out():
 
 
 @pytest.mark.asyncio
-async def test_quali_sends_generic_image_and_separate_favorites_message():
+async def test_quali_sends_generic_image_and_separate_favorites_message(db_session):
     """Избранные после квалификации приходят отдельным сообщением, как после гонки."""
     results = [
         {"position": 1, "driver": "VER", "name": "Max Verstappen", "best": "1:44.361", "gap": "1:44.361"},
@@ -710,12 +757,14 @@ async def test_session_result_workers_are_independent_when_one_feed_fails():
             patch("app.utils.notifications.check_and_notify_sprint", side_effect=sprint), \
             patch("app.utils.notifications.check_and_notify_quali", new_callable=AsyncMock) as quali, \
             patch("app.utils.notifications.check_and_send_results", new_callable=AsyncMock) as race, \
+            patch("app.utils.notifications.check_and_notify_voting_invite", new_callable=AsyncMock) as invite, \
             patch("app.utils.notifications.check_and_notify_race_recap", new_callable=AsyncMock) as recap:
         await check_and_send_session_results(bot=object())
 
     assert order == ["sprint_quali", "sprint"]
     quali.assert_awaited_once()
     race.assert_awaited_once()
+    invite.assert_awaited_once()
     recap.assert_awaited_once()
 
 
@@ -728,6 +777,7 @@ def test_all_result_event_bindings_are_registered():
         "sprint_results",
         "qualifying_results",
         "race_results",
+        "voting_invite",
         "race_recap",
     }
 

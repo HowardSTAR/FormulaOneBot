@@ -833,6 +833,10 @@ async def api_season(
             return False
 
         races = [r for r in races if _is_passed(r)]
+    if races:
+        from app.services.reminder_status import with_published_finish
+        now = datetime.now(timezone.utc)
+        races = [await with_published_finish(event, season, now) for event in races]
     result = {"season": season, "races": races}
     if snapshot:
         result.update(synced_at=snapshot.get("synced_at"), verified=snapshot["verified"])
@@ -887,7 +891,9 @@ async def _validate_vote(body: VoteRound):
             start = start.replace(tzinfo=timezone.utc)
     except (AttributeError, KeyError, TypeError, ValueError):
         raise HTTPException(503, "Не удалось проверить время старта")
-    if now < start + timedelta(hours=3):
+    from app.services.reminder_status import session_phase, with_published_finish
+    event = await with_published_finish(event, body.season, now)
+    if now < start or session_phase(event, "race", now)[0] != "finished":
         raise HTTPException(409, "Голосование ещё не открыто")
     results = await get_race_results_async(body.season, body.round)
     if results is None or results.empty or ("DataComplete" in results and not results["DataComplete"].all()):

@@ -1,6 +1,7 @@
 """Monday 11:00 Moscow recap, using the durable delivery queue."""
 from app.utils.localized_text import bot_locale, bot_text
 import html
+import json
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
@@ -31,6 +32,13 @@ def recap_text(previous, current_track):
             + bot_text('Заезд уже идёт. Участвуйте и смотрите итоги в разделе «С друзьями».'))
 
 
+async def _stored_recap(key):
+    async with connection() as conn:
+        return await (await conn.execute(
+            """SELECT b.text,b.expires,p.payload FROM telegram_delivery_batches b
+               LEFT JOIN delivery_payloads p USING(event_key) WHERE b.event_key=?""", (key,))).fetchone()
+
+
 async def check_and_notify_weekly_race(bot, *, now=None):
     now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
     track, start, _ = weekly_period(now)
@@ -41,9 +49,7 @@ async def check_and_notify_weekly_race(bot, *, now=None):
     key = f'weekly-race:{start.date().isoformat()}'
     week = (start-timedelta(days=7)).date().isoformat()
     destination = f'/community?weekly=previous&week={week}'
-    async with connection() as conn:
-        stored = await (await conn.execute(
-            'SELECT text,keyboard,expires FROM telegram_delivery_batches WHERE event_key=?', (key,))).fetchone()
+    stored = await _stored_recap(key)
     expires = due.replace(hour=23, minute=59).timestamp()
     if stored is None:
         previous = await weekly(start - timedelta(microseconds=1))
@@ -60,9 +66,10 @@ async def check_and_notify_weekly_race(bot, *, now=None):
         users = await get_users_with_settings(notifications_only=True)
         await enqueue(key, text, keyboard, users, expires, english=english)
         # Re-read the winning snapshot if two workers attempted the same week.
-        async with connection() as conn:
-            stored = await (await conn.execute(
-                'SELECT text,keyboard,expires FROM telegram_delivery_batches WHERE event_key=?', (key,))).fetchone()
-    await publish_web(key, TITLE, stored['text'], destination, expires=stored['expires'])
+        stored = await _stored_recap(key)
+    english_text = json.loads(stored['payload'] or '{}').get('english_text')
+    with bot_locale('en'):
+        web_english = (bot_text(TITLE), english_text) if english_text else None
+    await publish_web(key, TITLE, stored['text'], destination, expires=stored['expires'], english=web_english)
     await drain(bot, event_key=key)
     return True

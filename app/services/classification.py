@@ -53,3 +53,31 @@ def confirmed_positions(pairs) -> dict[int, str]:
         and code not in {"NAN", "NONE", "NULL"} and 2 <= len(code) <= 4
         and code.isascii() and code.isalnum() and not code.isdigit()
     }
+
+
+def complete_order(pairs) -> bool:
+    """Every row must correspond to exactly one driver and one consecutive place."""
+    pairs = list(pairs)
+    return bool(pairs) and set(confirmed_positions(pairs)) == set(range(1, len(pairs) + 1))
+
+
+def qualifying_order_confirmed(rows) -> bool:
+    """A valid P1 cannot make an incomplete or ambiguous classification final."""
+    return (
+        isinstance(rows, (list, tuple))
+        and all(isinstance(row, dict) and row.get("DataComplete", True) is True for row in rows)
+        and complete_order((row.get("position"), row.get("driver")) for row in rows)
+    )
+
+
+def publishable_results(frame, *, minimum=10) -> bool:
+    """Reject partial race/sprint feeds before automated posts or settlement."""
+    return (
+        isinstance(frame, pd.DataFrame)
+        and len(frame) >= minimum
+        and {"Position", "Abbreviation", "Points"}.issubset(frame)
+        and points_confirmed(frame)
+        and complete_order(zip(frame["Position"], frame["Abbreviation"]))
+        and all(float(value) >= 0 for value in frame["Points"])
+        and all(float(points) > 0 for place, points in zip(frame["Position"], frame["Points"]) if float(place) == 1)
+    )

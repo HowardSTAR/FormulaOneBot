@@ -5,6 +5,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 from app.utils.classification_card import _font, _text
+from app.utils.localized_text import bot_text
 
 INK = "#101521"
 PAPER = "#f4f6fb"
@@ -59,18 +60,18 @@ def render_season_review_card(season, title, subtitle, rows, *, slug="", stamp="
     draw.rectangle((0, 0, 1080, 275), fill=INK)
     flag = _flag(accent)
     image.paste(flag, (500, -24), flag)
-    _text(draw, (46, 34), f"Итоги сезона {season}", 37, 490, accent, True)
+    _text(draw, (46, 34), bot_text("Итоги сезона {{0}}", str(season)), 37, 490, accent, True)
     _text(draw, (42, 99), title, 90, 638, PAPER, True)
     _text(draw, (46, 208), subtitle, 34, 716, PAPER)
     metric = {"predictions": "Очки", "drivers": "Голоса", "stages": "Оценка",
               "reflex-timed": "Очки"}.get(slug, "Время")
     subject = {"drivers": "Пилот", "stages": "Гран-при"}.get(slug, "Участник")
-    _line(draw, 24, 306, "Место", 28, 110, SLATE)
-    _line(draw, 150, 306, subject, 30, 410, SLATE)
-    _line(draw, 1034, 306, metric, 30, 215, SLATE, right=True)
+    _line(draw, 24, 306, bot_text("Место"), 28, 110, SLATE)
+    _line(draw, 150, 306, bot_text(subject), 30, 410, SLATE)
+    _line(draw, 1034, 306, bot_text(metric), 30, 215, SLATE, right=True)
     column = "Этапов" if forecast else "Поле" if grid else "Оценок" if kind == "stages" else ""
     if column:
-        _line(draw, 768, 306, column, 30, 145, SLATE, right=True)
+        _line(draw, 768, 306, bot_text(column), 30, 145, SLATE, right=True)
 
     for index, row in enumerate(rows):
         y = top + index * spacing
@@ -89,7 +90,7 @@ def render_season_review_card(season, title, subtitle, rows, *, slug="", stamp="
         _line(draw, 150, name_y, row["name"], 44, name_width, color)
         if forecast:
             label = "Этап " if row["count"] == 1 else "Этапы "
-            _line(draw, 150, mid + 24, label + row["detail"], 30, 630, secondary, False)
+            _line(draw, 150, mid + 24, bot_text(label) + row["detail"], 30, 630, secondary, False)
             _line(draw, 768, name_y, row["count"], 41, 118, color, right=True)
         elif column:
             _line(draw, 768, mid, row["detail"], 37, 136, secondary, right=True)
@@ -97,12 +98,12 @@ def render_season_review_card(season, title, subtitle, rows, *, slug="", stamp="
               accent if winner else INK, right=True)
 
     if not rows:
-        _line(draw, 44, top + 44, "Нет результатов за сезон", 36, 950)
+        _line(draw, 44, top + 44, bot_text("Нет результатов за сезон"), 36, 950)
     draw.rectangle((0, height - 98, 1080, height), fill=INK)
     _line(draw, 44, height - 52, "TurboTears", 39, 215, accent)
-    footer = stamp or ("Выбор сообщества" if votes else "Зачёт прогнозов")
+    footer = stamp or bot_text("Выбор сообщества" if votes else "Зачёт прогнозов")
     if demo:
-        footer = "Демо   /   " + footer
+        footer = bot_text("Демо   /   ") + footer
     _line(draw, 1034, height - 50, footer, 30, 748, PAPER, False, right=True)
     stream = BytesIO()
     image.save(stream, format="PNG")

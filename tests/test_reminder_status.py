@@ -108,6 +108,39 @@ async def test_restart_updates_same_private_and_group_messages_without_resending
         assert await outbox.delivery_counts(f'reminder-state:{key}:finished') == {'sent':1}
 
 
+@pytest.mark.parametrize("kind,minutes,route,code", [
+    ("sprint", 31, "sprint-results", 20020),
+    ("sprint_quali", 46, "sprint-quali-results", 20010),
+    ("quali", 61, "quali-results", 20000),
+])
+@pytest.mark.parametrize("channel", ["telegram", "web"])
+async def test_published_results_supersede_queued_live_edit(lifecycle, kind, minutes, route, code, channel):
+    database, schedule = lifecycle
+    session = event(kind, ago=minutes)
+    schedule.return_value = [session]
+    source = await receipt(kind=kind)
+    await status.refresh_reminder_messages()
+    live = f'reminder-state:{source}:live'
+    assert await outbox.delivery_counts(live) == {'pending': 1}
+    if channel == "telegram":
+        await outbox.enqueue(f"classification:2026:16:{code}:1", "Results", None, [(1, 'UTC')], NOW.timestamp()+60)
+    else:
+        async with database.transaction() as conn:
+            await conn.execute("INSERT INTO web_notification_events VALUES(?,?)", (f"2026:16:{route}", NOW.timestamp()))
+    bot = AsyncMock()
+    await outbox.drain(bot, event_key=live)
+    bot.edit_message_text.assert_not_awaited()
+    assert await outbox.delivery_counts(live) == {'cancelled': 1}
+    for _ in range(2):
+        await status.refresh_reminder_messages()
+        await outbox.drain(bot, event_key=f'reminder-state:{source}:finished')
+    bot.edit_message_text.assert_awaited_once()
+    assert "Сессия прошла" in bot.edit_message_text.await_args.kwargs['text']
+    assert status.STATUS_KEYS[kind] not in session
+    override = {**session, status.STATUS_KEYS[kind]: "suspended"}
+    assert await status.with_published_finish(override, 2026, NOW) == override
+
+
 @pytest.mark.asyncio
 async def test_skip_unconfirmed_archived_future_testing_and_missing_schedule(lifecycle):
     database, schedule = lifecycle
@@ -294,7 +327,8 @@ async def test_schedule_revision_cancels_pending_and_updates_receipts_once(lifec
 
 
 @pytest.mark.asyncio
-async def test_qualification_and_forecast_share_one_message_and_respect_saved_forecast(lifecycle, monkeypatch):
+@pytest.mark.parametrize('kind', ['quali', 'sprint_quali'])
+async def test_qualification_and_forecast_share_one_message_and_respect_saved_forecast(lifecycle, monkeypatch, kind):
     from app.services.delivery_adapters import queued_message
     from app.services.schedule_changes import observe
     from app.services.session_alerts import forecast_note
@@ -302,27 +336,166 @@ async def test_qualification_and_forecast_share_one_message_and_respect_saved_fo
 
     database, _ = lifecycle
     start = (NOW + timedelta(hours=2)).replace(microsecond=0)
-    await observe(2026, [dict(event(), quali_start_utc=start.isoformat())], NOW)
+    sprint = kind == 'sprint_quali'
+    key = 'prediction:closing:2026:16' + (':sprint' if sprint else '')
+    await observe(2026, [event(kind, ago=-120)], NOW)
     await database.conn.execute("UPDATE users SET notify_before=120 WHERE telegram_id IN (1,2)")
     await database.conn.execute("""INSERT INTO race_predictions
         (user_id,season,round,pole_driver,winner_driver,second_driver,third_driver,fourth_driver,
          fifth_driver,fastest_lap_driver,first_retirement_driver,safety_car)
         SELECT id,2026,16,'A','A','B','C','D','E','F','G',0 FROM users WHERE telegram_id=2""")
+    if sprint:
+        await database.conn.execute("UPDATE race_predictions SET sprint_pole_driver='A', sprint_winner_driver='B'")
     await database.conn.commit()
     monkeypatch.setenv('MINI_APP_URL', 'https://example.test')
     bot = SimpleNamespace(send_message=AsyncMock(return_value=SimpleNamespace(message_id=50)))
     keyboard = await mini_app_button(bot, "Расписание уик-энда", "/race-details")
-    await outbox.enqueue('prediction:closing:2026:16', 'Forecast deadline', None, [(1, 'UTC'), (2, 'UTC')], start.timestamp())
+    await outbox.enqueue(key, 'Forecast deadline', None, [(1, 'UTC'), (2, 'UTC')], start.timestamp())
     for chat in (1, 2):
-        await queued_message(bot, chat, 'Квалификация скоро начнётся', delivery_key='reminder:2026:16:quali:120',
+        await queued_message(bot, chat, 'Квалификация скоро начнётся', delivery_key=f'reminder:2026:16:{kind}:120',
                              expires=start.timestamp(), reply_markup=keyboard, _forecast_deadline=[2026, 16])
 
     await outbox.drain(bot)
 
     sent = {call.kwargs['chat_id']: call.kwargs for call in bot.send_message.await_args_list}
     assert len(bot.send_message.await_args_list) == 2
-    assert forecast_note('ru') in sent[1]['text']
+    assert forecast_note('ru', kind) in sent[1]['text']
     assert len(sent[1]['reply_markup'].inline_keyboard) == 2
-    assert forecast_note('ru') not in sent[2]['text']
+    assert forecast_note('ru', kind) not in sent[2]['text']
     assert len(sent[2]['reply_markup'].inline_keyboard) == 1
-    assert await outbox.delivery_counts('prediction:closing:2026:16') == {'cancelled': 2}
+    assert await outbox.delivery_counts(key) == {'cancelled': 2}
+
+
+@pytest.mark.asyncio
+async def test_sprint_closing_updates_only_the_sprint_message(lifecycle):
+    _, schedule = lifecycle
+    schedule.return_value = [event('sprint_quali', ago=10, quali_start_utc=(NOW+timedelta(days=1)).isoformat())]
+    for message_id, suffix in [(101, ''), (102, ':sprint:v2')]:
+        key = 'prediction:closing:2026:16' + suffix
+        await outbox.enqueue(key, 'Countdown', None, [(1, 'UTC')], NOW.timestamp()+86400)
+        async with outbox.connection() as conn:
+            await conn.execute("UPDATE telegram_deliveries SET status='sent',message_id=? WHERE event_key=?", (message_id, key))
+            await conn.commit()
+    bot = SimpleNamespace(edit_message_text=AsyncMock())
+    await status.refresh_reminder_messages()
+    await outbox.drain(bot)
+    bot.edit_message_text.assert_awaited_once()
+    edit = bot.edit_message_text.await_args.kwargs
+    assert edit['message_id'] == 102 and 'на спринт закрыт' in edit['text']
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind,action,suffix", [
+    ("sprint_quali", "closing", ":sprint"), ("quali", "closing", ""), ("quali", "open", ""),
+])
+@pytest.mark.parametrize('back_to_original', [False, True])
+async def test_deadline_suppresses_stale_telegram_and_push_after_two_moves(
+    lifecycle, kind, action, suffix, back_to_original,
+):
+    from app.services.schedule_changes import current_delivery, observe
+
+    database, _ = lifecycle
+    start = NOW + timedelta(hours=2)
+    delay = 0 if back_to_original else 60
+    for revision, minutes in enumerate((0, 30, delay)):
+        await observe(2026, [event(kind, ago=-120-minutes)], NOW+timedelta(seconds=revision))
+    key = f'prediction:{action}:2026:16{suffix}'
+    await outbox.enqueue(key, 'Stale', None, [(1, 'UTC')], start.timestamp())
+    bot = SimpleNamespace(send_message=AsyncMock())
+    await outbox.drain(bot)
+    bot.send_message.assert_not_awaited()
+    assert await outbox.delivery_counts(key) == {'cancelled': 1}
+    push = f'prediction-{action}:2026:16{suffix}'
+    assert not await current_delivery(database.conn, push, start.timestamp())
+    assert await current_delivery(database.conn, push + ':v2', (start+timedelta(minutes=delay)).timestamp())
+
+
+@pytest.mark.parametrize('phase', ['cancelled', 'postponed'])
+async def test_pending_prediction_cancelled_and_sent_deadline_edited_without_start(lifecycle, phase, monkeypatch):
+    from app.services.schedule_changes import current_delivery, observe
+
+    database, schedule = lifecycle
+    original = event('quali', ago=-120)
+    await observe(2026, [original], NOW)
+    schedule.return_value = [{**original, 'quali_start_utc': None, 'qualifying_status': phase}]
+    expires = (NOW + timedelta(hours=2)).timestamp()
+    opening = 'prediction:open:2026:16'
+    closing = 'prediction:closing:2026:16'
+    for key in (opening, closing):
+        await outbox.enqueue(key, 'Old', None, [(1, 'UTC'), (2, 'UTC')], expires)
+    async with database.transaction() as conn:
+        await conn.execute("UPDATE telegram_deliveries SET status='sent',message_id=11 WHERE telegram_id=2")
+    monkeypatch.setattr('app.utils.mini_app_links.mini_app_button', AsyncMock(return_value=None))
+    bot = AsyncMock()
+    for _ in range(2):
+        await status.refresh_reminder_messages(now=NOW)
+    for key in (opening, closing):
+        await outbox.drain(bot, event_key=key)
+        assert await outbox.delivery_counts(key) == {'cancelled': 1, 'sent': 1}
+        assert not await current_delivery(database.conn, key.replace(':', '-', 1), expires)
+        edit_key = f'prediction-state:{key}:2:{phase}:v1'
+        await outbox.drain(bot, event_key=edit_key)
+        assert await outbox.delivery_counts(edit_key) == {'sent': 1}
+    bot.send_message.assert_not_awaited()
+    assert bot.edit_message_text.await_count == 2
+    assert all(call.kwargs['message_id'] == 11 for call in bot.edit_message_text.await_args_list)
+
+
+async def test_race_day_exception_only_allows_configured_deadline(lifecycle, monkeypatch):
+    from app.services.schedule_changes import current_delivery, observe
+
+    database, _ = lifecycle
+    race = NOW + timedelta(days=1)
+    cutoff = race - timedelta(minutes=45)
+    monkeypatch.setenv('PREDICTION_RACE_DAY_EXCEPTION', f'2026:16:{race.date()}')
+    monkeypatch.setenv('PREDICTION_RACE_DAY_EXCEPTION_UNTIL', cutoff.isoformat())
+    await observe(2026, [event('quali', ago=-120, race_start_utc=race.isoformat())], NOW)
+    for action in ('open', 'closing'):
+        key = f'prediction-{action}:2026:16'
+        assert await current_delivery(database.conn, key, cutoff.timestamp())
+        assert not await current_delivery(database.conn, key, race.timestamp())
+        assert not await current_delivery(database.conn, key, (NOW+timedelta(hours=2)).timestamp())
+        await outbox.enqueue(key.replace('-', ':', 1), 'Correct', None, [(1, 'UTC')], cutoff.timestamp())
+    bot = AsyncMock()
+    bot.send_message.return_value.message_id = 14
+    await outbox.drain(bot)
+    assert bot.send_message.await_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('kind', ['quali', 'sprint_quali', 'opening'])
+async def test_real_prediction_button_changes_in_both_languages(lifecycle, monkeypatch, kind):
+    from app.services import prediction_notifications as predictions
+
+    database, schedule = lifecycle
+    monkeypatch.setenv('MINI_APP_URL', 'https://example.test?source=telegram')
+    monkeypatch.setattr(predictions, 'publish_web', AsyncMock())
+    monkeypatch.setattr(predictions, 'was_reminder_sent', AsyncMock(return_value=False))
+    await database.conn.execute("UPDATE users SET language='en' WHERE telegram_id=2")
+    await database.conn.commit()
+    race = event('quali', ago=-120, season=2026, practice1_start_utc=(NOW-timedelta(days=1)).isoformat())
+    sprint = kind == 'sprint_quali'
+    if sprint:
+        race['sprint_quali_start_utc'] = race['quali_start_utc']
+        race['quali_start_utc'] = (NOW+timedelta(days=1)).isoformat()
+    schedule.return_value = [race]
+    bot = SimpleNamespace(send_message=AsyncMock(return_value=SimpleNamespace(message_id=7)), edit_message_text=AsyncMock())
+    users = [(1, 'UTC'), (2, 'UTC')]
+    if kind == 'opening':
+        monkeypatch.setattr('app.services.championship.enrich_event', AsyncMock(return_value=race))
+        await predictions._send_prediction_opened(bot, race, users)
+    else:
+        await predictions._send_prediction_closing(bot, race, users, sprint=sprint)
+    original = {c.kwargs['chat_id']: c.kwargs['reply_markup'].inline_keyboard[0][0]
+                for c in bot.send_message.await_args_list}
+    assert [original[i].text.removeprefix('🔮 ') for i in (1, 2)] == ['Сделать прогноз', 'Make a prediction']
+    monkeypatch.setattr(status, 'utc_now', lambda: NOW+timedelta(hours=2))
+    await status.refresh_reminder_messages()
+    await outbox.drain(bot)
+    assert bot.edit_message_text.await_count == 2
+    for call in bot.edit_message_text.await_args_list:
+        uid = call.kwargs['chat_id']
+        button = call.kwargs['reply_markup'].inline_keyboard[0][0]
+        assert button.text == ('🔮 My prediction' if uid == 2 else '🔮 Мой прогноз')
+        assert button.web_app.url == original[uid].web_app.url
+        assert button.style == original[uid].style

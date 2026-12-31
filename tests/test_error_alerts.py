@@ -32,24 +32,15 @@ def test_sensitive_values_are_redacted():
 
 
 @pytest_asyncio.fixture
-async def store(tmp_path, monkeypatch):
-    from app.db import Database
-    monkeypatch.setattr(web, "db", Database(sqlite_only=True, db_path=tmp_path / "alerts.db"))
+async def store(db_session, monkeypatch):
     monkeypatch.setattr(alerts, "get_primary_admin_telegram_id", lambda: 123)
     monkeypatch.setattr('app.services.telegram_outbox.db', web.db)
     sender = AsyncMock(return_value=True)
     monkeypatch.setattr('app.services.delivery_adapters.queued_message', sender)
     monkeypatch.setattr(web, 'test_sender', sender, raising=False)
-    async with web.connection() as conn:
-        await conn.execute("CREATE TABLE users(id INTEGER PRIMARY KEY,role TEXT,archived_at TEXT)")
-        await conn.executemany("INSERT INTO users VALUES(?,?,NULL)", [(1,"admin"),(2,"superadmin"),(3,"user")])
-        await conn.execute('ALTER TABLE users ADD COLUMN telegram_id INTEGER')
-        await conn.execute('ALTER TABLE users ADD COLUMN reminder_sessions INTEGER DEFAULT 31')
-        await conn.execute('CREATE TABLE group_chats(chat_id INTEGER PRIMARY KEY)')
-        await web.initialize(conn)
-        from app.services.telegram_outbox import SCHEMA
-        await conn.executescript(SCHEMA)
-        await conn.commit()
+    async with db_session.transaction() as conn:
+        await conn.executemany("INSERT INTO users(id,role,email) VALUES(?,?,?)",
+                               [(1,"admin","a@example.test"), (2,"superadmin","b@example.test"), (3,"user","c@example.test")])
     return web
 
 

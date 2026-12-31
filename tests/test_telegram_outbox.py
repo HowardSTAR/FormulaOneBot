@@ -436,3 +436,35 @@ async def test_broadcast_video_survives_queue(queue, album):
     else:
         sent = bot.send_video.await_args.kwargs
         assert sent["video"] == "clip" and sent["caption"] == "<b>News</b>"
+
+
+@pytest.mark.parametrize('reason', ['Bad Request: chat not found', 'Bad Request: USER_BOT_TO_BOT_DISABLED'])
+async def test_unreachable_private_recipient_suppressed_until_contact(queue, reason):
+    from app.handlers.groups import restore_private_delivery
+
+    expires = time.time() + 600
+    for key in ('first', 'queued'):
+        await outbox.enqueue(key, 'text', None, [(1, 'UTC')], expires)
+    await outbox.enqueue('push', '', None, [(1, 'UTC')], expires, channel='webpush', payload={})
+    bot = SimpleNamespace(send_message=AsyncMock(side_effect=TelegramBadRequest(
+        method=SendMessage(chat_id=1, text='text'), message=reason)))
+    await outbox.drain(bot, event_key='first')
+    await outbox.enqueue('later', 'text', None, [(1, 'UTC'), (2, 'UTC')], expires)
+    assert await outbox.delivery_counts('queued') == {'cancelled': 1}
+    assert await outbox.delivery_counts('later') == {'pending': 1}
+    assert await outbox.delivery_counts('push') == {'pending': 1}
+    message = SimpleNamespace(chat=SimpleNamespace(type='private', id=1), from_user=SimpleNamespace(id=1))
+    await restore_private_delivery(AsyncMock(), message, {})
+    await outbox.enqueue('resumed', 'text', None, [(1, 'UTC')], expires)
+    assert await outbox.delivery_counts('resumed') == {'pending': 1}
+    assert await outbox.delivery_counts('queued') == {'cancelled': 1}
+
+
+async def test_bad_content_does_not_disable_future_notifications(queue):
+    expires = time.time()+600
+    await outbox.enqueue('invalid', 'text', None, [(1, 'UTC')], expires)
+    bot = SimpleNamespace(send_message=AsyncMock(side_effect=TelegramBadRequest(
+        method=SendMessage(chat_id=1, text='text'), message="Bad Request: can't parse entities")))
+    await outbox.drain(bot)
+    await outbox.enqueue('next', 'text', None, [(1, 'UTC')], expires)
+    assert await outbox.delivery_counts('next') == {'pending': 1}

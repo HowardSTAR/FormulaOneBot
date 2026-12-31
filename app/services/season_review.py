@@ -1,7 +1,7 @@
 """One annual community post, delivered at Sunday noon in each recipient's time zone."""
 import asyncio
 import html
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -16,12 +16,16 @@ from app.services.boosty_service import boosty_blog
 from app.services.companion import delivery_allowed
 from app.services.delivery_adapters import encode
 from app.services.engagement import time_label
+from app.services.error_alerts import report_error
 from app.services.game_seasons import standings as game_standings
-from app.services.prediction_service import prediction_standings
-from app.services.race_recap import classified_rows
+from app.services.prediction_service import EXACT_POINTS, expected_result_fields, prediction_standings
+from app.services.classification import publishable_results
 from app.services.telegram_outbox import connection, enqueue
+from app.utils.localized_text import BOT_LANGUAGE, bot_locale, bot_text
 from app.utils.season_review_card import render_season_review_card
 from app.utils.voting_window import voting_closes_at
+
+REVIEW_RECOVERY = timedelta(days=14)
 
 
 def _review_day(finale):
@@ -45,6 +49,15 @@ class Section:
     title: str
     subtitle: str
     rows: list[dict]
+    subtitle_values: tuple[str, ...] = ()
+
+    def localized(self):
+        rows = self.rows
+        if BOT_LANGUAGE.get() == "en" and self.slug in {"reaction", "reflex-endless"}:
+            unit = " мс" if self.slug == "reaction" else " с"
+            rows = [{**row, "value": row["value"].removesuffix(unit) + bot_text(unit)} for row in rows]
+        return replace(self, title=bot_text(self.title), subtitle=bot_text(self.subtitle, *self.subtitle_values),
+                       rows=rows)
 
 
 def _ranking(entries, metric):
@@ -57,6 +70,11 @@ def _ranking(entries, metric):
             place, previous = index, value
         result.append({**row, "place": place})
     return result
+
+
+def _review_cutoff(day):
+    # UTC-12 is last to reach Sunday noon. Leave an hour for normal delivery.
+    return datetime.combine(day, time.min, timezone.utc) + timedelta(hours=25)
 
 
 def _closed_season(schedule, now):
@@ -74,10 +92,11 @@ def _closed_season(schedule, now):
     day = _review_day(rounds[final_round])
     midnight = datetime.combine(day, time.min, timezone.utc)
     # Prepare an hour before UTC+14 reaches noon. UTC-12 is last, at Monday 00:00 UTC.
-    expires = midnight + timedelta(hours=25)
-    if not midnight - timedelta(hours=3) <= now < expires:
+    normal_end = _review_cutoff(day)
+    if not midnight - timedelta(hours=3) <= now < normal_end + REVIEW_RECOVERY:
         return None
-    return rounds, final_round, closes, day, expires
+    # Leave time to drain a delayed batch even after the last local noon.
+    return rounds, final_round, closes, day, max(normal_end, now + timedelta(days=1))
 
 
 async def _vote_sections(conn, season, events, standings, closes):
@@ -139,7 +158,8 @@ async def _predictions(conn, season, events):
             "place": place, "name": entry["display_name"], "value": str(entry["total_points"]),
             "detail": _round_ranges(history), "count": entry["rounds_scored"],
         })
-    return Section("predictions", "Прогнозы", f"Участников — {len(scored)}   /   Этапов — {len(events)}", rows)
+    return Section("predictions", "Прогнозы", "Участников — {{0}}   /   Этапов — {{1}}", rows,
+                   (str(len(scored)), str(len(events))))
 
 
 async def _game_sections(conn, season, now):
@@ -171,12 +191,14 @@ async def _game_sections(conn, season, now):
 
 def _snapshot_label(season, now):
     if now.year > season:
-        return f"Итоговый зачёт за {season} год"
-    return f"На {now:%d.%m.%Y в %H:%M} UTC"
+        return bot_text("Итоговый зачёт за {{0}} год", str(season))
+    return bot_text("На {{0}} в {{1}} UTC", now.strftime("%d.%m.%Y"), now.strftime("%H:%M"))
 
 
 def _points(value):
     number = int(value)
+    if BOT_LANGUAGE.get() == "en":
+        return f"{value} point" if number == 1 else f"{value} points"
     ending = "очков"
     if not 11 <= number % 100 <= 14:
         if number % 10 == 1:
@@ -189,7 +211,7 @@ def _points(value):
 def _caption(section):
     if section.slug == "predictions":
         first = section.rows[0]
-        return f'Первое место в прогнозах — {first["name"]} · {_points(first["value"])}.'
+        return bot_text("Первое место в прогнозах — {{0}} · {{1}}.", first["name"], _points(first["value"]))
     if section.slug in {"drivers", "stages"}:
         leaders = [row for row in section.rows if row["place"] == 1][:3]
     elif section.slug.startswith("reflex"):
@@ -205,8 +227,8 @@ def _caption(section):
 
 
 async def _post_actions(season, sections, now, *, demo=False):
-    title = f"Итоги сезона {season}"
-    intro = ("Спасибо, что весь сезон пользовались TurboTears! "
+    title = bot_text("Итоги сезона {{0}}", str(season))
+    intro = bot_text("Спасибо, что весь сезон пользовались TurboTears! "
              "Пока пилоты боролись за очки на трассе, у нас шла своя борьба за каждый угаданный подиум. "
              "А в межсезонье продолжаем играть.")
     blocks = [InputRichBlockSectionHeading(text=title, size=2), InputRichBlockParagraph(text=intro)]
@@ -215,18 +237,22 @@ async def _post_actions(season, sections, now, *, demo=False):
     for section in sections:
         if not section.rows:
             continue
+        section = section.localized()
         category = ("Итоги прогнозов" if section.slug == "predictions" else
                     "Ваш выбор" if section.slug in {"drivers", "stages"} else "Итоги игр")
         note = ""
         if group != category:
             group = category
-            title_suffix = " · топ-10" if section.slug == "predictions" and len(section.rows) == 10 else ""
-            blocks.append(InputRichBlockSectionHeading(text=group + title_suffix, size=3))
+            title_suffix = bot_text(" · топ-10") if section.slug == "predictions" and len(section.rows) == 10 else ""
+            blocks.append(InputRichBlockSectionHeading(text=bot_text(group) + title_suffix, size=3))
             if group == "Итоги игр":
-                note = "Результаты на " + now.strftime("%d.%m.%Y в %H:%M UTC") if now.year == season else _snapshot_label(season, now)
+                note = _snapshot_label(season, now)
                 if now.year == season:
-                    note += (". До конца 31 декабря ещё можно улучшить результат. "
-                             f"1 января в 00:00 UTC начнётся сезон {season + 1}, а этот останется в архиве.")
+                    note = bot_text(
+                        "Результаты на {{0}} в {{1}} UTC. До конца 31 декабря ещё можно улучшить результат. "
+                        "1 января в 00:00 UTC начнётся сезон {{2}}, а этот останется в архиве.",
+                        now.strftime("%d.%m.%Y"), now.strftime("%H:%M"), str(season + 1),
+                    )
                 blocks.append(InputRichBlockParagraph(text=note))
         heading = section.title
         if section.slug.startswith(("reflex", "emerald")):
@@ -250,10 +276,10 @@ async def _post_actions(season, sections, now, *, demo=False):
         album.append(InputMediaPhoto(media=photo, caption=album_text, parse_mode="HTML", show_caption_above_media=False))
     if not album:
         return []
-    thanks = ("Спасибо, что поддерживали TurboTears весь сезон! "
+    thanks = bot_text("Спасибо, что поддерживали TurboTears весь сезон! "
               "С вашей помощью я продолжу развивать приложение дальше.")
     blocks.append(InputRichBlockParagraph(text=thanks))
-    support = InlineKeyboardButton(text="Поддержать", url=f"https://boosty.to/{boosty_blog()}")
+    support = InlineKeyboardButton(text=bot_text("Поддержать"), url=f"https://boosty.to/{boosty_blog()}")
     keyboard = InlineKeyboardMarkup(inline_keyboard=[[support]])
     last_caption = f"{album[-1].caption}\n\n{thanks}"
     if len(album) > 1:
@@ -272,11 +298,32 @@ async def _post_actions(season, sections, now, *, demo=False):
     })}]
 
 
-async def check_and_queue_season_review(*, now=None):
+async def _predictions_final(conn, season, events):
+    """Only scored rounds with participants contribute to the annual leaderboard."""
+    slots = ", ".join("?" for _ in events)
+    rows = await (await conn.execute(f"""
+        SELECT scored.round AS stage, scored.pending, scored.low, scored.high, actual.*
+        FROM (
+            SELECT round, COUNT(*) FILTER (WHERE points IS NULL OR max_points IS NULL) AS pending,
+                   MIN(max_points) AS low, MAX(max_points) AS high
+            FROM race_predictions WHERE season=? AND round IN ({slots}) GROUP BY round
+        ) scored LEFT JOIN prediction_round_results actual
+            ON actual.season=? AND actual.round=scored.round
+    """, (season, *events, season))).fetchall()
+    for row in rows:
+        fields = expected_result_fields(events[row["stage"]])
+        if row["pending"] or any(row[field] in (None, "") for field in fields):
+            return False
+        # A confirmed "no safety car" is 0. Check totals too, so a partially
+        # applied correction cannot freeze the standings at the previous score.
+        if not (row["low"] == row["high"] == row["max_points"] == sum(EXACT_POINTS[field] for field in fields)):
+            return False
+    return True
+
+
+async def check_and_queue_season_review(*, now=None, bot=None):
     now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
-    if now.weekday() not in (5, 6, 0):
-        return False
-    seasons = {now.year, (now - timedelta(days=15)).year}
+    seasons = {now.year, (now - timedelta(days=15) - REVIEW_RECOVERY).year}
     for season in sorted(seasons):
         # The legacy channel-only season-review:* keys remain isolated in the outbox.
         key = f"season-summary:{season}"
@@ -287,40 +334,59 @@ async def check_and_queue_season_review(*, now=None):
         if closed is None:
             continue
         events, final_round, closes, day, expires = closed
-        classification = await get_race_results_async(season, final_round)
-        if not classified_rows(classification):
+        if datetime.fromisoformat(events[final_round]["race_start_utc"]).year != season:
             continue
-        standings = await get_driver_standings_async(season, final_round)
-        records = standings.to_dict("records") if standings is not None else []
-
         async with connection() as conn:
-            await conn.execute("BEGIN")
-            # A delayed scoring job must not permanently freeze an incomplete top ten.
-            slots = ", ".join("?" for _ in events)
-            pending = await (await conn.execute(f"""
-                SELECT 1 FROM race_predictions
-                WHERE season=? AND round IN ({slots}) AND points IS NULL LIMIT 1
-            """, (season, *events))).fetchone()
-            if pending:
-                continue
             audience = await (await conn.execute("""
                 SELECT telegram_id, timezone, notification_channel, notification_topics
                 FROM users WHERE telegram_id > 0 AND archived_at IS NULL
             """)).fetchall()
             recipients = [(user["telegram_id"], user["timezone"]) for user in audience
                           if await delivery_allowed(conn, user, key, "telegram")]
-            if not recipients:
+        if not recipients:
+            continue
+        deadlines = {uid: _local_noon(day, zone) for uid, zone in recipients}
+        retry_until = _review_cutoff(day) + REVIEW_RECOVERY
+
+        async def delayed(reason):
+            if now.timestamp() >= min(deadlines.values()):
+                await report_error(
+                    RuntimeError(f"Итоги сезона {season} задерживаются. {reason} "
+                                 f"Повторная проверка каждые 15 минут до {retry_until:%d.%m.%Y %H:%M} UTC."),
+                    source=f"season-review.{season}", priority="medium", bot=bot, once=True,
+                )
+
+        try:
+            classification = await get_race_results_async(season, final_round)
+            if not publishable_results(classification):
+                await delayed("Нет подтверждённого протокола финальной гонки.")
                 continue
-            sections = [await _predictions(conn, season, events)]
-            sections += await _game_sections(conn, season, now)
-            sections += await _vote_sections(conn, season, events, records, closes)
-        actions = await _post_actions(season, sections, now)
+            standings = await get_driver_standings_async(season, final_round)
+        except Exception:
+            await delayed("Не удалось загрузить результаты финала или таблицу пилотов.")
+            raise
+        records = standings.to_dict("records") if standings is not None else []
+        async with connection() as conn:
+            await conn.execute("BEGIN")
+            ready = await _predictions_final(conn, season, events)
+            if ready:
+                sections = [await _predictions(conn, season, events)]
+                sections += await _game_sections(conn, season, now)
+                sections += await _vote_sections(conn, season, events, records, closes)
+        if not ready:
+            await delayed("Проверьте недостающие факты гонок и пересчёт баллов прогнозов.")
+            continue
+        # Freeze both languages in the same batch. A language change before
+        # local noon should not require a second snapshot or another send.
+        with bot_locale("ru"):
+            actions = await _post_actions(season, sections, now)
         if not actions:
             continue
+        with bot_locale("en"):
+            english_actions = await _post_actions(season, sections, now)
         # Past deadlines are immediately eligible on late startup. Persist future
         # deadlines with the audience so even a restart cannot send them early.
-        deadlines = {uid: _local_noon(day, zone) for uid, zone in recipients}
         await enqueue(key, "", None, recipients, expires.timestamp(),
-                      payload={"actions": actions}, send_at=deadlines)
+                      payload={"actions": actions, "english_actions": english_actions}, send_at=deadlines)
         return True
     return False

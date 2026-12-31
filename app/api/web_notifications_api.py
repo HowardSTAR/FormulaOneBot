@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from typing import Literal
 from app.api.auth_api import require_hybrid_user_id
-from app.services.web_notifications import connection, push_config, validate_subscription
+from app.services.web_notifications import connection, push_config, subscription_key, validate_subscription
 
 router = APIRouter(prefix="/api/web-notifications", tags=["web-notifications"])
 
@@ -38,7 +38,8 @@ async def inbox(before: int = Query(0, ge=0), user_id: int = Depends(require_hyb
         items = [{**{k:r[k] for k in r.keys() if k not in {'event_key', 'expires'}}, "historical_snapshot": '-results' in r['url'] or r['url'].startswith(('/predictions', '/voting')) or r['event_key'].startswith(('weekly-race:', 'weekly-overtaken:')), "priority": r["event_key"].split(":")[1] if r["event_key"].startswith("admin-error:") else None,
                   "reminder": reminder_metadata(r['event_key'], r['expires'])} for r in rows[:30]]
         from app.services.companion import delivery_allowed
-        from app.services.session_alerts import without_forecast_note
+        from app.services.reminder_status import RESULT_RECEIPTS, STATUS_KEYS, with_published_finish
+        from app.services.session_alerts import closing_key, without_forecast_note
         keys = [row["event_key"].split(":")[1:4] for item, row in zip(items, rows) if item["reminder"]]
         snapshots = {}
         if keys:
@@ -47,20 +48,19 @@ async def inbox(before: int = Query(0, ge=0), user_id: int = Depends(require_hyb
                     SELECT CAST(value ->> 0 AS INTEGER) AS season, CAST(value ->> 1 AS INTEGER) AS round, value ->> 2 AS kind
                     FROM json_each(?)
                 )
-                SELECT r.*, s.starts, s.cancelled, p.user_id IS NOT NULL AS submitted
+                SELECT r.*, s.starts, s.cancelled, (p.user_id IS NOT NULL AND (r.kind <> 'sprint_quali'
+                       OR (p.sprint_pole_driver IS NOT NULL AND p.sprint_winner_driver IS NOT NULL))) AS submitted
                 FROM requested r
                 LEFT JOIN session_reminder_schedule s USING(season,round,kind)
                 LEFT JOIN race_predictions p ON p.user_id=? AND p.season=r.season AND p.round=r.round
             """, (json.dumps(keys), user_id)) as cursor:
                 snapshots = {tuple(map(str, r[:3])): r for r in await cursor.fetchall()}
-        owner = None
+        owner = await (await conn.execute(
+            "SELECT id,notification_channel,notification_topics,timezone,language FROM users WHERE id=?", (user_id,),
+        )).fetchone()
         for item, row in zip(items, rows):
             if not item["reminder"]:
                 continue
-            if owner is None:
-                owner = await (await conn.execute(
-                    "SELECT id,notification_channel,notification_topics,timezone,language FROM users WHERE id=?", (user_id,),
-                )).fetchone()
             _, season, round_num, kind, *_ = row["event_key"].split(":")
             snapshot = snapshots[(season, round_num, kind)]
             if snapshot and snapshot["cancelled"] is not None and (snapshot["cancelled"] or snapshot["starts"] != row["expires"]):
@@ -87,16 +87,21 @@ async def inbox(before: int = Query(0, ge=0), user_id: int = Depends(require_hyb
                     item["title"] = f"{label} · " + ("new start time" if english else "новое время старта")
                     item["body"] = f"{start:%d.%m.%Y, %H:%M} · {zone}"
                 item["reminder"]["updated"] = True
-                continue
+                if snapshot["cancelled"]:
+                    continue
+            if kind in RESULT_RECEIPTS and item["reminder"]["start_utc"]:
+                event = {"round": round_num, f"{kind}_start_utc": item["reminder"]["start_utc"]}
+                event = await with_published_finish(event, season, datetime.now(timezone.utc), conn=conn)
+                if event.get(STATUS_KEYS[kind]) == "results_ready":
+                    item["reminder"]["finished"] = True
             body = without_forecast_note(item["body"])
             if body == item["body"]:
                 continue
-            _, season, round_num, *_ = row["event_key"].split(":")
-            if row["expires"] and row["expires"] > time.time() and await delivery_allowed(conn, owner, f"prediction-closing:{season}:{round_num}", "inbox", submitted=snapshot["submitted"]):
+            if row["expires"] and row["expires"] > time.time() and await delivery_allowed(conn, owner, closing_key(season, round_num, kind), "inbox", submitted=snapshot["submitted"]):
                 item["prediction_url"] = "/predictions?tab=form"
             else:
                 item["body"] = body
-        return {"items":items, "next_before":rows[29]["id"] if len(rows)>30 else None, "unread":unread[0], "push":push_config()}
+        return {"items":items, "next_before":rows[29]["id"] if len(rows)>30 else None, "unread":unread[0], "push":{**push_config(), "channel":owner["notification_channel"]}}
 
 
 def reminder_metadata(event_key, expires):
@@ -130,12 +135,19 @@ class SubscriptionBody(BaseModel):
     endpoint: str = Field(max_length=2048)
     p256dh: str = Field(max_length=128)
     auth: str = Field(max_length=32)
+    application_server_key: str | None = Field(default=None, max_length=128)
+    switch_to_web: bool = Field(default=False, strict=True)
 
 @router.post("/subscription")
 async def subscribe(body: SubscriptionBody, user_id: int = Depends(require_hybrid_user_id)):
-    if not push_config()["enabled"]:
+    config = push_config()
+    if not config["enabled"]:
         raise HTTPException(503, "Push ещё не настроен на сервере")
     subscription = {"endpoint":body.endpoint,"keys":{"p256dh":body.p256dh,"auth":body.auth}}
+    if body.application_server_key is not None:
+        if body.application_server_key.rstrip("=") != config["public_key"]:
+            raise HTTPException(409, "Ключ push изменился. Обновите страницу и подключите push заново.")
+        subscription["application_server_key"] = config["public_key"]
     try:
         validate_subscription(subscription)
     except (ValueError, TypeError):
@@ -150,20 +162,39 @@ async def subscribe(body: SubscriptionBody, user_id: int = Depends(require_hybri
             raise HTTPException(400, "Достигнут лимит устройств")
         await conn.execute("INSERT OR IGNORE INTO web_notification_members VALUES(?,?)", (user_id,time.time()))
         await conn.execute("INSERT INTO web_push_subscriptions(user_id,endpoint,subscription,created_at) VALUES(?,?,?,?) ON CONFLICT(endpoint) DO UPDATE SET subscription=excluded.subscription", (user_id,body.endpoint,json.dumps(subscription),time.time()))
+        if body.switch_to_web:
+            await conn.execute("UPDATE users SET notification_channel='web' WHERE id=?", (user_id,))
         await conn.commit()
     return {"ok":True}
 
 class EndpointBody(BaseModel):
     endpoint: str = Field(max_length=2048)
+    application_server_key: str | None = Field(default=None, max_length=128)
 
 @router.post("/subscription/status")
 async def subscription_status(body: EndpointBody, user_id: int = Depends(require_hybrid_user_id)):
     async with connection() as conn:
         row = await (await conn.execute(
-            "SELECT 1 FROM web_push_subscriptions WHERE user_id=? AND endpoint=?",
+            "SELECT id,user_id,created_at,subscription FROM web_push_subscriptions WHERE user_id=? AND endpoint=?",
             (user_id, body.endpoint),
         )).fetchone()
-    return {"subscribed": row is not None}
+        if not row:
+            return {"subscribed": False}
+        # Only consult receipts for this exact registration, never a reused device ID.
+        receipt = await (await conn.execute(
+            """SELECT error FROM telegram_deliveries WHERE telegram_id=? AND event_key LIKE ?
+               AND status IN ('sent','failed','blocked') ORDER BY updated DESC LIMIT 1""",
+            (row["id"], f"webpush:%:{row['id']}:{subscription_key(row)}"),
+        )).fetchone()
+    error = (receipt[0] or "") if receipt else ""
+    public = push_config()["public_key"]
+    registered = json.loads(row["subscription"]).get("application_server_key")
+    keys = (body.application_server_key, registered)
+    if "VapidPkHashMismatch" in error or (public and any(key and key.rstrip("=") != public for key in keys)):
+        return {"subscribed": True, "needs_refresh": True}
+    if "HTTP 401" in error or "HTTP 403" in error:
+        return {"subscribed": True, "delivery_error": True}
+    return {"subscribed": True}
 
 
 @router.delete("/subscription")

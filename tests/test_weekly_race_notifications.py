@@ -80,6 +80,11 @@ async def test_winner_cutoff_and_only_one_delivery_after_restart(weekly_store, m
     assert await outbox.delivery_counts('weekly-race:2026-10-05') == {'sent':2}
     assert service.publish_web.await_args.args[3] == '/community?weekly=previous&week=2026-09-28'
     assert service.publish_web.await_args.kwargs['expires'] == DUE.replace(hour=20,minute=59).timestamp()
+    first, retry = service.publish_web.await_args_list
+    title, body = first.kwargs['english']
+    assert title == 'Weekly race results'
+    assert 'Winner &lt;One&gt;' in body and '01:01.001' in body and 'A new week has started' in body
+    assert retry.kwargs['english'] == (title, body)
     previous = await engagement.weekly(end-timedelta(microseconds=1))
     assert [entry['name'] for entry in previous['entries']] == ['Winner <One>', 'Second']
 

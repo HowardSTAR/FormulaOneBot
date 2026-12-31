@@ -58,9 +58,11 @@ async def upcoming_for_settings():
 def forecast_kind(event, start, kind, minutes):
     if kind not in {"quali", "sprint_quali"}:
         return False
-    from app.services.prediction_service import PREDICTION_CLOSING_LEAD, get_prediction_window
+    from app.services.prediction_service import PREDICTION_CLOSING_LEAD, get_prediction_window, sprint_prediction_deadline
 
     opens, deadline = get_prediction_window(event)
+    if kind == "sprint_quali":
+        deadline = sprint_prediction_deadline(event)
     return bool(opens and deadline == start and opens <= start - PREDICTION_CLOSING_LEAD
                 and timedelta(minutes=minutes) == PREDICTION_CLOSING_LEAD)
 
@@ -71,15 +73,23 @@ def subscribed_to_deadline(user, season, round_num, kind, lead):
     ))
 
 
-def forecast_note(language):
+def closing_key(season, round_num, kind):
+    return f"prediction-closing:{season}:{round_num}" + (":sprint" if kind == "sprint_quali" else "")
+
+
+def forecast_note(language, kind=None):
+    if kind == "sprint_quali":
+        return ("Sprint predictions close at the start." if language == "en"
+                else "Приём прогнозов на спринт закроется со стартом.")
     return ("Predictions close at the start." if language == "en" else "Приём прогнозов закроется со стартом.")
 
 
 def without_forecast_note(body):
     for language in ("ru", "en"):
-        suffix = "\n\n" + forecast_note(language)
-        if body.endswith(suffix):
-            return body[:-len(suffix)]
+        for kind in ("quali", "sprint_quali"):
+            suffix = "\n\n" + forecast_note(language, kind)
+            if body.endswith(suffix):
+                return body[:-len(suffix)]
     return body
 
 
@@ -89,19 +99,14 @@ async def telegram_deadline_guard(conn, row, user, now):
     if not key.startswith("prediction:closing:"):
         return None
     from app.services.prediction_service import PREDICTION_CLOSING_LEAD
-    from app.services.schedule_changes import reminder_key
+    from app.services.schedule_changes import closing_current, closing_session, reminder_key
 
-    _, _, season, round_num, *_ = key.split(":")
-    session = await (await conn.execute(
-        """SELECT * FROM session_reminder_schedule WHERE season=? AND round=?
-           AND kind IN ('quali','sprint_quali') AND (starts=? OR previous_start=?)
-           ORDER BY starts=? DESC LIMIT 1""",
-        (season, round_num, row["expires"], row["expires"], row["expires"]),
-    )).fetchone()
+    _, _, season, round_num, *suffix = key.split(":")
+    session = await closing_session(conn, season, round_num, suffix)
     minutes = int(PREDICTION_CLOSING_LEAD.total_seconds() / 60)
-    if session and (session["cancelled"] or session["starts"] != row["expires"]):
+    if not closing_current(session, suffix, row["expires"]):
         return "cancelled", "schedule_changed", None, 0
-    if not session or not subscribed_to_deadline(user, season, round_num, session["kind"], minutes):
+    if not session or session["kind"] == "race" or not subscribed_to_deadline(user, season, round_num, session["kind"], minutes):
         return None
     combined_key = reminder_key(season, round_num, session["kind"], minutes, session) + f":{row['telegram_id']}"
     found = await (await conn.execute(

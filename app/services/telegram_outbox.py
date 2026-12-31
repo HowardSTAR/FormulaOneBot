@@ -5,7 +5,7 @@ import logging
 import time
 from contextlib import asynccontextmanager
 
-from aiogram.exceptions import TelegramRetryAfter, TelegramForbiddenError, TelegramBadRequest, TelegramNetworkError, TelegramServerError
+from aiogram.exceptions import TelegramRetryAfter, TelegramForbiddenError, TelegramBadRequest, TelegramNetworkError, TelegramNotFound, TelegramServerError
 from aiogram.types import InlineKeyboardMarkup
 
 from app.config import season_review_chat_id
@@ -40,6 +40,13 @@ async def connection():
         yield conn
 
 
+def unreachable_recipient(exc):
+    # A missing message or invalid media must never disable the recipient.
+    reason = str(exc.message or '').strip().casefold()
+    reason = reason.removeprefix('bad request:').removeprefix('not found:').strip()
+    return reason in {'chat not found', 'user_bot_to_bot_disabled'}
+
+
 async def _block_private(conn, telegram_id):
     await conn.execute('INSERT OR IGNORE INTO telegram_blocks VALUES(?)', (telegram_id,))
     # Cancel queued jobs immediately, even if access returns before the next drain.
@@ -59,8 +66,19 @@ async def set_private_block(telegram_id, blocked):
         await conn.commit()
 
 
+@asynccontextmanager
+async def _enqueue_transaction(transaction):
+    if transaction is not None:
+        yield transaction
+        return
+    async with connection() as conn:
+        await conn.execute('BEGIN IMMEDIATE')
+        yield conn
+        await conn.commit()
+
+
 async def enqueue(event_key, text, keyboard, users, expires, *, payload=None, english=None,
-                  channel='telegram', initial_status='pending', send_at=None):
+                  channel='telegram', initial_status='pending', send_at=None, transaction=None):
     """Freeze payload and audience atomically; retries cannot add recipients."""
     now = time.time()
     body = None
@@ -69,8 +87,7 @@ async def enqueue(event_key, text, keyboard, users, expires, *, payload=None, en
         body = json.dumps(payload)
         if channel == 'telegram' and len(body) > 4096:
             body, parts = await asyncio.to_thread(split_files, body)
-    async with connection() as conn:
-        await conn.execute('BEGIN IMMEDIATE')
+    async with _enqueue_transaction(transaction) as conn:
         cursor = await conn.execute(
             'INSERT OR IGNORE INTO telegram_delivery_batches VALUES(?,?,?,?,?)',
             (event_key, text, keyboard.model_dump_json(exclude_none=True) if keyboard else None, expires, now))
@@ -91,7 +108,6 @@ async def enqueue(event_key, text, keyboard, users, expires, *, payload=None, en
                    OR NOT EXISTS (SELECT 1 FROM telegram_blocks WHERE telegram_id=?2)""",
                 [(event_key, int(user[0]), user[1] or 'Europe/Moscow', now, initial_status,
                   send_at[int(user[0])] if send_at is not None else 0, channel) for user in users])
-        await conn.commit()
 
 
 async def store_english_text(conn, event_key, text, keyboard):
@@ -264,7 +280,9 @@ async def drain(bot=None, *, event_key=None, event_prefix=None, limit=50):
                 status, error = 'blocked', f'telegram_forbidden: {detail}' if detail else 'telegram_forbidden'
                 if row['telegram_id'] > 0 and row['channel'] != 'webpush':
                     await _block_private(conn, row['telegram_id'])
-            except TelegramBadRequest as exc:
+            except (TelegramBadRequest, TelegramNotFound) as exc:
+                if row['telegram_id'] > 0 and row['channel'] != 'webpush' and unreachable_recipient(exc):
+                    await _block_private(conn, row['telegram_id'])
                 # A bare error code makes a rejected photo impossible to diagnose
                 # after the request has finished. Telegram's description is the
                 # only source of the specific 400 reason (caption, image, etc.).

@@ -78,9 +78,7 @@ def topic_for(key):
 
 
 async def delivery_allowed(conn, user, key, channel, *, submitted=None):
-    if key.startswith(("voting-invite:", "race-recap-text:")):
-        return False
-    if channel != "inbox" and key.startswith(("prediction:open:", "prediction-open:")):
+    if key.startswith("race-recap-text:"):
         return False
     topic = topic_for(key)
     if topic or key.startswith(("reminder:", "schedule-change:")):
@@ -93,20 +91,34 @@ async def delivery_allowed(conn, user, key, channel, *, submitted=None):
         from app.session_reminders import reminder_intervals, session_enabled
         if not session_enabled(user["reminder_sessions"], parts[3]) or not reminder_intervals(user["notify_before_mask"], user["notify_before"]):
             return False
+    if parts[0] == "voting-invite":
+        if len(parts) != 3:
+            return False  # Never revive obsolete per-chat invitations.
+        if submitted is None:
+            async with conn.execute(
+                """SELECT 1 FROM race_votes WHERE user_id=?1 AND season=?2 AND round=?3
+                   UNION ALL SELECT 1 FROM driver_votes WHERE user_id=?1 AND season=?2 AND round=?3 LIMIT 1""",
+                (user["id"], *parts[1:]),
+            ) as cursor:
+                submitted = await cursor.fetchone() is not None
+        return not submitted
+    is_opening = channel != "inbox" and key.startswith(("prediction:open:", "prediction-open:"))
     is_closing = parts[:2] == ["prediction", "closing"] or parts[0] == "prediction-closing"
     is_result = (
         parts[:2] in (["prediction", "results"], ["prediction", "results-updated"], ["prediction", "results-manual"])
         or parts[0] in {"prediction-results", "prediction-results-updated"}
     )
-    if is_closing or is_result:
+    if is_opening or is_closing or is_result:
         offset = 2 if parts[0] == "prediction" else 1
         if len(parts) > offset + 1:
             if submitted is None:
+                sprint = is_closing and parts[offset + 2:offset + 3] == ["sprint"]
                 async with conn.execute(
-                    "SELECT 1 FROM race_predictions WHERE user_id=? AND season=? AND round=?",
+                    "SELECT 1 FROM race_predictions WHERE user_id=? AND season=? AND round=?"
+                    + (" AND sprint_pole_driver IS NOT NULL AND sprint_winner_driver IS NOT NULL" if sprint else ""),
                     (user["id"], *parts[offset:offset + 2]),
                 ) as cursor:
                     submitted = await cursor.fetchone() is not None
-            if (is_closing and submitted) or (is_result and not submitted):
+            if ((is_opening or is_closing) and submitted) or (is_result and not submitted):
                 return False
     return True

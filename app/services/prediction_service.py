@@ -8,7 +8,7 @@ import pandas as pd
 
 from app.db import db
 from app.services.published_calendar import latest_year
-from app.services.classification import confirmed_positions
+from app.services.classification import confirmed_positions, qualifying_order_confirmed
 from app.f1_data import get_driver_standings_async, get_season_schedule_short_async
 
 
@@ -149,6 +149,20 @@ class PredictionWindowClosed(ValueError):
     pass
 
 
+def expected_result_fields(event):
+    fields = {
+        "winner_driver", "second_driver", "third_driver", "fourth_driver", "fifth_driver",
+        "fastest_lap_driver", "first_retirement_driver", "safety_car",
+    }
+    if event.get("qualifying_status") != "cancelled":
+        fields.add("pole_driver")
+    if event.get("sprint_quali_start_utc") and event.get("sprint_qualifying_status") != "cancelled":
+        fields.add("sprint_pole_driver")
+    if event.get("sprint_start_utc") and event.get("sprint_status") != "cancelled":
+        fields.add("sprint_winner_driver")
+    return fields
+
+
 def get_prediction_window(event: dict[str, Any]) -> tuple[datetime | None, datetime | None]:
     """Return the single UTC source of truth for prediction open/cutoff times."""
     opens_at = parse_utc(
@@ -166,6 +180,17 @@ def get_prediction_window(event: dict[str, Any]) -> tuple[datetime | None, datet
     if opens_at and deadline and deadline <= opens_at:
         return None, None
     return opens_at, deadline
+
+
+def sprint_prediction_deadline(event):
+    """Sprint picks lock at SQ. The GP form must still be accepting predictions."""
+    opens, closes = get_prediction_window(event)
+    sprint = parse_utc(event.get("sprint_quali_start_utc"))
+    if (event.get("is_cancelled") or event.get("is_postponed")
+            or event.get("sprint_qualifying_status") in {"cancelled", "canceled", "postponed", "delayed", "abandoned"}
+            or event.get("sprint_status") in {"cancelled", "canceled", "abandoned"}):
+        return None
+    return sprint if opens and sprint and closes and opens < sprint < closes else None
 
 
 async def get_prediction_context(now_utc: datetime | None = None) -> dict[str, Any]:
@@ -396,8 +421,10 @@ def build_actual_answers(
     answers: dict[str, Any] = {field: None for field in PREDICTION_FIELDS}
 
     def pole(rows):
+        if not qualifying_order_confirmed(rows):
+            return None
         return confirmed_positions(
-            (row.get("position"), row.get("driver")) for row in (rows or []) if isinstance(row, dict)
+            (row.get("position"), row.get("driver")) for row in rows
         ).get(1)
 
     def places(frame):

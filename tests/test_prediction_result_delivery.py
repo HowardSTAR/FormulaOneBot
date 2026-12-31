@@ -31,7 +31,8 @@ async def prediction_delivery(db_session, monkeypatch):
                           'Points': 25 if i == 0 else 0, 'DataComplete': True}
                          for i, code in enumerate(codes)])
     monkeypatch.setattr(n, 'get_race_results_async', AsyncMock(return_value=race))
-    monkeypatch.setattr(n, 'get_quali_for_round_async', AsyncMock(return_value=(None, [{'position': 1, 'driver': 'VER'}])))
+    qualifying = [dict(position=i, driver=code, name=f'Driver {code}') for i, code in enumerate(codes, 1)]
+    monkeypatch.setattr(n, 'get_quali_for_round_async', AsyncMock(return_value=(17, qualifying)))
     monkeypatch.setattr(n, 'get_prediction_race_facts', AsyncMock(return_value={
         'fastest_lap_driver': 'HAM', 'first_retirement_driver': 'STR', 'safety_car': 0}))
     await db_session.conn.execute('INSERT INTO users(id,telegram_id) VALUES(1,12345)')
@@ -155,7 +156,8 @@ async def test_results_wait_for_complete_classification_then_retry(prediction_de
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("issue", ["missing_p1", "duplicate_position", "duplicate_code", "quali_p2", "duplicate_pole"])
+@pytest.mark.parametrize("issue", ["missing_p1", "bad_tail", "duplicate_position", "duplicate_code", "quali_p2",
+                                   "duplicate_pole", "wrong_round", "unknown_round"])
 async def test_bad_positions_do_not_settle_or_publish_before_retry(prediction_delivery, issue, monkeypatch):
     database, now, _, bot = prediction_delivery
     valid = n.get_race_results_async.return_value
@@ -163,12 +165,16 @@ async def test_bad_positions_do_not_settle_or_publish_before_retry(prediction_de
     qualifying = n.get_quali_for_round_async.return_value
     if issue == "missing_p1":
         invalid["Position"] += 1
+    elif issue == "bad_tail":
+        invalid.loc[9, "Position"] = 11
     elif issue == "duplicate_position":
         invalid.loc[1, "Position"] = 1
     elif issue == "duplicate_code":
         invalid.loc[2, "Abbreviation"] = "ver"
     elif issue == "quali_p2":
         n.get_quali_for_round_async.return_value = (17, [{"position": 2, "driver": "NOR"}])
+    elif issue in {"wrong_round", "unknown_round"}:
+        n.get_quali_for_round_async.return_value = (16 if issue == "wrong_round" else None, qualifying[1])
     else:
         n.get_quali_for_round_async.return_value = (17, [{"position": 1, "driver": code} for code in ("NOR", "VER")])
     n.get_race_results_async.return_value = invalid
@@ -205,17 +211,18 @@ async def test_enqueue_failure_retries_saved_score_after_restart(prediction_deli
 
 
 @pytest.mark.asyncio
-async def test_restart_suppression_scores_without_either_notification_channel(prediction_delivery):
-    database, now, _, bot = prediction_delivery
-    await n.check_and_notify_predictions(bot, not_before=now, suppress_result_backlog=True)
-    bot.send_message.assert_not_awaited()
-    assert (await get_notification_state(now.year, 17))['results_sent']
-    row = await (await database.conn.execute('SELECT points FROM race_predictions')).fetchone()
-    assert row['points'] is not None
-    assert (await (await database.conn.execute('SELECT COUNT(*) FROM web_notifications')).fetchone())[0] == 0
-    # The skipped result stays skipped on later scheduler ticks.
-    await n.check_and_notify_predictions(bot, not_before=now, suppress_result_backlog=True)
-    bot.send_message.assert_not_awaited()
+@pytest.mark.parametrize('remaining,expect_open', [(4, True), (1, False)])
+async def test_restart_invites_only_while_open_and_before_closing_reminder(prediction_delivery, monkeypatch, remaining, expect_open):
+    database, now, event, bot = prediction_delivery
+    event['race_start_utc'] = (now + timedelta(days=1)).isoformat()
+    await database.conn.execute("UPDATE prediction_notification_state SET opened_sent=0, closing_sent=0")
+    await database.conn.commit()
+    monkeypatch.setattr(n, 'get_prediction_window', lambda e: (now - timedelta(hours=1), now + timedelta(hours=remaining)))
+    opened = AsyncMock(return_value=1)
+    monkeypatch.setattr(n, '_send_prediction_opened', opened)
+    for _ in range(2):
+        await n.check_and_notify_predictions(bot, not_before=now)
+    assert opened.await_count == int(expect_open)
 
 
 @pytest.mark.asyncio
@@ -249,3 +256,106 @@ async def test_scoring_survives_shared_stale_wal_snapshot(prediction_delivery):
     await database.conn.rollback()
     row = await (await database.conn.execute('SELECT points FROM race_predictions')).fetchone()
     assert row['points'] > 0
+
+
+@pytest.mark.asyncio
+async def test_incomplete_sprint_does_not_settle_predictions_after_restart(prediction_delivery, monkeypatch):
+    database, now, event, bot = prediction_delivery
+    event['sprint_start_utc'] = (now - timedelta(days=1)).isoformat()
+    valid = n.get_race_results_async.return_value.copy()
+    live = valid.copy()
+    live['DataComplete'] = False
+    monkeypatch.setattr(n, 'get_sprint_results_async', AsyncMock(side_effect=[live, valid]))
+    await n.check_and_notify_predictions(bot, not_before=now)
+    assert not await (await database.conn.execute("SELECT 1 FROM prediction_round_results")).fetchone()
+    bot.send_message.assert_not_awaited()
+    for _ in range(2):
+        await n.check_and_notify_predictions(bot, not_before=now)
+    bot.send_message.assert_awaited_once()
+    assert n.get_sprint_results_async.await_count == 2
+
+
+@pytest.mark.parametrize('status', ['suspended', 'red_flag', 'live', 'postponed', 'cancelled', 'unknown'])
+async def test_unfinished_race_blocks_scoring_even_with_full_table(prediction_delivery, status):
+    database, now, event, bot = prediction_delivery
+    event['race_status'] = status
+    await n.check_and_notify_predictions(bot, not_before=now)
+    bot.send_message.assert_not_awaited()
+    n.get_prediction_race_facts.assert_not_awaited()
+    assert not await (await database.conn.execute("SELECT 1 FROM prediction_round_results")).fetchone()
+    assert not await (await database.conn.execute("SELECT 1 FROM web_notifications")).fetchone()
+    event['race_status'] = 'finished'
+    for _ in range(2):
+        await n.check_and_notify_predictions(bot, not_before=now)
+    bot.send_message.assert_awaited_once()
+
+
+@pytest.mark.parametrize('sprint', [False, True])
+@pytest.mark.parametrize('issue', ['incomplete', 'short', 'bad_tail', 'identity', 'live'])
+async def test_pole_requires_publishable_qualifying_results(prediction_delivery, monkeypatch, sprint, issue):
+    database, now, event, bot = prediction_delivery
+    kind = 'sprint_quali' if sprint else 'quali'
+    status_key = 'sprint_qualifying_status' if sprint else 'qualifying_status'
+    event[kind + '_start_utc'] = (now - timedelta(days=1)).isoformat()
+    valid = n.get_quali_for_round_async.return_value[1]
+    rows = [dict(row) for row in valid]
+    if issue == 'incomplete':
+        rows[-1]['DataComplete'] = False
+    elif issue == 'short':
+        del rows[1:]
+    elif issue == 'bad_tail':
+        rows[-1]['position'] = 11
+    elif issue == 'identity':
+        rows[-1]['name'] = '?'
+    else:
+        event[status_key] = 'live'
+    if sprint:
+        monkeypatch.setattr(n, 'get_sprint_quali_results_async', AsyncMock(return_value=rows))
+    else:
+        n.get_quali_for_round_async.return_value = (17, rows)
+    await n.check_and_notify_predictions(bot)
+    bot.send_message.assert_not_awaited()
+    n.get_prediction_race_facts.assert_not_awaited()
+    assert not await (await database.conn.execute("SELECT 1 FROM prediction_round_results")).fetchone()
+    assert (await (await database.conn.execute("SELECT points FROM race_predictions")).fetchone())[0] is None
+    event[status_key] = 'finished'
+    rows[:] = valid
+    for _ in range(2):
+        await n.check_and_notify_predictions(bot, not_before=now)
+    bot.send_message.assert_awaited_once()
+
+
+@pytest.mark.parametrize("telegram", [True, False])
+async def test_prediction_web_retry_recovers_push_without_replaying_or_rescoring(prediction_delivery, monkeypatch, telegram):
+    from app.services import web_notifications as web
+
+    database, now, _, bot = prediction_delivery
+    if not telegram:
+        n.get_users_with_settings.return_value = []
+    async with database.transaction() as conn:
+        await conn.execute("INSERT INTO users(id,telegram_id,notification_channel,language) VALUES(2,23456,'web','en')")
+        await conn.execute("INSERT INTO web_notification_members VALUES(2,0)")
+        await conn.execute("""INSERT INTO web_push_subscriptions(user_id,endpoint,subscription,created_at)
+                              VALUES(2,'https://push.test','{}',0)""")
+        await conn.execute("""INSERT INTO race_predictions(user_id,season,round,pole_driver,winner_driver,
+                              second_driver,third_driver,fourth_driver,fifth_driver,fastest_lap_driver,
+                              first_retirement_driver,safety_car)
+                              VALUES(2,?,17,'NOR','VER','NOR','PIA','LEC','HAM','HAM','STR',0)""", (now.year,))
+    score = AsyncMock(wraps=n.score_prediction_round)
+    monkeypatch.setattr(n, 'score_prediction_round', score)
+    with monkeypatch.context() as failed:
+        failed.setattr(web, 'publish', AsyncMock(side_effect=RuntimeError('outage')))
+        await n.check_and_notify_predictions(bot)
+    assert bot.send_message.await_count == int(telegram)
+    assert not (await get_notification_state(now.year, 17))['results_sent']
+    assert not await (await database.conn.execute("SELECT 1 FROM web_notifications")).fetchone()
+    for _ in range(2):
+        await n.check_and_notify_predictions(bot, not_before=now)
+    score.assert_awaited_once()
+    n.get_race_results_async.assert_awaited_once()
+    assert bot.send_message.await_count == int(telegram)
+    assert (await get_notification_state(now.year, 17))['results_sent']
+    assert (await (await database.conn.execute("SELECT count(*) FROM web_notifications")).fetchone())[0] == 2
+    english = await (await database.conn.execute("SELECT title,body FROM web_notifications WHERE user_id=2")).fetchone()
+    assert english['title'] == 'Prediction results' and 'Test Fan' in english['body']
+    assert (await (await database.conn.execute("SELECT count(*) FROM web_push_outbox")).fetchone())[0] == 1

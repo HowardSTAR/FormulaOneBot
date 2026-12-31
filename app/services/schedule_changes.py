@@ -1,6 +1,6 @@
 """Persist session revisions and announce material changes once per delivery channel."""
 import html
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 
 from app.services.reminder_status import parse_utc, session_phase
 from app.session_reminders import SESSION_BITS
@@ -53,16 +53,43 @@ def reminder_key(season, round_num, kind, minutes, snapshot=None):
     return f"reminder:{season}:{round_num}:{kind}:{minutes}" + (f":v{revision}" if revision else "")
 
 
+async def closing_session(conn, season, round_num, suffix):
+    """Resolve the actual cutoff independently of the queued message's old timestamp."""
+    from app.services.prediction_service import get_prediction_window, race_day_prediction_exception
+
+    rows = await (await conn.execute(
+        """SELECT kind,starts,cancelled,revision FROM session_reminder_schedule
+           WHERE season=? AND round=? AND kind IN ('quali','sprint_quali','race')""",
+        (season, round_num),
+    )).fetchall()
+    sessions = {row["kind"]: row for row in rows}
+    quali = sessions.get("quali")
+    if quali and quali["cancelled"]:
+        return quali
+    if suffix[:1] == ["sprint"]:
+        return sessions.get("sprint_quali")
+    race = sessions.get("race")
+    if race and race["starts"]:
+        event = {"round": round_num, "race_start_utc": datetime.fromtimestamp(race["starts"], timezone.utc).isoformat()}
+        if race_day_prediction_exception(event):
+            _, deadline = get_prediction_window(event)
+            return dict(race, starts=deadline.timestamp())
+    return quali
+
+
+def closing_current(session, suffix, expires):
+    if not session:
+        return True
+    revision = next((int(part[1:]) for part in suffix if part.startswith("v") and part[1:].isdigit()), 0)
+    return not session["cancelled"] and session["revision"] == revision and session["starts"] == expires
+
+
 async def current_delivery(conn, key, expires=None):
-    parts = key.split(":")
-    if parts[0] == "prediction-closing" and expires and len(parts) >= 3:
-        row = await (await conn.execute(
-            """SELECT starts,cancelled FROM session_reminder_schedule WHERE season=? AND round=?
-               AND kind IN ('quali','sprint_quali') AND (starts=? OR previous_start=?)
-               ORDER BY starts=? DESC LIMIT 1""",
-            (*parts[1:3], expires, expires, expires),
-        )).fetchone()
-        return not row or (not row["cancelled"] and row["starts"] == expires)
+    # Telegram closing alerts also check for merged reminders in telegram_deadline_guard.
+    parts = key.replace("prediction:open:", "prediction-open:", 1).split(":")
+    if parts[0] in {"prediction-open", "prediction-closing"} and expires and len(parts) >= 3:
+        session = await closing_session(conn, *parts[1:3], parts[3:])
+        return closing_current(session, parts[3:], expires)
     if len(parts) < 5 or parts[0] not in {"reminder", "schedule-change"}:
         return True
     revision = next((int(part[1:]) for part in parts[4:] if part.startswith("v") and part[1:].isdigit()), 0)
@@ -79,7 +106,6 @@ async def current_delivery(conn, key, expires=None):
 
 
 async def announce(season, schedule, snapshots, now):
-    from datetime import datetime, timezone
     from app.services.delivery_adapters import queued_message
     from app.services.session_alerts import SESSION_LABELS
     from app.services.telegram_outbox import connection

@@ -116,7 +116,7 @@ async def test_old_voting_results_are_skipped_without_telegram():
     send.assert_not_awaited()
 
 @pytest.mark.asyncio
-async def test_partial_delivery_retries_only_failed_recipient():
+async def test_partial_delivery_retries_only_failed_recipient(db_session):
     from app.utils.notifications import _deliver_session_classification
     receipts = set()
     async def seen(*key):
@@ -148,6 +148,7 @@ async def test_startup_does_not_send_old_predictions_but_still_scores(db_session
     # outside the seven-day recovery window, independent of clock resolution.
     event = {"round": 1, "event_name": "Old GP", "race_start_utc": (now - timedelta(days=8)).isoformat()}
     prefix = "app.services.prediction_notifications."
+    codes = [f"D{letter}" for letter in "ABCDEFGHIJKLMNOPQRSTUV"]
     from contextlib import ExitStack
     with ExitStack() as stack:
         mocks = {}
@@ -156,10 +157,13 @@ async def test_startup_does_not_send_old_predictions_but_still_scores(db_session
             "get_notification_state": {"opened_sent": True, "results_sent": False},
             "get_users_with_settings": [(42, "UTC")],
             "get_race_results_async": pd.DataFrame({
-                "Position": range(1, 23), "Abbreviation": [f"D{i:02}" for i in range(1, 23)],
+                "Position": range(1, 23), "Abbreviation": codes,
                 "Points": [25] + [0] * 21,
             }),
-            "get_quali_for_round_async": (1, [{"position": 1, "driver": "D01"}]),
+            "get_quali_for_round_async": (1, [
+                {"position": i, "driver": code, "name": f"Driver {code}"}
+                for i, code in enumerate(codes, 1)
+            ]),
             "get_prediction_race_facts": {},
             "score_prediction_round": {"scored": 1, "max_points": 34},
             "get_stage_top": [],

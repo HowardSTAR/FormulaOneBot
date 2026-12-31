@@ -1,4 +1,6 @@
 import html
+import json
+import re
 import asyncio
 from app.utils.localized_text import bot_locale, bot_text
 import logging
@@ -14,6 +16,7 @@ from app.services.race_report import favorites_text
 from app.utils.telegram_presentation import race_card, race_fallback, personal_buttons, rich_enabled
 from app.services.delivery_adapters import encode, queue_actions, queued_rich_message
 from app.utils.time_tools import telegram_time
+from app.services.classification import qualifying_order_confirmed, publishable_results
 from app.services.web_notifications import classification as web_classification, publish_safely as publish_web, has_members as has_web_members
 
 from app.db import (
@@ -29,6 +32,8 @@ from app.db import (
     set_last_notified_sprint_quali_round,
     get_last_notified_sprint_round,
     set_last_notified_sprint_round,
+    get_last_notified_voting_invite_round,
+    set_last_notified_voting_invite_round,
     get_last_notified_voting_round,
     set_last_notified_voting_round,
     get_race_avg_for_round,
@@ -77,17 +82,19 @@ def is_quiet_hours(tz_name: str) -> bool:
 
 
 
-def format_time_left(minutes_left: int, language: str = "ru") -> str:
+def format_time_left(minutes_left: float, language: str = "ru", *, exact: bool = False) -> str:
+    if exact and minutes_left >= 1:
+        # A poll a few seconds after the deadline should still show the full minute.
+        minutes_left = round(minutes_left)
+    if not exact and minutes_left >= 20 * 60:
+        return "Tomorrow" if language == "en" else "Уже завтра"
     if language == "en":
         if minutes_left <= 0:
             return "Already underway"
-        if minutes_left >= 20 * 60:
-            return "Tomorrow"
         hours, minutes = divmod(int(minutes_left), 60)
         parts = [value for value in (f"{hours} h" if hours else "", f"{minutes} min" if minutes else "") if value]
         return f"In {' '.join(parts)}" if parts else "In less than a minute"
     if minutes_left <= 0: return "УЖЕ ИДЁТ"
-    if minutes_left >= 20 * 60: return "Уже завтра"
     hours = minutes_left // 60
     minutes = int(minutes_left % 60)
     parts = []
@@ -117,7 +124,7 @@ def _event_reminder_key(event_kind: str, notify_before: int) -> tuple[bool, int]
 def get_notification_text(
     race: dict,
     user_tz_name: str,
-    minutes_left: int,
+    minutes_left: float,
     for_quali: bool = False,
     event_kind: str | None = None,
     for_group: bool = False,
@@ -129,7 +136,11 @@ def get_notification_text(
     if event_kind is None:
         event_kind = "quali" if for_quali else "race"
     english = language == "en"
-    event_name = html.escape(str(race.get('event_name') or ('Grand Prix' if english else 'Гран-при')))
+    testing = bool(race.get("is_testing"))
+    default_name = "Grand Prix" if english else "Гран-при"
+    if testing:
+        default_name = "Testing day" if english else "Тестовый день"
+    event_name = html.escape(str(race.get('event_name') or default_name))
     dt_key_map = {
         "race": "race_start_utc",
         "quali": "quali_start_utc",
@@ -177,16 +188,21 @@ def get_notification_text(
             **{f"practice{i}": ("🏎", f"Free Practice {i}", f"Free Practice {i} starting soon") for i in (1, 2, 3)},
         }
     emoji, title, upcoming_title = titles.get(event_kind, titles["race"])
+    if testing:
+        emoji = "🧪"
+        title = upcoming_title = "Pre-season testing" if english else "Предсезонные тесты"
+    is_race = event_kind == "race" and not testing
     time_suffix = " (UTC)" if user_tz_name == "UTC" else (" (your local time)" if english else " (по вашему времени)")
     local_time = "TBC" if english and not dt_str else telegram_time(dt_str, user_tz_name, fallback=start_time_str + time_suffix)
     if phase == "before":
         heading = f"{emoji} {upcoming_title}!"
-        countdown = telegram_time(dt_str, user_tz_name, relative=True, fallback=format_time_left(minutes_left, language))
-        event_line = (f"{event_name} · {countdown}" if english else f"{countdown} старт: {event_name}") + (" 🏁" if event_kind == "race" else "")
+        countdown = telegram_time(dt_str, user_tz_name, relative=True,
+                                  fallback=format_time_left(minutes_left, language, exact=testing))
+        event_line = (f"{event_name} · {countdown}" if english else f"{countdown} старт: {event_name}") + (" 🏁" if is_race else "")
         time_label = "Starts at" if english else "Начало в"
     elif phase == "finished":
         heading = f"{emoji} {title}"
-        label = ("Race complete" if event_kind == "race" else "Session complete") if english else ("Этап прошёл" if event_kind == "race" else "Сессия прошла")
+        label = ("Race complete" if is_race else "Session complete") if english else ("Этап прошёл" if is_race else "Сессия прошла")
         event_line = f"🏁 {label}: {event_name}"
         time_label = "Started at" if english else "Начало было в"
     elif phase == "postponed":
@@ -206,7 +222,9 @@ def get_notification_text(
     time_line = "" if for_group else f"⏰ {time_label} {local_time}\n"
     schedule_note = ("Status based on the schedule.\n" if english else "Статус по расписанию.\n") if estimated else ""
     from app.services.championship import notification_text
-    title_note = notification_text(race.get('championship') or {}, language=language) if phase == 'before' and event_kind in {'race', 'sprint'} else ''
+    title_note = ""
+    if phase == "before" and not testing and event_kind in {"race", "sprint"}:
+        title_note = notification_text(race.get('championship') or {}, language=language)
     track_label, date_label = ("Circuit", "Date") if english else ("Трасса", "Дата")
     return (f"{heading}\n\n{event_line}\n"
             f"📍 {track_label}: {html.escape(str(race.get('location') or ''))}\n"
@@ -315,18 +333,9 @@ async def check_and_send_notifications(bot: Bot):
                         continue
 
                 race, photos = await prepare(race, event_kind, language)
+                text = get_notification_text(race, tz, mins, event_kind=event_kind, language=language)
                 if race.get("is_testing"):
-                    text = (
-                        f"🧪 Предсезонные тесты!\n\n"
-                        f"Уже завтра: {race.get('event_name')}\n"
-                        f"📍 Трасса: {race.get('location')}\n"
-                        f"Не забудьте следить за результатами!"
-                    )
-                    if language == "en":
-                        text = (f"🧪 Pre-season testing!\n\nTomorrow: {html.escape(str(race.get('event_name') or ''))}\n"
-                                f"📍 Circuit: {html.escape(str(race.get('location') or ''))}\nFollow the results in F1Hub.")
-                else:
-                    text = get_notification_text(race, tz, mins, event_kind=event_kind, language=language)
+                    text += "Follow the results in F1Hub." if language == "en" else "Не забудьте следить за результатами!"
 
                 quiet = is_quiet_hours(tz)
                 extra = {"reply_markup": await mini_app_button(
@@ -427,6 +436,7 @@ def build_favorites_caption(
 
 
 SESSION_RESULTS_MIN_ROWS = 10
+FINISHED_STATUSES = {"completed", "results_ready", "finished"}
 
 
 def _format_session_value(value) -> str:
@@ -470,7 +480,7 @@ def _latest_finished_session(
             continue
         status = str(event.get(status_key) or "").strip().lower() if status_key else ""
         is_finished = False
-        if status in {"completed", "results_ready", "finished"}:
+        if status in FINISHED_STATUSES:
             is_finished = True
         elif status:
             continue
@@ -497,29 +507,42 @@ def _latest_finished_session(
     return finished
 
 
-async def _result_delivery_started(event_type: str, season: int, round_num: int) -> bool:
+async def _result_delivery_started(event_type: str, season: int, round_num: int, *, require_web=False) -> bool:
     """A restart must resume a partially queued result instead of baselining it away."""
-    prefixes = {
-        "sprint_qualifying_results": ("classification:{season}:{round}:20010:", "classification:{season}:{round}:20011:"),
-        "sprint_results": ("classification:{season}:{round}:20020:", "classification:{season}:{round}:20021:"),
-        "qualifying_results": ("classification:{season}:{round}:20000:", "classification:{season}:{round}:20001:"),
-        "race_results": ("race-photo:{season}:{round}:", "race-favorites:{season}:{round}:"),
+    stage = f"{season}:{round_num}"
+    photo = f"classification:{stage}"
+    first, second, web_key = {
+        "sprint_qualifying_results": (f"{photo}:20010", f"{photo}:20011", f"{stage}:sprint-quali-results"),
+        "sprint_results": (f"{photo}:20020", f"{photo}:20021", f"{stage}:sprint-results"),
+        "qualifying_results": (f"{photo}:20000", f"{photo}:20001", f"{stage}:quali-results"),
+        "race_results": (f"race-photo:{stage}", f"race-favorites:{stage}", f"{stage}:race-results"),
+        "voting_results": (f"voting-results:{stage}", None, f"voting-results:{stage}"),
     }[event_type]
-    patterns = tuple(prefix.format(season=season, round=round_num) + "%" for prefix in prefixes)
     async with db.session(timeout=30) as conn:
         row = await (await conn.execute(
-            "SELECT 1 FROM telegram_deliveries WHERE event_key LIKE ? OR event_key LIKE ? LIMIT 1", patterns
+            """SELECT EXISTS(SELECT 1 FROM web_notification_events WHERE event_key=?) AS web,
+                      MIN(b.created) AS first_batch
+               FROM telegram_deliveries d JOIN telegram_delivery_batches b USING(event_key)
+               WHERE d.event_key LIKE ? OR d.event_key LIKE ?""",
+            (web_key, first + ":%", second + ":%" if second else None),
         )).fetchone()
-    return row is not None
+        if row["web"]:
+            return True
+        if row["first_batch"] is None:
+            return False
+        # A legacy watermark could advance on Telegram alone during a web outage.
+        if require_web:
+            return not await (await conn.execute(
+                "SELECT 1 FROM web_notification_members WHERE joined_at<=? LIMIT 1", (row["first_batch"],),
+            )).fetchone()
+        return True
+
+
+RESULT_RECOVERY_WINDOW = timedelta(hours=48)
 
 
 async def initialize_result_notification_state() -> bool:
-    """Skip old backlog, but recover recent unsent races across restarts.
-
-    Recent races remain pending for 48 hours, including a watermark written by
-    older startup code without a durable delivery receipt. Older weekends and
-    other sessions keep the historical baseline behavior.
-    """
+    """Baseline past weekends, keeping recent sessions and partial deliveries pending."""
     season = datetime.now(timezone.utc).year
     try:
         schedule = await get_season_schedule_short_async(season)
@@ -585,21 +608,20 @@ async def initialize_result_notification_state() -> bool:
                     started = started.replace(tzinfo=timezone.utc)
             except (KeyError, ValueError, TypeError, AttributeError):
                 started = None
-            recent_race = (event_type == 'race_results' and not event.get('is_testing') and started
-                           and timedelta(0) <= datetime.now(timezone.utc) - started <= timedelta(hours=48))
+            recent = (not event.get('is_testing') and started is not None
+                      and timedelta(0) <= datetime.now(timezone.utc) - started <= RESULT_RECOVERY_WINDOW)
             if previous_round is not None and previous_round >= round_num:
-                if previous_round == round_num and recent_race and not await _result_delivery_started(event_type, season, round_num):
+                if previous_round == round_num and recent and not await _result_delivery_started(
+                    event_type, season, round_num, require_web=True,
+                ):
                     await setter(season, round_num - 1)
-                    logger.info('[Startup Result Baseline] recovering race without delivery receipt season=%s round=%s', season, round_num)
+                    logger.info('[Startup Result Baseline] recovering %s without delivery receipt season=%s round=%s', event_type, season, round_num)
                 continue
-            if await _result_delivery_started(event_type, season, round_num):
+            if recent or await _result_delivery_started(event_type, season, round_num):
                 logger.info(
-                    "[Startup Result Baseline] event=%s season=%s round=%s delivery already started; resuming",
+                    "[Startup Result Baseline] event=%s season=%s round=%s remains pending",
                     event_type, season, round_num,
                 )
-                continue
-            if recent_race:
-                logger.info('[Startup Result Baseline] recent race season=%s round=%s remains pending', season, round_num)
                 continue
             await setter(season, round_num)
             logger.info(
@@ -620,19 +642,23 @@ async def initialize_result_notification_state() -> bool:
     return True
 
 
+def publishable_qualifying_results(results, *, minimum=SESSION_RESULTS_MIN_ROWS):
+    return (
+        qualifying_order_confirmed(results) and len(results) >= minimum
+        and all(valid_classification_identity(_clean_result_text(r["driver"]), _clean_result_text(r.get("name")))
+                for r in results)
+    )
+
+
 def _normalize_qualifying_results(results: list[dict], code_to_team: dict[str, str]) -> list[dict]:
     rows = []
-    for result in results or []:
-        code = str(result.get("driver", "") or "").strip().upper()
-        name = str(result.get("name", "") or "").strip()
-        if not valid_classification_identity(code, name):
-            return []
-        try:
-            position = int(result.get("position"))
-        except (TypeError, ValueError):
-            return []
+    if not publishable_qualifying_results(results, minimum=1):
+        return []
+    for result in results:
+        code = _clean_result_text(result.get("driver")).upper()
+        name = _clean_result_text(result.get("name"))
         rows.append({
-            "position": position,
+            "position": int(float(result["position"])),
             "code": code,
             "name": name,
             "team": code_to_team.get(code, ""),
@@ -644,13 +670,10 @@ def _normalize_qualifying_results(results: list[dict], code_to_team: dict[str, s
 
 def _normalize_sprint_results(results_df: pd.DataFrame, code_to_team: dict[str, str]) -> list[dict]:
     rows = []
-    if results_df is None or results_df.empty:
+    if not publishable_results(results_df, minimum=SESSION_RESULTS_MIN_ROWS):
         return rows
-    for _, result in results_df.head(22).iterrows():
-        try:
-            position = int(result.get("Position"))
-        except (TypeError, ValueError):
-            return []
+    for _, result in results_df.iterrows():
+        position = int(float(result["Position"]))
         code = _clean_result_text(result.get("Abbreviation", "")).upper()
         given = _clean_result_text(result.get("FirstName", ""))
         family = _clean_result_text(result.get("LastName", ""))
@@ -658,11 +681,7 @@ def _normalize_sprint_results(results_df: pd.DataFrame, code_to_team: dict[str, 
         if not valid_classification_identity(code, name):
             return []
         team = _clean_result_text(result.get("TeamName", "")) or code_to_team.get(code, "")
-        raw_points = result.get("Points", 0)
-        try:
-            points = float(raw_points) if raw_points is not None and pd.notna(raw_points) else 0
-        except (TypeError, ValueError):
-            points = 0
+        points = float(result["Points"])
         rows.append({
             "position": position,
             "code": code,
@@ -747,12 +766,16 @@ async def _deliver_session_classification(
 
     web_route = {"QUALIFYING CLASSIFICATION": "quali-results", "SPRINT QUALIFYING CLASSIFICATION": "sprint-quali-results", "SPRINT CLASSIFICATION": "sprint-results"}[image_session_type]
     russian_name = event_name or f"Этап {round_num:02d}"
-    await web_classification(season, round_num, f"{russian_name} · {session_label}", web_route, rows)
+    with bot_locale("en"):
+        english_name = event_name or bot_text("Этап {{0}}", f"{round_num:02d}")
+        english_title = f"{english_name} · {bot_text(session_label)}"
+    stored = await web_classification(season, round_num, f"{russian_name} · {session_label}", web_route, rows,
+                                      english_title=english_title)
 
     group_chats = list(dict.fromkeys(await get_all_group_chats() or []))
     notification_users = await _subscribers("classification:")
     if not group_chats and not notification_users:
-        return True
+        return stored
     users_favorites = await get_users_favorites_for_notifications() if notification_users else {}
 
     image_rows = [{
@@ -867,36 +890,26 @@ async def _deliver_session_classification(
         "[Queue Summary] session=%s season=%s round=%s queued=%s failed=%s",
         image_session_type, season, round_num, queued_count, failed_count,
     )
-    return failed_count == 0
+    return failed_count == 0 and stored
+
+
+def race_results_ready(event, now):
+    """The race post and prediction settlement must honor the same race state."""
+    from app.services.reminder_status import parse_utc, session_phase
+
+    start = parse_utc(event.get("race_start_utc"))
+    if not start or start > now or event.get("is_cancelled") or event.get("is_postponed"):
+        return False
+    phase, estimated = session_phase(event, "race", now)
+    if not estimated:
+        return phase == "finished"
+    # This threshold only starts polling. Publication still needs a full classification.
+    return not event.get("race_status") and now >= start + timedelta(hours=9 if event.get("is_testing") else 2)
 
 
 def _latest_finished_race(schedule, now):
-    finished_event = None
-
-    for r in sorted(schedule or [], key=lambda event: int(event.get('round') or 0)):
-        if r.get('is_cancelled'):
-            continue
-        if not r.get("race_start_utc"): continue
-        race_status = str(r.get("race_status") or "").strip().lower()
-        if race_status in {"completed", "results_ready", "finished"}:
-            finished_event = r
-            continue
-        if race_status:
-            continue
-        try:
-            race_dt = datetime.fromisoformat(r["race_start_utc"])
-            if race_dt.tzinfo is None: race_dt = race_dt.replace(tzinfo=timezone.utc)
-            # Не читаем live-позиции как финальную классификацию: обычную гонку
-            # начинаем проверять не раньше чем через два часа после старта.
-            finish_offset = 9 if r.get("is_testing") else 2
-
-            if now > race_dt + timedelta(hours=finish_offset):
-                finished_event = r
-            else:
-                break
-        except:
-            continue
-    return finished_event
+    return max((event for event in schedule or [] if race_results_ready(event, now)),
+               key=lambda event: int(event.get("round") or 0), default=None)
 
 
 async def check_and_send_results(bot: Bot):
@@ -962,42 +975,36 @@ async def check_and_send_results(bot: Bot):
     # === ЛОГИКА ДЛЯ ГОНОК: картинка + текст по избранным под спойлером ===
     logger.info("[Result Ingestion] event=race_results season=%s round=%s", season, round_num)
     results_df = await get_race_results_async(season, round_num)
-    if results_df is None:
-        results_df = pd.DataFrame()
-
-    # Проверяем, что данные полные (нет ??)
-    data_incomplete = (
-        "DataComplete" in results_df.columns
-        and not results_df["DataComplete"].fillna(False).all()
-    )
-    if not results_df.empty and len(results_df) >= 10 and "Points" in results_df.columns:
-        top_ten = results_df[pd.to_numeric(results_df["Position"], errors="coerce").between(1, 10)]
-        if len(top_ten) >= 10 and pd.to_numeric(top_ten["Points"], errors="coerce").fillna(0).eq(0).all():
-            data_incomplete = True
-    if not results_df.empty:
-        for row in results_df.itertuples(index=False):
-            code = getattr(row, "Abbreviation", "") or getattr(row, "DriverNumber", "?")
-            given = getattr(row, "FirstName", "") or ""
-            family = getattr(row, "LastName", "") or ""
-            full = f"{given} {family}".strip() or code
-            if code == "?" or "?" in str(full):
-                data_incomplete = True
-                break
-
-    if results_df.empty or data_incomplete:
+    if not publishable_results(results_df, minimum=RACE_RESULTS_MIN_ROWS):
+        logger.warning("Race round %s is incomplete; will retry.", round_num)
         return
 
     group_chats = await get_all_group_chats()
     notifications_users = await _subscribers("race-photo:")
-    users_favorites = await get_users_favorites_for_notifications() if notifications_users else {}
     if not group_chats and not notifications_users and not await has_web_members():
         await set_last_notified_round(season, round_num)
         return
 
+    delivery_key = f"race-photo:{season}:{round_num}"
+    published_at = None
+    if db.conn:
+        # A web retry must not render or requeue cards already persisted for Telegram.
+        async with db.session(timeout=30) as conn:
+            queued_cards = await (await conn.execute(
+                """SELECT d.telegram_id,b.created FROM telegram_deliveries d
+                   JOIN telegram_delivery_batches b USING(event_key) WHERE d.event_key LIKE ?""",
+                (delivery_key + ":%",),
+            )).fetchall()
+        if queued_cards:
+            published_at = min(row["created"] for row in queued_cards)
+            queued_ids = {row["telegram_id"] for row in queued_cards}
+            notifications_users = [user for user in notifications_users if user[0] not in queued_ids]
+            group_chats = [chat for chat in group_chats if chat not in queued_ids]
+    users_favorites = await get_users_favorites_for_notifications() if notifications_users else {}
+
     # Картинка с общими результатами (без звёздочек для избранных — одна картинка на всех)
     race_info = finished_event
-    if "Position" in results_df.columns:
-        results_df = results_df.sort_values("Position")
+    results_df = results_df.sort_values("Position", key=pd.to_numeric)
 
     try:
         driver_standings = await get_driver_standings_async(season, round_number=round_num)
@@ -1034,14 +1041,12 @@ async def check_and_send_results(bot: Bot):
 
     rows_for_image: list[dict] = []
     for _, row in results_df.head(22).iterrows():
-        pos = row.get("Position")
-        if pos is None:
-            continue
-        code = str(row.get("Abbreviation", "?") or row.get("DriverNumber", "?"))
-        given = str(row.get("FirstName", "") or "")
-        family = str(row.get("LastName", "") or "")
+        pos = int(float(row["Position"]))
+        code = _clean_result_text(row["Abbreviation"]).upper()
+        given = _clean_result_text(row.get("FirstName"))
+        family = _clean_result_text(row.get("LastName"))
         full_name = f"{given} {family}".strip() or code
-        team = str(row.get("TeamName", "") or "") or code_to_team.get(code.upper(), "")
+        team = _clean_result_text(row.get("TeamName")) or code_to_team.get(code, "")
 
         gap_str = "-"
         if has_time and min_time_sec is not None:
@@ -1059,16 +1064,13 @@ async def check_and_send_results(bot: Bot):
                 except Exception:
                     pass
 
-        pts_val = row.get("Points")
-        pts = float(pts_val) if pts_val is not None and pd.notna(pts_val) else 0
-
         rows_for_image.append({
-            "pos": int(pos) if pos != "?" else "?",
+            "pos": pos,
             "driver": full_name,
             "team": team,
             "gap_or_time": gap_str,
-            "points": pts,
-            "driver_code": code.upper() if code else "",
+            "points": float(row["Points"]),
+            "driver_code": code,
         })
 
     if len(rows_for_image) < RACE_RESULTS_MIN_ROWS:
@@ -1107,16 +1109,21 @@ async def check_and_send_results(bot: Bot):
                 photos[language] = (await asyncio.to_thread(_render_race_image)).getvalue()
         return photos[language]
 
-    await web_classification(season, round_num, f"{race_info.get('event_name', 'Гран-при')} · Итоги гонки", "race-results", [
+    with bot_locale("en"):
+        english_name = race_info.get("event_name") or bot_text("Гран-при")
+        english_title = f"{english_name} · {bot_text('Итоги гонки')}"
+    stored = await web_classification(season, round_num, f"{event_name} · Итоги гонки", "race-results", [
         {"position": str(row.get("Position", "—")), "code": str(row.get("Abbreviation", "")),
          "name": str(row.get("FullName", row.get("Abbreviation", ""))), "team": str(row.get("TeamName", "")),
          "points": row.get("Points"), "data_complete": bool(row.get("DataComplete", True))} for _, row in results_df.iterrows()
-    ])
+    ], english_title=english_title, published_at=published_at)
 
     queued_count = 0
     failed_count = 0
     keyboards = {}
-    delivery_key = f"race-photo:{season}:{round_num}"
+    # Save the verified podium outside Telegram kwargs. A later source outage
+    # must not leave the original card without a factual recap.
+    podium = [row["driver_code"] for row in rows_for_image[:3]]
     for user in notifications_users:
         tg_id, tz = user[0], user[1] or "Europe/Moscow"
         hide_results = bool(user[5]) if len(user) > 5 else False
@@ -1139,7 +1146,7 @@ async def check_and_send_results(bot: Bot):
                 )
                 queued = await queued_rich_message(
                     bot, tg_id, personal_card, caption,
-                    delivery_key=delivery_key,
+                    delivery_key=delivery_key, recap_podium=podium,
                     reply_markup=results_keyboard, disable_notification=is_quiet_hours(tz),
                 )
             else:
@@ -1147,7 +1154,7 @@ async def check_and_send_results(bot: Bot):
                     bot,
                     tg_id,
                     photo_bytes_generic,
-                    delivery_key=delivery_key,
+                    delivery_key=delivery_key, recap_podium=podium,
                     caption=caption,
                     parse_mode="HTML",
                     has_spoiler=hide_results,
@@ -1192,7 +1199,7 @@ async def check_and_send_results(bot: Bot):
             failed_count += 1
         await asyncio.sleep(0.05)
 
-    if failed_count == 0:
+    if failed_count == 0 and stored:
         await set_last_notified_round(season, round_num)
         logger.info(
             "[Queue Summary] event=race_results season=%s round=%s queued=%s",
@@ -1217,8 +1224,56 @@ async def race_results_buttons(bot, event, season, round_num, language):
     return personal_buttons(season, round_num, await destination_buttons(bot, buttons))
 
 
+RECAP_FALLBACK_AFTER = timedelta(hours=6)
+
+
+def _recap_edit(action, summary, header, keyboard, spoiler):
+    """Preserve the original transport, including rich cards and their text fallback."""
+    original = action["kwargs"]
+    if action["method"] == "send_rich_message":
+        from aiogram.types import InputRichBlockParagraph, RichTextSpoiler
+        plain = html.unescape(re.sub(r"<[^>]*>", "", summary)).strip()
+        paragraph = InputRichBlockParagraph(text=RichTextSpoiler(text=plain) if spoiler else plain)
+        card = original["rich_message"]
+        blocks = [*card["blocks"], paragraph.model_dump(exclude_none=True)]
+        return "edit_message_text", {"rich_message": {**card, "blocks": blocks}, "reply_markup": keyboard}
+    photo = action["method"] == "send_photo"
+    if not photo and action["method"] != "send_message":
+        return None
+    field = "caption" if photo else "text"
+    text = (original.get(field) or header) + summary
+    limit = 1024 if photo else 4096
+    if len(text.encode("utf-16-le")) // 2 > limit:
+        text = header + summary
+    if len(text.encode("utf-16-le")) // 2 > limit:
+        text = summary.strip()
+    if len(text.encode("utf-16-le")) // 2 > limit:
+        return None
+    return ("edit_message_caption" if photo else "edit_message_text",
+            {field: text, "parse_mode": "HTML", "reply_markup": keyboard})
+
+
+async def _legacy_recap_podium(season, round_num):
+    """Cards queued by earlier versions did not store their verified podium."""
+    try:
+        frame = await asyncio.wait_for(get_race_results_async(season, round_num), timeout=15)
+        if publishable_results(frame):
+            return frame.sort_values("Position", key=pd.to_numeric)["Abbreviation"].head(3).tolist()
+    except Exception:
+        logger.warning("Podium unavailable for %s/%s", season, round_num, exc_info=True)
+    return []
+
+
+def _podium_caption(podium, language, spoiler):
+    if not podium:
+        return ""
+    title = "Podium" if language == "en" else "Подиум"
+    details = html.escape(" · ".join(f"{i}. {code}" for i, code in enumerate(podium, 1)))
+    return f"\n\n<b>{title}</b>\n" + (f"<tg-spoiler>{details}</tg-spoiler>" if spoiler else details)
+
+
 async def check_and_notify_race_recap(bot: Bot):
-    """Update the delivered race card for viewers who enabled the recap."""
+    """Update each opted-in card independently. Keep waiting for outstanding receipts."""
     from app.services.telegram_outbox import connection
 
     now = datetime.now(timezone.utc)
@@ -1229,16 +1284,16 @@ async def check_and_notify_race_recap(bot: Bot):
     start = datetime.fromisoformat(event["race_start_utc"].replace("Z", "+00:00"))
     if start.tzinfo is None:
         start = start.replace(tzinfo=timezone.utc)
-    if now - start > timedelta(hours=48):
+    expires = start + timedelta(hours=48)
+    if now >= expires:
         return
-
+    fallback_due = now >= start + RECAP_FALLBACK_AFTER
     round_num = event["round"]
-    if (await get_last_notified_round(season) or 0) < round_num:
-        return
     if (await get_last_notified_recap_round(season) or 0) >= round_num:
         return
-
+    all_queued = (await get_last_notified_round(season) or 0) >= round_num
     prefix = f"race-photo:{season}:{round_num}:"
+    edit_prefix = f"race-recap-edit:{season}:{round_num}:"
     async with connection() as conn:
         recipients = await (await conn.execute(
             """SELECT u.telegram_id,u.timezone,u.language,u.results_spoiler,d.message_id,d.status,p.payload
@@ -1246,53 +1301,69 @@ async def check_and_notify_race_recap(bot: Bot):
                JOIN delivery_payloads p USING(event_key)
                WHERE d.event_key>=? AND d.event_key<? AND u.archived_at IS NULL
                  AND u.race_recap_enabled=1 AND (u.notification_topics & 1) != 0
-                 AND d.status IN ('sent', 'pending', 'retry', 'sending')""",
-            (prefix, prefix[:-1] + ';'),
+                 AND (u.notification_channel IS NULL OR u.notification_channel='telegram')
+                 AND d.status IN ('sent', 'pending', 'retry', 'sending')
+                 AND NOT EXISTS (SELECT 1 FROM telegram_delivery_batches b WHERE b.event_key=? || d.telegram_id)""",
+            (prefix, prefix[:-1] + ';', edit_prefix),
         )).fetchall()
-    if not recipients:
-        await set_last_notified_recap_round(season, round_num)
-        return
-    if any(user["status"] != "sent" for user in recipients):
-        return
 
-    import json
     recaps = {}
-    favorites = await get_users_favorites_for_notifications()
+    legacy_podium = None
+    favorites = {}
+    if any(user["status"] == "sent" for user in recipients):
+        try:
+            favorites = await get_users_favorites_for_notifications()
+        except Exception:
+            logger.warning("Could not personalize race recap for %s/%s", season, round_num, exc_info=True)
     for user in recipients:
-        if not user["message_id"]:
-            continue
-        action = json.loads(user["payload"])["actions"][0]
-        if action["method"] != "send_photo":
+        if user["status"] != "sent" or not user["message_id"]:
+            all_queued = False
             continue
         language = user["language"] or "ru"
-        with bot_locale(language):
-            if language not in recaps:
-                recap = await asyncio.wait_for(get_race_recap(season, round_num), timeout=15)
-                if recap.get("status") != "ready" or recap.get("commentary", {}).get("status") != "ready":
-                    return
-                recaps[language] = recap
-            personal = personalize_recap(recaps[language], favorites.get(user["telegram_id"], {}).get("drivers", []))
-            summary = recap_caption(personal, spoiler=bool(user["results_spoiler"]))
-            if not summary:
-                continue
-            label = "Race results" if language == "en" else "Итоги гонки"
-            header = f"<b>{label} · {html.escape(event.get('event_name') or 'Grand Prix')}</b>"
-            base = action["kwargs"].get("caption") or header
-            caption = base + summary
-            if len(caption.encode("utf-16-le")) // 2 > 1024:
-                caption = header + summary
-            if len(caption.encode("utf-16-le")) // 2 > 1024:
-                caption = header + ("\n\nRecap is ready." if language == "en" else "\n\nРазбор готов.")
-            keyboard = await race_results_buttons(bot, event, season, round_num, language)
-            await queue_actions(
-                f"race-recap-edit:{season}:{round_num}:{user['telegram_id']}",
-                [{"method": "edit_message_caption", "kwargs": encode({
-                    "message_id": user["message_id"], "caption": caption,
-                    "parse_mode": "HTML", "reply_markup": keyboard,
-                })}],
-                [(user["telegram_id"], user["timezone"])], (start + timedelta(hours=48)).timestamp(),
-            )
-    await set_last_notified_recap_round(season, round_num)
+        uid = user["telegram_id"]
+        try:
+            action = json.loads(user["payload"])["actions"][-1]
+            with bot_locale(language):
+                if language not in recaps:
+                    try:
+                        recaps[language] = await asyncio.wait_for(get_race_recap(season, round_num), timeout=15)
+                    except Exception:
+                        logger.warning("Recap source unavailable for %s/%s", season, round_num, exc_info=True)
+                        recaps[language] = {}
+                recap = recaps[language]
+                full = recap.get("status") == "ready" and recap.get("commentary", {}).get("status") == "ready"
+                if not full and not fallback_due:
+                    all_queued = False
+                    continue
+                spoiler = bool(user["results_spoiler"])
+                personal = personalize_recap(recap, favorites.get(uid, {}).get("drivers", []))
+                summary = recap_caption(personal, spoiler=spoiler)
+                if not summary and fallback_due:
+                    podium = action.get("recap_podium")
+                    if not podium and legacy_podium is None:
+                        legacy_podium = await _legacy_recap_podium(season, round_num)
+                    summary = _podium_caption(podium or legacy_podium, language, spoiler)
+                if not summary:
+                    all_queued = False
+                    continue
+                label = "Race results" if language == "en" else "Итоги гонки"
+                header = f"<b>{label} · {html.escape(event.get('event_name') or 'Grand Prix')}</b>"
+                keyboard = await race_results_buttons(bot, event, season, round_num, language)
+                edit = _recap_edit(action, summary, header, keyboard, spoiler)
+                if not edit:
+                    all_queued = False
+                    continue
+                method, kwargs = edit
+                await queue_actions(
+                    f"{edit_prefix}{uid}",
+                    [{"method": method, "kwargs": encode({"message_id": user["message_id"], **kwargs})}],
+                    [(uid, user["timezone"])], expires.timestamp(),
+                )
+        except Exception:
+            all_queued = False
+            logger.exception("Could not queue recap for %s/%s", season, round_num)
+    if all_queued:
+        await set_last_notified_recap_round(season, round_num)
 
 
 async def check_and_notify_quali(bot: Bot) -> bool:
@@ -1443,6 +1514,7 @@ RESULT_NOTIFICATION_HANDLERS = {
     "sprint_results": "check_and_notify_sprint",
     "qualifying_results": "check_and_notify_quali",
     "race_results": "check_and_send_results",
+    "voting_invite": "check_and_notify_voting_invite",
     "race_recap": "check_and_notify_race_recap",
 }
 
@@ -1468,6 +1540,79 @@ def _voting_closes_at(event: dict) -> datetime | None:
     from app.utils.voting_window import voting_closes_at
     return voting_closes_at(event)
 
+
+VOTING_INVITE_DELAY = timedelta(hours=1)
+
+
+async def _race_publication_time(season, round_num):
+    stage = f"{season}:{round_num}"
+    async with db.session(timeout=30) as conn:
+        row = await (await conn.execute(
+            """SELECT MIN(published) FROM (
+                   SELECT created AS published FROM telegram_delivery_batches WHERE event_key LIKE ?
+                   UNION ALL SELECT created_at FROM web_notification_events WHERE event_key=?
+               ) AS publications""", (f"race-photo:{stage}:%", f"{stage}:race-results"),
+        )).fetchone()
+    return datetime.fromtimestamp(row[0], timezone.utc) if row[0] is not None else None
+
+
+async def check_and_notify_voting_invite(bot: Bot):
+    """Offer one spoiler-free invitation while the vote is open, including after a restart."""
+    from app.services.reminder_status import parse_utc, session_phase
+    from app.services.telegram_outbox import enqueue
+
+    now = datetime.now(timezone.utc)
+    for season in sorted({now.year, (now - timedelta(days=3)).year}):
+        event = _latest_finished_race(await get_season_schedule_short_async(season), now)
+        if not event or event.get("is_testing") or not event.get("round"):
+            continue
+        closes = _voting_closes_at(event)
+        if not closes or now >= closes:
+            continue
+        round_num = int(event["round"])
+        if (await get_last_notified_voting_invite_round(season) or 0) >= round_num:
+            continue
+        published = await _race_publication_time(season, round_num)
+        if published:
+            if now < published + VOTING_INVITE_DELAY:
+                continue
+        else:
+            # There may be subscribers to voting but none to race results.
+            if (session_phase(event, "race", now)[0] != "finished"
+                    or now < parse_utc(event["race_start_utc"]) + timedelta(hours=3)
+                    or (await get_last_notified_round(season) or 0) < round_num):
+                continue
+        if not publishable_results(await get_race_results_async(season, round_num)):
+            continue
+        key = f"voting-invite:{season}:{round_num}"
+        users = [(user[0], user[1]) for user in await _subscribers(key) if user[0] > 0]
+        if not users and not await has_web_members():
+            continue
+        name = html.escape(event.get("event_name") or "Grand Prix")
+        path = f"/voting?season={season}&round={round_num}"
+        stored = await publish_web(
+            key, "Голосование открыто", f"{name} · Оцените гонку и выберите пилота дня.", path,
+            english=("Voting is open", f"{name} · Rate the race and choose your Driver of the Day."),
+            expires=closes.timestamp(),
+        )
+        if users:
+            async def message(language):
+                with bot_locale(language):
+                    text = bot_text(
+                        "🗳 <b>Приглашаем на голосование!</b>\n\n🏁 {{0}}.\n\n"
+                        "Оцените этап по 5-балльной шкале и выберите пилота дня — нажмите кнопку ниже, чтобы открыть голосование в Mini App.",
+                        name,
+                    )
+                    keyboard = await mini_app_button(bot, bot_text("🗳 Оценить этап"), "/voting",
+                                                     season=season, round=round_num)
+                    return text, keyboard
+
+            text, keyboard = await message("ru")
+            await enqueue(key, text, keyboard, users, closes.timestamp(), english=await message("en"))
+        if stored:
+            await set_last_notified_voting_invite_round(season, round_num)
+
+
 async def check_and_notify_voting_results(bot: Bot, *, not_before: datetime | None = None) -> None:
     """
     Сразу после закрытия трёхдневного окна отправляем итоги голосования:
@@ -1492,13 +1637,21 @@ async def check_and_notify_voting_results(bot: Bot, *, not_before: datetime | No
         round_num = event.get("round")
         if not round_num:
             continue
-        if last_notified is not None and round_num <= last_notified:
+        if last_notified is not None and round_num < last_notified:
             continue
 
         voting_closes_at = _voting_closes_at(event)
         if voting_closes_at is None or now_utc < voting_closes_at:
             continue
-        if not_before is not None and voting_closes_at < not_before:
+        missed_at_startup = not_before is not None and voting_closes_at < not_before
+        recent = now_utc - voting_closes_at <= RESULT_RECOVERY_WINDOW
+        if round_num == last_notified:
+            # Older workers advanced the watermark even when no post was queued.
+            if not (missed_at_startup and recent) or await _result_delivery_started(
+                "voting_results", season, round_num, require_web=True,
+            ):
+                continue
+        if missed_at_startup and not recent:
             # Old voting results are not a startup digest.
             await set_last_notified_voting_round(season, round_num)
             continue
@@ -1541,7 +1694,18 @@ async def check_and_notify_voting_results(bot: Bot, *, not_before: datetime | No
             "Это мнение проголосовавших, а не официальный результат этапа."
         )
 
-        await publish_web(f"voting-results:{season}:{round_num}", "Итоги голосования", text, f"/voting?season={season}&round={round_num}")
+        with bot_locale("en"):
+            english_text = bot_text(
+                "🗳 <b>Итоги голосования</b>\n\n🏁 {{0}} (этап {{1}})\n\n"
+                "Оценка гонки: <b>{{2}}</b> ({{3}})\nЛидер голосования за пилота: <b>{{4}}</b> ({{5}} за него)\n\n"
+                "Это мнение проголосовавших, а не официальный результат этапа.",
+                html.escape(event.get("event_name") or bot_text("Гран-при")), str(round_num), rating_str,
+                f"{race_count} {'rating' if race_count == 1 else 'ratings'}",
+                html.escape(bot_text(driver_str)),
+                f"{driver_count} {'vote' if driver_count == 1 else 'votes'}",
+            )
+        stored = await publish_web(f"voting-results:{season}:{round_num}", "Итоги голосования", text,
+                                   f"/voting?season={season}&round={round_num}", english=("Voting results", english_text))
         queued_count = 0
         for tg_id in tz_map:
             tz_name = tz_map[tg_id]
@@ -1549,18 +1713,7 @@ async def check_and_notify_voting_results(bot: Bot, *, not_before: datetime | No
                 continue
 
             quiet = is_quiet_hours(tz_name)
-            message = text
-            if languages.get(tg_id) == "en":
-                with bot_locale("en"):
-                    message = bot_text(
-                        "🗳 <b>Итоги голосования</b>\n\n🏁 {{0}} (этап {{1}})\n\n"
-                        "Оценка гонки: <b>{{2}}</b> ({{3}})\nЛидер голосования за пилота: <b>{{4}}</b> ({{5}} за него)\n\n"
-                        "Это мнение проголосовавших, а не официальный результат этапа.",
-                        html.escape(event.get("event_name") or bot_text("Гран-при")), str(round_num), rating_str,
-                        f"{race_count} {'rating' if race_count == 1 else 'ratings'}",
-                        html.escape(bot_text(driver_str)),
-                        f"{driver_count} {'vote' if driver_count == 1 else 'votes'}",
-                    )
+            message = english_text if languages.get(tg_id) == "en" else text
             if await safe_send_message(bot, tg_id, message, parse_mode="HTML", disable_notification=quiet, delivery_key=f'voting-results:{season}:{round_num}'):
                 queued_count += 1
                 await set_reminder_sent(tg_id, season, round_num, False, VOTING_RESULTS_NOTIFY_KEY)
@@ -1580,6 +1733,6 @@ async def check_and_notify_voting_results(bot: Bot, *, not_before: datetime | No
                 all_users_notified = False
                 break
 
-        if all_users_notified:
+        if all_users_notified and stored:
             await set_last_notified_voting_round(season, round_num)
         return

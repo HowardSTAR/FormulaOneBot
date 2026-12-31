@@ -47,7 +47,7 @@ def redact(value):
     return text[:700]
 
 
-async def record_incident(error, source, priority):
+async def record_incident(error, source, priority, *, once=False):
     now = time.time()
     frames = traceback.extract_tb(error.__traceback__)
     location = f"{Path(frames[-1].filename).name}:{frames[-1].lineno}" if frames else source
@@ -62,7 +62,7 @@ async def record_incident(error, source, priority):
         if priority == "low" and count >= 5:
             priority = "medium"
         interval = 3600 if priority == "minimal" else 900
-        emit = not old or now - old["last_notice"] >= interval or old["priority"] != priority
+        emit = not old or (not once and (now - old["last_notice"] >= interval or old["priority"] != priority))
         event_key = f"admin-error:{priority}:{uuid.uuid4().hex}" if emit else old["event_key"]
         title = f"{ICONS[priority]} Ошибка бота · {LEVELS[priority]} приоритет"
         body = f"Источник: {source}\nТип: {type(error).__name__}\n{redact(error)}\nМесто: {location}\nПовторов в серии: {count}"
@@ -79,12 +79,12 @@ async def record_incident(error, source, priority):
     return emit, priority, title, body
 
 
-async def report_error(error, *, bot=None, source="bot.update", priority=None):
+async def report_error(error, *, bot=None, source="bot.update", priority=None, once=False):
     priority = priority or priority_for(error)
     if priority not in LEVELS:
         raise ValueError("Unknown error priority")
     try:
-        emit, priority, title, body = await record_incident(error, source, priority)
+        emit, priority, title, body = await record_incident(error, source, priority, once=once)
     except Exception:
         logger.exception("Admin incident persistence unavailable")
         key, now = (source, type(error).__name__, priority), time.time()

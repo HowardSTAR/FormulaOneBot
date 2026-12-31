@@ -1,5 +1,7 @@
 """Weekly crossings and durable personal alerts; Telegram is always mocked."""
 import importlib
+import json
+import sys
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -10,7 +12,7 @@ import pytest_asyncio
 from app.db import Database
 from app.services import weekly_race_overtakes as service, telegram_outbox as outbox
 from app.services.engagement import weekly_period
-from tests.support import replay, Clock
+from tests.support import replay, Clock, subscription
 
 NOW = datetime(2026,10,5,12,tzinfo=timezone.utc)
 
@@ -45,8 +47,144 @@ async def alerts(store):
     return await (await store.conn.execute('SELECT * FROM weekly_race_overtakes ORDER BY id')).fetchall()
 
 
+@pytest_asyncio.fixture
+async def device(store, monkeypatch):
+    from app.services import web_notifications as web
+    from cryptography.hazmat.primitives.asymmetric import ec
+
+    sent = []
+    clock = Clock(NOW)
+    monkeypatch.setattr(outbox, 'time', clock)
+    monkeypatch.setattr(service, 'time', clock)
+    private = ec.generate_private_key(ec.SECP256R1())
+    monkeypatch.setattr(web, 'push_credentials', lambda: (private, 'public', 'mailto:test@example.com'))
+    monkeypatch.setitem(sys.modules, 'pywebpush', SimpleNamespace(
+        webpush=lambda **kwargs: sent.append(json.loads(kwargs['data'])),
+        WebPushException=type('WebPushException', (Exception,), {}),
+    ))
+    async with store.transaction() as conn:
+        await conn.execute("UPDATE users SET notification_channel='web',notification_topics=8 WHERE id=1")
+        await conn.execute("INSERT INTO web_notification_members VALUES(1,0)")
+        await conn.execute("""INSERT INTO web_push_subscriptions(user_id,endpoint,subscription,created_at)
+                              VALUES(1,?,?,0)""", (subscription()['endpoint'], json.dumps(subscription())))
+    return clock, sent
+
+
+@pytest.mark.parametrize('channel,topics,history,tg,push', [
+    ('web', 8, 1, 0, 1), ('telegram', 8, 1, 1, 0), ('inbox', 8, 1, 0, 0),
+    ('web', 0, 0, 0, 0), ('telegram', 1, 0, 0, 0), ('inbox', 0, 0, 0, 0),
+])
+async def test_overtake_obeys_game_topic_and_channel(store, device, channel, topics, history, tg, push):
+    clock, sent = device
+    async with store.transaction() as conn:
+        await conn.execute("UPDATE users SET notification_channel=?,notification_topics=? WHERE id=1", (channel, topics))
+    await score(store, 1, 70000)
+    await score(store, 2, 69000)
+    bot = AsyncMock()
+    bot.send_message.return_value.message_id = 1
+    for _ in range(2):
+        await service.dispatch_overtakes(bot, now=clock.now)
+        await outbox.drain(bot)
+    assert bot.send_message.await_count == tg
+    assert len(sent) == push
+    if push:
+        assert 'Two <fast>' in sent[0]['body'] and 'weekly=1' in sent[0]['url']
+    assert (await (await store.conn.execute("SELECT COUNT(*) FROM web_notifications WHERE user_id=1")).fetchone())[0] == history
+    assert bool((await service.personal_weekly(1, now=NOW))['alert_id']) == bool(topics & 8)
+
+
+async def test_weekly_overtake_inbox_and_push_follow_recipient_language(store, device):
+    clock, sent = device
+    await score(store, 1, 70000)
+    await score(store, 2, 69000)
+    await service.dispatch_overtakes(None, now=clock.now)
+    assert sent[0]['title'] == service.TITLE and 'Твоё время: 01:10.000' in sent[0]['body']
+    async with store.transaction() as conn:
+        await conn.execute("UPDATE users SET language='en' WHERE id=1")
+    clock.advance(seconds=3600)
+    await score(store, 3, 68000, at=clock.now)
+    await service.dispatch_overtakes(None, now=clock.now)
+    item, = await (await store.conn.execute("SELECT title,body FROM web_notifications WHERE user_id=1")).fetchall()
+    assert item['title'] == sent[1]['title'] == 'Someone beat your weekly race time'
+    assert item['body'] == sent[1]['body']
+    assert 'Three — 01:08.000' in item['body'] and 'Your time: 01:10.000' in item['body']
+
+
+async def test_push_cooldown_does_not_reuse_the_weekly_inbox_receipt(store, device, monkeypatch):
+    clock, sent = device
+    monkeypatch.setattr('app.utils.mini_app_links.mini_app_button', AsyncMock(return_value=None))
+    await score(store, 1, 70000)
+    await score(store, 2, 69000)
+    await service.dispatch_overtakes(None, now=clock.now)
+    assert len(sent) == 1
+    clock.advance(seconds=1)
+    await score(store, 3, 68000, at=clock.now)
+    clock.advance(seconds=3598)
+    await service.dispatch_overtakes(None, now=clock.now)
+    assert len(sent) == 1
+    clock.advance(seconds=1)
+    await service.dispatch_overtakes(None, now=clock.now)
+    assert len(sent) == 2 and 'Three' in sent[1]['body']
+    assert (await (await store.conn.execute("SELECT COUNT(*) FROM web_notifications WHERE user_id=1")).fetchone())[0] == 1
+
+
+@pytest.mark.parametrize('change', ['reclaimed', 'topic', 'channel', 'private', 'unsubscribe'])
+async def test_overtake_push_rechecks_eligibility_at_delivery(store, device, monkeypatch, change):
+    clock, sent = device
+    await score(store, 1, 70000)
+    await score(store, 2, 69000)
+    with monkeypatch.context() as paused:
+        paused.setattr(outbox, 'drain', AsyncMock())
+        await service.dispatch_overtakes(None, now=clock.now)
+    if change == 'reclaimed':
+        await score(store, 1, 67000)
+    else:
+        async with store.transaction() as conn:
+            await conn.execute({
+                'topic': "UPDATE users SET notification_topics=0 WHERE id=1",
+                'channel': "UPDATE users SET notification_channel='inbox' WHERE id=1",
+                'private': "UPDATE reaction_leaderboard_profiles SET leaderboard_opt_in=0 WHERE telegram_id=2",
+                'unsubscribe': "DELETE FROM web_push_subscriptions WHERE user_id=1",
+            }[change])
+    await outbox.drain()
+    assert sent == []
+    assert (await (await store.conn.execute("SELECT status FROM telegram_deliveries")).fetchone())[0] == 'cancelled'
+
+
+async def test_failed_second_device_rolls_back_batch_and_cooldown(store, device, monkeypatch):
+    clock, sent = device
+    another = subscription('https://fcm.googleapis.com/fcm/send/another')
+    async with store.transaction() as conn:
+        await conn.execute("""INSERT INTO web_push_subscriptions(user_id,endpoint,subscription,created_at)
+                              VALUES(1,?,?,0)""", (another['endpoint'], json.dumps(another)))
+    await score(store, 1, 70000)
+    await score(store, 2, 69000)
+    original = service.queue_device_push
+    calls = 0
+
+    async def interrupt(job, **kwargs):
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise RuntimeError("interrupted")
+        await original(job, **kwargs)
+
+    with monkeypatch.context() as failed:
+        failed.setattr(service, 'queue_device_push', interrupt)
+        with pytest.raises(RuntimeError, match="interrupted"):
+            await service.dispatch_overtakes(None, now=clock.now)
+    assert not await (await store.conn.execute("SELECT 1 FROM telegram_deliveries")).fetchone()
+    assert not await (await store.conn.execute("SELECT 1 FROM weekly_race_alert_cooldowns")).fetchone()
+    assert not (await alerts(store))[0]['processed']
+    for _ in range(2):
+        await service.dispatch_overtakes(None, now=clock.now)
+    assert len(sent) == 2
+
+
 @pytest.mark.asyncio
 async def test_real_crossings_ties_self_slower_and_already_faster(store):
+    async with store.transaction() as conn:
+        await conn.execute("INSERT INTO web_notification_members VALUES(1,0)")
     await score(store,1,70000)
     await score(store,2,70000)
     assert await alerts(store)==[]  # tie is not an overtake
@@ -61,6 +199,7 @@ async def test_real_crossings_ties_self_slower_and_already_faster(store):
     assert len(await alerts(store))==3  # retaking the record creates a new event
     notification = await (await store.conn.execute('SELECT COUNT(*) FROM web_notifications WHERE user_id=1')).fetchone()
     assert notification[0]==1  # one current weekly item, no inbox storm
+    assert not await (await store.conn.execute("SELECT id FROM web_notifications WHERE user_id=2")).fetchone()
 
 
 @pytest.mark.asyncio
@@ -89,6 +228,8 @@ async def test_other_track_previous_week_private_archived_and_first_score_do_not
 
 @pytest.mark.asyncio
 async def test_atomic_event_and_inbox_rollback_and_idempotence(store):
+    async with store.transaction() as conn:
+        await conn.execute("INSERT INTO web_notification_members VALUES(1,0)")
     await score(store,1,70000)
     async with store.session() as conn:
         await conn.execute('BEGIN IMMEDIATE')

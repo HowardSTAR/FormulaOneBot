@@ -33,7 +33,7 @@ def report(monkeypatch):
         'get_users_with_settings': [(111, 'UTC', 60, 1, 0, 0), (222, 'UTC', 60, 1, 0, 0)],
         'get_users_favorites_for_notifications': {111: {'drivers': ['VER'], 'teams': ['Red Bull']}},
         'get_all_group_chats': [],
-        'web_classification': None, 'publish_web': None, 'mini_app_button': None,
+        'web_classification': True, 'publish_web': True, 'mini_app_button': None,
     }.items():
         monkeypatch.setattr(n, name, AsyncMock(return_value=value))
     monkeypatch.setattr(n, 'create_f1_style_classification_image', lambda **kwargs: io.BytesIO(b'png-test'))
@@ -95,6 +95,89 @@ async def test_race_remains_pending_when_one_recipient_cannot_be_queued(db_sessi
     monkeypatch.setattr(n, 'safe_send_photo', AsyncMock(side_effect=[True, False]))
     await n.check_and_send_results(None)
     assert await n.get_last_notified_round(datetime.now(timezone.utc).year) is None
+
+
+async def test_classification_inbox_language_favorites_and_spoilers(db_session, report, monkeypatch):
+    from app.services import web_notifications as web
+
+    async with db_session.transaction() as conn:
+        await conn.execute("""INSERT INTO users(id,telegram_id,language,results_spoiler)
+                              VALUES(1,111,'en',0),(2,222,'en',1),(3,333,'ru',0)""")
+        await conn.execute("INSERT INTO web_notification_members VALUES(1,0),(2,0),(3,0)")
+        await conn.execute("INSERT INTO favorite_drivers VALUES(1,'VER'),(2,'VER'),(3,'VER')")
+    monkeypatch.setattr(n, 'web_classification', web.classification)
+    n.get_users_with_settings.return_value = []
+    await n.check_and_send_results(None)
+    year = datetime.now(timezone.utc).year
+    results = n._normalize_sprint_results(classification(), {})
+    titles = [('Test GP · Race results', 'Test GP · Итоги гонки')]
+    for session, ru, en in [('QUALIFYING', 'Квалификация', 'Qualifying'),
+                            ('SPRINT QUALIFYING', 'Спринт-квалификация', 'Sprint qualifying'),
+                            ('SPRINT', 'Спринт', 'Sprint')]:
+        assert await n._deliver_session_classification(None, year, 17, None, ru, session+' CLASSIFICATION', results)
+        titles.append((f'Round 17 · {en}', f'Этап 17 · {ru}'))
+
+    for uid in (1, 2, 3):
+        items = await (await db_session.conn.execute(
+            'SELECT title,body FROM web_notifications WHERE user_id=? ORDER BY id', (uid,))).fetchall()
+        assert [item['title'] for item in items] == [ru if uid == 3 else en for en, ru in titles]
+        for item in items:
+            if uid == 2:
+                assert item['body'] == 'Open the results when you’re ready.'
+            else:
+                heading = 'Ваше избранное' if uid == 3 else 'Your favorites'
+                assert f'⭐ {heading}\nP1 · Test VER · Red Bull' in item['body']
+
+
+@pytest.mark.parametrize("telegram", [True, False])
+async def test_web_failure_retries_race_inbox_and_push_after_restart(db_session, report, monkeypatch, telegram):
+    from app.services import web_notifications as web, telegram_outbox as outbox
+
+    year = datetime.now(timezone.utc).year
+    async with db_session.transaction() as conn:
+        await conn.execute("INSERT INTO users (id,telegram_id,notification_channel) VALUES(1,111,'telegram'),(2,222,'web')")
+        await conn.execute("INSERT INTO web_notification_members VALUES(2,0)")
+        await conn.execute("""INSERT INTO web_push_subscriptions(user_id,endpoint,subscription,created_at)
+                              VALUES(2,'https://push.test','{}',0)""")
+    monkeypatch.setattr(n, 'web_classification', web.classification)
+    n.get_users_with_settings.return_value = [(111, 'UTC', 60, 1, 31, False)] if telegram else []
+    with monkeypatch.context() as failed:
+        failed.setattr(web, 'publish', AsyncMock(side_effect=RuntimeError('outage')))
+        await n.check_and_send_results(None)
+    key = f'race-photo:{year}:17:111'
+    assert await outbox.delivery_counts(key) == ({'pending': 1} if telegram else {})
+    assert await n.get_last_notified_round(year) is None
+    assert await n.initialize_result_notification_state()
+    for _ in range(2):
+        await n.check_and_send_results(None)
+    assert await n.get_last_notified_round(year) == 17
+    assert await outbox.delivery_counts(key) == ({'pending': 1} if telegram else {})
+    assert (await (await db_session.conn.execute("SELECT count(*) FROM web_notifications")).fetchone())[0] == 1
+    assert (await (await db_session.conn.execute("SELECT count(*) FROM web_push_outbox")).fetchone())[0] == 1
+
+
+async def test_restart_recovers_legacy_telegram_only_race_marker(db_session, report, monkeypatch):
+    from app.services import web_notifications as web, telegram_outbox as outbox
+
+    year = datetime.now(timezone.utc).year
+    key = f'race-photo:{year}:17:111'
+    async with db_session.transaction() as conn:
+        await conn.execute("INSERT INTO users (id,telegram_id) VALUES(1,111),(2,222)")
+        await conn.execute("INSERT INTO web_notification_members VALUES(1,0)")
+    await outbox.enqueue(key, 'Existing', None, [(111, 'UTC')], datetime.now(timezone.utc).timestamp()+3600)
+    async with db_session.transaction() as conn:
+        await conn.execute("UPDATE telegram_deliveries SET status='sent', message_id=88 WHERE event_key=?", (key,))
+        await conn.execute("INSERT INTO web_notification_members VALUES(2,?)", (datetime.now(timezone.utc).timestamp(),))
+    await n.set_last_notified_round(year, 17)
+    monkeypatch.setattr(n, 'web_classification', web.classification)
+    n.get_users_with_settings.return_value = [(111, 'UTC', 60, 1, 31, False)]
+    assert await n.initialize_result_notification_state()
+    assert await n.get_last_notified_round(year) == 16
+    await n.check_and_send_results(None)
+    assert await n.get_last_notified_round(year) == 17
+    assert await outbox.delivery_counts(key) == {'sent': 1}
+    rows = await (await db_session.conn.execute("SELECT user_id FROM web_notifications")).fetchall()
+    assert [r["user_id"] for r in rows] == [1]
 
 
 @pytest.mark.asyncio
@@ -230,3 +313,128 @@ async def test_same_race_recap_cache_keeps_both_languages(monkeypatch, tmp_path)
             result = await race_recap.get_race_recap(2088, 23)
         assert result['items'][0]['title'] == title
     assert source.await_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('web_only', [False, True])
+async def test_confirmed_early_finish_unlocks_voting_and_ends_reminders(db_session, report, monkeypatch, web_only):
+    from app.api import miniapp_api as api, web_notifications_api
+    from app.services import web_notifications, reminder_status, telegram_outbox
+    from fastapi import HTTPException
+
+    now = datetime.now(timezone.utc)
+    year = now.year
+    report.pop('race_status')
+    report['race_start_utc'] = (now - timedelta(hours=2, minutes=1)).isoformat()
+    report['date'] = now.date().isoformat()
+    monkeypatch.setattr(api, 'get_season_schedule_short_async', n.get_season_schedule_short_async)
+    monkeypatch.setattr('app.f1_data.get_season_schedule_short_async', n.get_season_schedule_short_async)
+    monkeypatch.setattr(api, 'get_season_schedule_short', lambda _: [report])
+    monkeypatch.setattr(api.calendars, 'PUBLISHED', {})
+    monkeypatch.setattr(api, 'get_race_results_async', n.get_race_results_async)
+    await db_session.conn.execute('INSERT INTO users(id,telegram_id) VALUES(1,111)')
+    await db_session.conn.execute('INSERT INTO web_notification_members VALUES(1,0)')
+    await db_session.conn.commit()
+    key = f'reminder:{year}:17:race:60'
+    await web_notifications.publish(key, 'Race', 'Start', '/race-details', user_id=1,
+                                    expires=(now - timedelta(hours=2, minutes=1)).timestamp())
+    await telegram_outbox.enqueue(key + ':111', 'Start', None, [(111,'UTC')], now.timestamp()+1)
+    async with db_session.transaction() as conn:
+        await conn.execute("UPDATE telegram_deliveries SET status='sent', message_id=100")
+    vote = api.RaceVoteRequest(season=year, round=17, rating=5)
+    with pytest.raises(HTTPException) as error:
+        await api._validate_vote(vote)
+    assert error.value.status_code == 409
+    live_key = f'reminder-state:{key}:111:live'
+    if web_only:
+        await reminder_status.refresh_reminder_messages(now=now)
+        assert await telegram_outbox.delivery_counts(live_key) == {'pending': 1}
+        n.get_users_with_settings.return_value = []
+        monkeypatch.setattr(n, 'web_classification', web_notifications.classification)
+    await n.check_and_send_results(None)
+    if web_only:
+        assert not await telegram_outbox.delivery_counts(f'race-photo:{year}:17:111')
+        assert await (await db_session.conn.execute(
+            "SELECT 1 FROM web_notifications WHERE event_key=?", (f'{year}:17:race-results',))).fetchone()
+    bot = AsyncMock()
+    if web_only:
+        await telegram_outbox.drain(bot, event_key=live_key)
+        assert await telegram_outbox.delivery_counts(live_key) == {'cancelled': 1}
+        bot.edit_message_text.assert_not_awaited()
+    await api._validate_vote(vote)
+    await api._validate_vote(api.DriverVoteRequest(season=year, round=17, driver_code='VER'))
+    calendar = await api.api_season(season=year, completed_only=False, session_type='race')
+    assert calendar['races'][0]['race_status'] == 'results_ready'
+    assert 'race_status' not in report  # cached schedules must remain immutable
+    await reminder_status.refresh_reminder_messages(now=now)
+    assert await telegram_outbox.delivery_counts(f'reminder-state:{key}:111:finished') == {'pending': 1}
+    if not web_only:
+        assert not await telegram_outbox.delivery_counts(live_key)
+    await telegram_outbox.drain(bot, event_key=f'reminder-state:{key}:111:finished')
+    bot.edit_message_text.assert_awaited_once()
+    assert 'Этап прошёл' in bot.edit_message_text.await_args.kwargs['text']
+    items = (await web_notifications_api.inbox(before=0, user_id=1, category='reminders'))['items']
+    assert items[0]['reminder']['finished']
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('source', ['partial', 'timeout'])
+async def test_short_recap_without_chronicle_does_not_wait_for_slow_recipient(db_session, report, monkeypatch, source):
+    report['race_start_utc'] = (datetime.now(timezone.utc) - timedelta(hours=7)).isoformat()
+    n.get_users_with_settings.return_value = [(uid, 'UTC', 60, 1, 0, True, 0, 'ru', True) for uid in (111, 222)]
+    load = AsyncMock(return_value={'status':'partial', 'items':[{'title':'Confirmed','text':'Verified'}]})
+    if source == 'timeout':
+        load.side_effect = TimeoutError
+    monkeypatch.setattr(n, 'get_race_recap', load)
+    await n.check_and_send_results(None)
+    season = datetime.now(timezone.utc).year
+    await deliver_race_cards(db_session, season, [(111,'ru',True), (222,'ru',True)])
+    async with db_session.transaction() as conn:
+        await conn.execute("UPDATE telegram_deliveries SET status='retry',message_id=NULL WHERE telegram_id=222")
+    for _ in range(2):
+        await n.check_and_notify_race_recap(None)
+    assert await n.get_last_notified_recap_round(season) is None
+    async with db_session.transaction() as conn:
+        rows = await (await conn.execute("SELECT payload FROM delivery_payloads WHERE event_key LIKE 'race-recap-edit:%'")).fetchall()
+        assert len(rows) == 1
+        kwargs = json.loads(rows[0][0])['actions'][0]['kwargs']
+        assert kwargs['message_id'] == 111 and 'tg-spoiler' in kwargs['caption']
+        assert ('Verified' if source == 'partial' else 'VER') in kwargs['caption']
+        await conn.execute("UPDATE telegram_deliveries SET status='sent',message_id=222 WHERE telegram_id=222")
+    await n.check_and_notify_race_recap(None)
+    assert await n.get_last_notified_recap_round(season) == 17
+    assert (await (await db_session.conn.execute(
+        "SELECT COUNT(*) FROM delivery_payloads WHERE event_key LIKE 'race-recap-edit:%'")).fetchone())[0] == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('opt_out', [False, True])
+async def test_recap_updates_original_rich_card_unless_disabled(db_session, report, monkeypatch, opt_out):
+    from app.services import telegram_outbox as outbox
+    monkeypatch.setenv('TELEGRAM_RICH_MESSAGES', '1')
+    n.get_users_with_settings.return_value = [(111, 'UTC', 60, 1, 31, False)]
+    monkeypatch.setattr(n, 'get_race_recap', AsyncMock(return_value={
+        'status': 'ready', 'commentary': {'status': 'ready'},
+        'items': [{'title': 'Winner', 'text': 'Verified'}],
+    }))
+    season = datetime.now(timezone.utc).year
+    await n.check_and_send_results(None)
+    await deliver_race_cards(db_session, season, [(111, 'ru', False)])
+    await n.check_and_notify_race_recap(None)
+    if opt_out:
+        async with db_session.transaction() as conn:
+            await conn.execute('UPDATE users SET race_recap_enabled=0 WHERE telegram_id=111')
+    key = f'race-recap-edit:{season}:17:111'
+    bot = AsyncMock()
+    bot.edit_message_text.return_value.message_id = 111
+    await outbox.drain(bot, event_key=key)
+    if opt_out:
+        bot.edit_message_text.assert_not_awaited()
+        assert await outbox.delivery_counts(key) == {'cancelled': 1}
+    else:
+        assert await outbox.delivery_counts(key) == {'sent': 1}
+        bot.edit_message_text.assert_awaited_once()
+        edit = bot.edit_message_text.await_args.kwargs
+        blocks = edit['rich_message'].blocks
+        assert edit['message_id'] == 111 and any(b.type == 'photo' for b in blocks)
+        assert 'Verified' in blocks[-1].text

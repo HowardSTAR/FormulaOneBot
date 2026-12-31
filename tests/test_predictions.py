@@ -149,7 +149,7 @@ def test_sprint_prediction_window_uses_fp1_and_grand_prix_qualifying_cutoff():
 
 
 @pytest.mark.asyncio
-async def test_prediction_open_notification_publishes_to_inbox_at_fp1(api_client, monkeypatch):
+async def test_prediction_open_notification_publishes_to_inbox_and_telegram_at_fp1(api_client, monkeypatch):
     from app.db import db
     await db.conn.execute('INSERT INTO users(telegram_id) VALUES(12345)')
     await db.conn.commit()
@@ -186,7 +186,10 @@ async def test_prediction_open_notification_publishes_to_inbox_at_fp1(api_client
     ) as mark_state:
         await check_and_notify_predictions(bot)
 
-    bot.send_message.assert_not_awaited()
+    bot.send_message.assert_awaited_once()
+    sent = bot.send_message.await_args.kwargs
+    assert sent["chat_id"] == 12345 and "Открыт приём прогнозов" in sent["text"]
+    assert sent["reply_markup"].inline_keyboard[0][0].web_app.url.endswith('/predictions?tab=form')
     publish.assert_awaited_once()
     assert publish.await_args.args[0] == f"prediction-open:{now.year}:8"
     assert "Открыт приём прогнозов" in publish.await_args.args[2]
