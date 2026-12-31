@@ -54,7 +54,9 @@ restrict,command="/usr/bin/env -i HOME=/root PATH=/usr/local/bin:/usr/bin:/bin W
 
 При настройке контроллера установите HTML Publisher. Администратор помещает проверенный [playwright-link.groovy](playwright-link.groovy) в `$JENKINS_HOME/init.groovy.d/f1hub-playwright-link.groovy` вне рабочего каталога сборки. Скрипт сохраняет ссылку HTML Publisher в меню F1Hub-main, если последняя успешная сборка пропустила Playwright. Он выполняется при запуске Jenkins. Для применения без перезапуска администратор может один раз выполнить тот же файл через Script Console.
 
-Nginx задаёт отдельную политику CSP только для `/job/F1Hub-main/Playwright/index.html`. При обновлении Playwright проверьте файлы рендерера и их хеши после `npm ci`. Обновите хеши в [конфигурации VPS](../vps/nginx.conf) и [конфигурации отдельного Nginx](nginx-jenkins.conf), проверьте `nginx -t` и перезагрузите конфигурацию прокси. Команды для запуска из корня проекта
+Nginx задаёт отдельную политику CSP только для `/job/F1Hub-main/Playwright/index.html`. Хеш `report.js` используется в основной политике и в диагностическом заголовке `Content-Security-Policy-Report-Only`. Правило `map` сохраняет адрес для отправки предупреждений в Jenkins. В `style-src` разрешены стили отчёта и пустое правило `body {}`, которое Playwright временно вставляет при создании скриншотов в WebKit.
+
+При обновлении Playwright проверьте файлы рендерера и их хеши после `npm ci`. Обновите хеши в [конфигурации VPS](../vps/nginx.conf) и [конфигурации отдельного Nginx](nginx-jenkins.conf), включая хеш скрипта в `map`. Проверьте `nginx -t` и перезагрузите конфигурацию прокси. Команды для запуска из корня проекта
 
 ```bash
 for file in front/node_modules/playwright-core/lib/vite/htmlReport/report.{js,css}; do
