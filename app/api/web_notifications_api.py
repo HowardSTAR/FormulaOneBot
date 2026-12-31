@@ -15,7 +15,7 @@ Category = Literal['all', 'results', 'predictions', 'voting', 'reminders', 'admi
 
 def _visible(category: Category) -> str:
     visible = "(event_key NOT LIKE 'admin-error:%' OR EXISTS(SELECT 1 FROM users u WHERE u.id=web_notifications.user_id AND u.role IN ('admin','superadmin') AND u.archived_at IS NULL))"
-    category_filter = {'results': "(url LIKE '%-results%' OR event_key LIKE 'weekly-race:%' OR event_key LIKE 'weekly-overtaken:%')", 'predictions': "url LIKE '/predictions%'", 'voting': "url LIKE '/voting%'", 'reminders': "event_key LIKE 'reminder:%'", 'admin': "event_key LIKE 'admin-error:%'"}.get(category, '1=1')
+    category_filter = {'results': "(url LIKE '%-results%' OR event_key LIKE 'weekly-race:%' OR event_key LIKE 'weekly-overtaken:%' OR event_key LIKE 'testing:%')", 'predictions': "url LIKE '/predictions%'", 'voting': "url LIKE '/voting%'", 'reminders': "event_key LIKE 'reminder:%'", 'admin': "event_key LIKE 'admin-error:%'"}.get(category, '1=1')
     visible += f" AND ({category_filter})"
     return visible
 
@@ -56,17 +56,31 @@ async def inbox(before: int = Query(0, ge=0), user_id: int = Depends(require_hyb
             """, (json.dumps(keys), user_id)) as cursor:
                 snapshots = {tuple(map(str, r[:3])): r for r in await cursor.fetchall()}
         owner = await (await conn.execute(
-            "SELECT id,notification_channel,notification_topics,timezone,language FROM users WHERE id=?", (user_id,),
+            "SELECT id,notification_channel,notification_topics,timezone,language,results_spoiler FROM users WHERE id=?", (user_id,),
         )).fetchone()
+        test_days = {}
         for item, row in zip(items, rows):
+            key = row["event_key"]
+            if key.startswith("testing:"):
+                item["testing"] = True
+                if owner["results_spoiler"]:
+                    # The inbox is also the destination for test days. Keep the podium collapsed.
+                    item["body"], _, item["spoiler_body"] = item["body"].partition("\n\n")
+                continue
+            parts = key.split(":")
+            if len(parts) >= 5 and parts[0] in ("schedule-change", "reminder") and parts[2].startswith("-"):
+                item["testing"] = True
             if not item["reminder"]:
                 continue
-            _, season, round_num, kind, *_ = row["event_key"].split(":")
+            _, season, round_num, kind, *_ = parts
+            testing = item.get("testing")
             snapshot = snapshots[(season, round_num, kind)]
             if snapshot and snapshot["cancelled"] is not None and (snapshot["cancelled"] or snapshot["starts"] != row["expires"]):
                 from app.services.session_alerts import SESSION_LABELS
                 english = owner["language"] == "en"
                 label = SESSION_LABELS[kind][int(english)]
+                if testing:
+                    label = f"Pre-season testing · Day {round_num[1:]}" if english else f"Предсезонные тесты · День {round_num[1:]}"
                 if snapshot["cancelled"]:
                     if snapshot["cancelled"] == 2:
                         item["reminder"]["start_utc"] = None
@@ -89,6 +103,16 @@ async def inbox(before: int = Query(0, ge=0), user_id: int = Depends(require_hyb
                 item["reminder"]["updated"] = True
                 if snapshot["cancelled"]:
                     continue
+            if testing:
+                from app.f1_data import get_testing_schedule_async
+                if season not in test_days:
+                    test_days[season] = {e["round"]: e for e in await get_testing_schedule_async(int(season))}
+                day = test_days[season].get(int(round_num))
+                item["reminder"]["kind"] = "testing"
+                if day:
+                    duration = datetime.fromisoformat(day["race_end_utc"]) - datetime.fromisoformat(day["race_start_utc"])
+                    item["reminder"]["duration_minutes"] = int(duration.total_seconds() / 60)
+                continue
             if kind in RESULT_RECEIPTS and item["reminder"]["start_utc"]:
                 event = {"round": round_num, f"{kind}_start_utc": item["reminder"]["start_utc"]}
                 event = await with_published_finish(event, season, datetime.now(timezone.utc), conn=conn)

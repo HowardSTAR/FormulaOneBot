@@ -3319,10 +3319,58 @@ async def get_drivers_comparison_async(season: int, d1: str, d2: str):
 
 # --- РЕЗУЛЬТАТЫ ТЕСТОВ --- #
 @cache_result(ttl=3600, key_prefix="testing_res")
+async def get_testing_schedule_async(season: int) -> list[dict]:
+    if season not in calendars.PUBLISHED:
+        return []
+    return calendars.testing_days(await _run_sync(calendars.calendar, season))
+
+
 async def get_testing_results_async(season: int, round_number: int):
-    """
-    Заглушка для результатов предсезонных тестов.
-    Возвращает пустой DataFrame и название сессии, чтобы бот не падал.
-    """
-    import pandas as pd
-    return pd.DataFrame(), "Тестовый день"
+    """Resolve the timed classification for one completed testing day, never a GP."""
+    event = next((day for day in await get_testing_schedule_async(season)
+                  if day["testing_day"] == round_number), None)
+    if not event or event["is_cancelled"] or datetime.now(timezone.utc) < datetime.fromisoformat(event["race_end_utc"]):
+        return pd.DataFrame(), ""
+    key = event["session_key"]
+    results = await _openf1_get("session_result", session_key=key)
+
+    def belongs(row):
+        return (isinstance(row, dict) and row.get("session_key") == key
+                and row.get("meeting_key") == event["meeting_key"])
+
+    if not isinstance(results, list) or not all(map(belongs, results)):
+        return pd.DataFrame(), ""
+    timed = {}
+    for row in results:
+        pos = row.get("position")
+        if pos is None or row.get("dsq") or row.get("dns"):
+            continue
+        seconds = finite_number(row.get("duration"))
+        number = row.get("driver_number")
+        if (type(pos) is not int or pos < 1 or pos in timed or type(number) is not int or number <= 0
+                or seconds is None or not 0 < seconds < 86400):
+            return pd.DataFrame(), ""
+        timed[pos] = (number, seconds)
+    if len(timed) < 3 or set(timed) != set(range(1, len(timed) + 1)):
+        return pd.DataFrame(), ""
+    ordered = [timed[pos] for pos in sorted(timed)]
+    if (len({number for number, _ in ordered}) != len(ordered)
+            or any(a[1] > b[1] for a, b in zip(ordered, ordered[1:]))):
+        return pd.DataFrame(), ""
+    drivers = await _openf1_get("drivers", session_key=key)
+    if not isinstance(drivers, list):
+        return pd.DataFrame(), ""
+    codes = {}
+    for driver in drivers:
+        if not belongs(driver) or type(driver.get("driver_number")) is not int:
+            continue
+        number = driver["driver_number"]
+        code = str(driver.get("name_acronym") or "").strip().upper()
+        if number in codes and codes[number] != code:
+            return pd.DataFrame(), ""
+        codes[number] = code
+    podium = [codes.get(number, "") for number, _ in ordered[:3]]
+    if len(set(podium)) != 3 or not all(re.fullmatch(r"[A-Z]{3}", code) for code in podium):
+        return pd.DataFrame(), ""
+    return pd.DataFrame([{"Abbreviation": codes[number], "Time": pd.Timedelta(seconds=seconds)}
+                         for number, seconds in ordered if codes.get(number)]), event["event_name"]

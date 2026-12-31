@@ -84,6 +84,25 @@ async function checkPush(browser) {
     await checkPush(browser);
     if (process.argv.includes('--push-only')) return;
     for (const theme of ['light', 'dark']) {
+      for (const width of [390, 1440]) {
+        const page = await browser.newPage({ viewport: { width, height: 1000 } });
+        await ready(page, `&theme=${theme}&state=notifications-testing`);
+        const items = page.locator('.notification-item');
+        const results = items.first();
+        const summary = results.locator('summary');
+        assert.equal(await results.locator('a').count(), 0);
+        assert.equal(await items.nth(1).locator('a').count(), 0);
+        assert.match(await items.nth(1).locator('h3').innerText(), /Предсезонные тесты/);
+        assert.doesNotMatch(await results.innerText(), /NOR/);
+        await summary.focus();
+        await page.keyboard.press('Enter');
+        assert.match(await results.innerText(), /NOR · 1:34.669/);
+        assert.deepEqual(await overflow(page), {page: false, content: false});
+        await results.screenshot({path: `${output}/testing-${theme}-${width}.png`});
+        await page.keyboard.press('Space');
+        assert.doesNotMatch(await results.innerText(), /NOR/);
+        await page.close();
+      }
       for (const width of [320, 390, 700, 899, 900, 1213, 1214, 1440, 1920]) {
         const page = await browser.newPage({ viewport: { width, height: 1000 }, reducedMotion: 'reduce' });
         const errors = []; page.on('pageerror', e => errors.push(e.message));

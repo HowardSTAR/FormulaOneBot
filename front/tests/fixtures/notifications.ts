@@ -8,6 +8,14 @@ export function notificationsPreview(query: URLSearchParams) {
   let needsRefresh = scenario === 'notifications-push-stale';
   let channel = scenario === 'notifications-push-telegram' ? 'telegram' : null;
   const items = [
+    ...(scenario === 'notifications-testing' ? [
+      { id: 8, testing: true, title: '🧪 Итоги предсезонных тестов · День 1', body: '📍 Sakhir',
+        spoiler_body: '🥇 NOR · 1:34.669\n🥈 VER · 1:34.798\n🥉 LEC · 1:35.190', url: '/notifications',
+        created_at: 1803470400, read_at: null, category: 'results' },
+      { id: 7, testing: true, title: 'Предсезонные тесты · День 1', body: '📍 Трасса: Sakhir\n📅 Дата: 24.02.2027\n⏰ Начало в 07:00\nПредварительное время по расписанию OpenF1.',
+        url: '/notifications', created_at: 1803440700, read_at: 1803440800, category: 'reminders',
+        reminder: { kind: 'testing', start_utc: '2027-02-24T04:00:00Z', duration_minutes: 480, finished: true } },
+    ] : []),
     { id: 6, title: 'Гран-при США: результаты гонки', body: 'Ландо Норрис выигрывает гонку в Остине.\nОскар Пиастри — второй, Макс Ферстаппен — третий.\nОткройте полную классификацию и очки пилотов.', url: '/race-results?season=2026&round=19', created_at: 1792962000, read_at: null, historical_snapshot: true, category: 'results' },
     { id: 5, title: 'Открыты прогнозы на Гран-при Мексики', body: 'Выберите свою тройку на ближайшую гонку. Прогноз можно изменить до начала квалификации.', url: '/predictions?season=2026&round=20', created_at: 1792922400, read_at: null, category: 'predictions' },
     { id: 4, title: 'Скоро квалификация', body: 'Гран-при Мексики\nКвалификация начнётся по расписанию. Проверьте время сессий перед стартом.', url: '/next-race?season=2026&round=20', created_at: 1792918800, read_at: 1792920000, reminder: { kind: 'quali', start_utc: '2026-10-31T21:00:00Z', duration_minutes: 60 }, category: 'reminders' },

@@ -165,7 +165,7 @@ async def refresh_reminder_messages(*, now=None, batch_size=200):
     Delivery IDs also support reminders sent before this feature was installed.
     Failed/deleted messages never cause a replacement send.
     """
-    from app.f1_data import get_season_schedule_short_async
+    from app.f1_data import get_season_schedule_short_async, get_testing_schedule_async
     from app.services.prediction_service import get_prediction_window
     from app.services.schedule_changes import observe, announce
     now = now or utc_now()
@@ -176,14 +176,16 @@ async def refresh_reminder_messages(*, now=None, batch_size=200):
         except Exception:
             logger.exception('Reminder status schedule unavailable for season=%s', season)
             continue
-        schedule = schedule or []
+        schedule = (schedule or []) + await get_testing_schedule_async(season)
         snapshots = await observe(season, schedule, now)
         for event in schedule:
-            if event.get('is_testing') or not event.get('round'):
+            if not event.get('round') or (event.get('is_testing') and not event.get('testing_day')):
                 continue
             event = await with_published_finish(event, season, now)
             _, deadline = get_prediction_window(event)
             for kind in SESSION_BITS:
+                if event.get("is_testing") and kind != "race":
+                    continue
                 start = parse_utc(event.get(f'{kind}_start_utc'))
                 snapshot = snapshots.get((event['round'], kind))
                 phase, _ = session_phase(event, kind, now)
@@ -279,7 +281,7 @@ async def dispatch_reminder_edit(bot, row, kwargs):
         if phase == "before":
             title = "Start time updated" if metadata.get("language") == "en" else "Время старта изменилось"
             text = f"<b>{title}</b>\n\n{text}"
-        if metadata['for_group'] is False and phase in {"before", "cancelled", "postponed"}:
+        if not event.get("is_testing") and metadata['for_group'] is False and phase in {"before", "cancelled", "postponed"}:
             from app.utils.mini_app_links import mini_app_button
             label = "Weekend schedule" if metadata.get("language") == "en" else "Расписание уик-энда"
             edit_kwargs['reply_markup'] = await mini_app_button(

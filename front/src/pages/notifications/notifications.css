@@ -63,6 +63,7 @@
 .notifications-group-note { margin-bottom: 12px !important; }
 .notifications-warning { margin-top: 8px !important; color: var(--design-scale-medium); font-size: .8125rem; }
 #root .notifications-page summary { display: list-item; align-content: center; min-height: 44px; padding: 4px 0; box-sizing: border-box; color: var(--design-ink); font-size: .8125rem; line-height: 1.5; font-weight: 600; cursor: pointer; overflow-wrap: anywhere; }
+.notification-item > .notification-body + .notification-full { margin-top: 8px; }
 .notification-full .notification-body { padding: 8px 0 16px; }
 .notification-priority { display: block; width: fit-content; max-width: 100%; margin-bottom: 8px; color: var(--design-muted); font-size: .75rem; font-weight: 600; line-height: 1.6; overflow-wrap: anywhere; }
 .notification-priority:is(.priority-low, .priority-medium) { color: var(--design-scale-medium); }

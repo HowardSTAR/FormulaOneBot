@@ -21,9 +21,11 @@ async def observe(season, schedule, now):
 
     snapshots = []
     for event in schedule:
-        if not event.get("round") or event.get("is_testing"):
+        if not event.get("round") or (event.get("is_testing") and not event.get("testing_day")):
             continue
         for kind in SESSION_BITS:
+            if event.get("is_testing") and kind != "race":
+                continue
             start = parse_utc(event.get(f"{kind}_start_utc"))
             phase = session_phase(event, kind, now)[0]
             cancelled = {"cancelled": 1, "postponed": 2}.get(phase, 0)
@@ -123,7 +125,8 @@ async def announce(season, schedule, snapshots, now):
         # Initial publication and corrections to long-finished sessions stay quiet.
         if old_start and max(old_start, new_start or old_start) >= (now - timedelta(hours=3)).timestamp() and row["changed"] >= (now - timedelta(hours=24)).timestamp():
             key = f"schedule-change:{season}:{round_num}:{kind}:v{row['revision']}"
-            path = f"/race-details?season={season}&round={round_num}"
+            testing_day = events[round_num].get("testing_day")
+            path = "/notifications" if testing_day else f"/race-details?season={season}&round={round_num}"
             async with connection() as conn:
                 users = await (await conn.execute(
                     """SELECT u.id,u.telegram_id,u.language,u.timezone,u.notification_channel,
@@ -136,6 +139,8 @@ async def announce(season, schedule, snapshots, now):
                     continue
                 en = user["language"] == "en"
                 label = SESSION_LABELS[kind][int(en)]
+                if testing_day:
+                    label = "Pre-season testing" if en else "Предсезонные тесты"
                 status = {
                     0: ("new start time", "новое время старта"),
                     1: ("cancelled", "отмена"),
@@ -143,6 +148,8 @@ async def announce(season, schedule, snapshots, now):
                 }[row["cancelled"]][int(not en)]
                 title = f"{label} · {status}"
                 event_name = html.escape(str(events[round_num].get("event_name") or "Grand Prix"))
+                if testing_day and not en:
+                    event_name = f"День {testing_day}"
                 body = f"<b>{title}</b>\n{event_name}"
                 if row["cancelled"] == 2:
                     body += "\n" + ("New start time to be confirmed." if en else "Новое время старта уточняется.")
@@ -155,7 +162,8 @@ async def announce(season, schedule, snapshots, now):
                     await queued_message(None, user["telegram_id"], body, delivery_key=key,
                                          expires=row["changed"] + 86400, parse_mode="HTML")
                 if user["inbox"]:
-                    await publish(key, title, body, path, user_id=user["id"], expires=row["changed"] + 86400)
+                    await publish(key, title, body.partition("\n")[2] if testing_day else body, path,
+                                  user_id=user["id"], expires=row["changed"] + 86400)
         async with connection() as conn:
             await conn.execute(
                 """UPDATE session_reminder_schedule SET announced=? WHERE season=? AND round=? AND kind=? AND revision=?""",

@@ -773,6 +773,7 @@ def test_all_result_event_bindings_are_registered():
     from app.utils.notifications import RESULT_NOTIFICATION_HANDLERS
 
     assert set(RESULT_NOTIFICATION_HANDLERS) == {
+        "testing_results",
         "sprint_qualifying_results",
         "sprint_results",
         "qualifying_results",

@@ -46,6 +46,7 @@ import pandas as pd
 
 from app.f1_data import (
     get_season_schedule_short_async,
+    get_testing_schedule_async,
     get_race_results_async,
     get_driver_standings_async,
     get_constructor_standings_async,
@@ -131,6 +132,7 @@ def get_notification_text(
     phase: str | None = None,
     estimated: bool = False,
     language: str = "ru",
+    details_only: bool = False,
 ) -> str:
     """Reminder and in-place lifecycle text; groups omit the absolute time line."""
     if event_kind is None:
@@ -141,6 +143,8 @@ def get_notification_text(
     if testing:
         default_name = "Testing day" if english else "Тестовый день"
     event_name = html.escape(str(race.get('event_name') or default_name))
+    if testing and race.get("testing_day"):
+        event_name = f"Day {race['testing_day']}" if english else f"День {race['testing_day']}"
     dt_key_map = {
         "race": "race_start_utc",
         "quali": "quali_start_utc",
@@ -221,14 +225,16 @@ def get_notification_text(
         time_label = "Started at" if english else "Начало было в"
     time_line = "" if for_group else f"⏰ {time_label} {local_time}\n"
     schedule_note = ("Status based on the schedule.\n" if english else "Статус по расписанию.\n") if estimated else ""
+    if testing and phase == "before":
+        schedule_note = "Provisional time from OpenF1.\n" if english else "Предварительное время по расписанию OpenF1.\n"
     from app.services.championship import notification_text
     title_note = ""
     if phase == "before" and not testing and event_kind in {"race", "sprint"}:
         title_note = notification_text(race.get('championship') or {}, language=language)
     track_label, date_label = ("Circuit", "Date") if english else ("Трасса", "Дата")
-    return (f"{heading}\n\n{event_line}\n"
-            f"📍 {track_label}: {html.escape(str(race.get('location') or ''))}\n"
-            f"📅 {date_label}: {start_date_str}\n{time_line}{schedule_note}{title_note}")
+    details = (f"📍 {track_label}: {html.escape(str(race.get('location') or ''))}\n"
+               f"📅 {date_label}: {start_date_str}\n{time_line}{schedule_note}{title_note}")
+    return details if details_only else f"{heading}\n\n{event_line}\n{details}"
 
 
 async def get_users_with_settings(notifications_only: bool = False):
@@ -276,6 +282,7 @@ async def check_and_send_notifications(bot: Bot):
     now = datetime.now(timezone.utc)
     season = now.year
     schedule = await get_season_schedule_short_async(season) or []
+    schedule = schedule + await get_testing_schedule_async(season)
     upcoming_events = []
     for event in schedule:
         if event.get("is_cancelled"):
@@ -341,7 +348,7 @@ async def check_and_send_notifications(bot: Bot):
                 extra = {"reply_markup": await mini_app_button(
                     bot, "Weekend schedule" if language == "en" else "Расписание уик-энда",
                     "/race-details", season=season, round=round_num,
-                )} if round_num else {}
+                )} if round_num and not race.get("is_testing") else {}
                 if round_num and forecast_kind(race, start, event_kind, notify_min):
                     extra["_forecast_deadline"] = [season, round_num]
                 if race.get('championship', {}).get('drivers') or race.get('championship', {}).get('constructors'):
@@ -908,8 +915,63 @@ def race_results_ready(event, now):
 
 
 def _latest_finished_race(schedule, now):
-    return max((event for event in schedule or [] if race_results_ready(event, now)),
+    return max((event for event in schedule or [] if not event.get("is_testing") and race_results_ready(event, now)),
                key=lambda event: int(event.get("round") or 0), default=None)
+
+
+async def check_and_notify_testing(bot: Bot):
+    """Retry each test day independently without touching the GP round watermark."""
+    from app.services.telegram_outbox import connection, enqueue
+
+    now = datetime.now(timezone.utc)
+    for event in await get_testing_schedule_async(now.year):
+        end = datetime.fromisoformat(event["race_end_utc"])
+        if event["is_cancelled"] or not end <= now < end + RESULT_RECOVERY_WINDOW:
+            continue
+        day = event["testing_day"]
+        key = f"testing:{now.year}:{event['meeting_key']}:{day}"
+        async with connection() as conn:
+            saved = await (await conn.execute(
+                """SELECT b.text,b.created,w.event_key AS web_key,
+                          EXISTS(SELECT 1 FROM web_notification_members WHERE joined_at<=b.created) AS audience
+                   FROM telegram_delivery_batches b
+                   LEFT JOIN web_notification_events w USING(event_key) WHERE b.event_key=?""", (key,)
+            )).fetchone()
+        title = f"🧪 Итоги предсезонных тестов · День {day}"
+        en_title = f"🧪 Pre-season testing results · Day {day}"
+        if saved:
+            if saved["web_key"] or not saved["audience"]:
+                continue
+            # Only the heading is localized. Reuse the exact location and podium sent to Telegram.
+            body = saved["text"].partition("\n")[2]
+            published = saved["created"]
+        else:
+            results, _ = await get_testing_results_async(now.year, day)
+            if len(results) < 3:
+                continue
+            podium = "\n".join(
+                f"{medal} {row.Abbreviation} · {_format_session_value(row.Time)}"
+                for medal, row in zip(("🥇", "🥈", "🥉"), results.itertuples())
+            )
+            location = html.escape(event["location"])
+            body = f"📍 {location}\n\n{podium}"
+            text = f"<b>{title}</b>\n{body}"
+            english = f"<b>{en_title}</b>\n{body}"
+            visible, hidden = [], []
+            for user in await _subscribers(key):
+                (hidden if len(user) > 5 and user[5] else visible).append(user)
+            visible.extend((chat, GROUP_TIMEZONE) for chat in await get_all_group_chats() or [])
+            expires = (end + RESULT_RECOVERY_WINDOW).timestamp()
+            async with connection() as conn:
+                await conn.execute("BEGIN IMMEDIATE")
+                await enqueue(key, text, None, visible, expires, english=(english, None), transaction=conn)
+                if hidden:
+                    spoiler = f"<tg-spoiler>{podium}</tg-spoiler>"
+                    await enqueue(key + ":spoiler", text.replace(podium, spoiler), None, hidden, expires,
+                                  english=(english.replace(podium, spoiler), None), transaction=conn)
+                await conn.commit()
+            published = now.timestamp()
+        await publish_web(key, title, body, "/notifications", english=(en_title, body), published_at=published)
 
 
 async def check_and_send_results(bot: Bot):
@@ -921,55 +983,6 @@ async def check_and_send_results(bot: Bot):
         return
     round_num = finished_event["round"]
     if last_notified and last_notified >= round_num:
-        return
-
-    # === ЛОГИКА ДЛЯ ТЕСТОВ ===
-    if finished_event.get("is_testing"):
-        # Для тестов рассылаем ТОП-3 всем
-        logger.info(f"🧪 Checking testing results for {finished_event['event_name']}...")
-        df, day_name = await get_testing_results_async(season, round_num)
-
-        if df.empty: return
-
-        # Формируем текст Топ-3
-        top3 = df.head(3)
-        lines = []
-        for i, row in top3.iterrows():
-            driver = row.get('Abbreviation', '???')
-            time = str(row.get('Time', '-'))
-            if "days" in time: time = time.split("days")[-1].strip()
-            if "." in time: time = time[:-3]
-
-            medal = ["🥇", "🥈", "🥉"][i] if i < 3 else ""
-            lines.append(f"{medal} {driver}: {time}")
-
-        def testing_text():
-            return bot_text("🧪 Итоги тестов: {{0}}\n{{1}}\n\n{{2}}\n\n📊 Подробности: /next_race",
-                            bot_text(day_name), finished_event['event_name'], "\n".join(lines))
-
-        # Рассылаем всем с включёнными уведомлениями + в группы
-        users = await _subscribers("testing:")
-        group_chats = await get_all_group_chats()
-        queued_count = 0
-        for user in users:
-            tz = user[1] or "Europe/Moscow"
-            quiet = is_quiet_hours(tz)
-            with bot_locale(recipient_language(user)):
-                text = testing_text()
-            if await safe_send_message(bot, user[0], text, disable_notification=quiet, delivery_key=f'testing:{season}:{round_num}'):
-                queued_count += 1
-            await asyncio.sleep(0.05)
-        for chat_id in group_chats:
-            with bot_locale("ru"):
-                text = testing_text()
-            if await safe_send_message(bot, chat_id, text, disable_notification=is_quiet_hours(GROUP_TIMEZONE), delivery_key=f'testing:{season}:{round_num}'):
-                queued_count += 1
-            await asyncio.sleep(0.05)
-
-        if queued_count == len(users) + len(group_chats):
-            await set_last_notified_round(season, round_num)
-        else:
-            logger.warning(f"⚠️ Testing results enqueue failed for round {round_num}, will retry.")
         return
 
     # === ЛОГИКА ДЛЯ ГОНОК: картинка + текст по избранным под спойлером ===
@@ -1510,6 +1523,7 @@ async def check_and_notify_sprint(bot: Bot) -> bool:
 
 
 RESULT_NOTIFICATION_HANDLERS = {
+    "testing_results": "check_and_notify_testing",
     "sprint_qualifying_results": "check_and_notify_sprint_quali",
     "sprint_results": "check_and_notify_sprint",
     "qualifying_results": "check_and_notify_quali",

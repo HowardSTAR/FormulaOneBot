@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 
 
 from app.db import db
+from app.services.companion import delivery_allowed
 from app.services.prediction_notifications import prediction_results_message
 from app.services.telegram_outbox import store_english_text
 from app.utils.localized_text import bot_locale, bot_text
@@ -60,7 +61,7 @@ async def snapshot(conn, season, round_num):
     with bot_locale("en"):
         english_top = [{**row, 'display_name': saved['display_name'] or f"Participant #{row['user_id']}"}
                        for row, saved in zip(top, rows)]
-        _, english_text = prediction_results_message(
+        english_title, english_text = prediction_results_message(
             {**event, 'event_name': f"{actual['event_name']} · {season}, round {round_num}"},
             english_top, provisional=provisional,
         )
@@ -71,7 +72,7 @@ async def snapshot(conn, season, round_num):
     fingerprint = hashlib.sha256(json.dumps(version, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
     return {'season': season, 'round': round_num, 'event_name': actual['event_name'],
             'fingerprint': fingerprint, 'title': title, 'text': text,
-            'english_text': english_text,
+            'english_title': english_title, 'english_text': english_text,
             'body': html.unescape(re.sub(r'<[^>]*>', '', text)),
             'provisional': provisional, 'participants': len(rows)}
 
@@ -80,14 +81,25 @@ def event_key(result):
     return f"prediction:results-manual:{result['season']}:{result['round']}:{result['fingerprint']}"
 
 
-async def recipients(conn):
-    telegram = await (await conn.execute(
-        'SELECT telegram_id,timezone FROM users WHERE telegram_id IS NOT NULL AND archived_at IS NULL',
+async def recipients(conn, result):
+    """Preview and confirmation use the same stage, topic and channel rules."""
+    key = event_key(result)
+    users = await (await conn.execute(
+        '''SELECT u.id,u.telegram_id,u.timezone,u.language,u.notification_topics,u.notification_channel,
+                  m.user_id AS inbox,b.telegram_id AS blocked
+           FROM race_predictions r JOIN users u ON u.id=r.user_id
+           LEFT JOIN web_notification_members m ON m.user_id=u.id
+           LEFT JOIN telegram_blocks b ON b.telegram_id=u.telegram_id
+           WHERE r.season=? AND r.round=? AND u.archived_at IS NULL''',
+        (result['season'], result['round']),
     )).fetchall()
-    web = await (await conn.execute(
-        '''SELECT m.user_id FROM web_notification_members m JOIN users u ON u.id=m.user_id
-           WHERE u.archived_at IS NULL''',
-    )).fetchall()
+    telegram, web = [], []
+    for user in users:
+        if (user['telegram_id'] and not user['blocked']
+                and await delivery_allowed(conn, user, key, 'telegram', submitted=True)):
+            telegram.append(user)
+        if user['inbox'] and await delivery_allowed(conn, user, key, 'inbox', submitted=True):
+            web.append((user, await delivery_allowed(conn, user, key, 'web', submitted=True)))
     return telegram, web
 
 
@@ -105,6 +117,7 @@ async def preview(season, round_num):
     async with connection() as conn:
         await conn.execute('BEGIN')
         result = await snapshot(conn, season, round_num)
+        result.pop('english_title')
         result.pop('english_text')
         key = event_key(result)
         sent = await (await conn.execute(
@@ -113,7 +126,7 @@ async def preview(season, round_num):
         if sent:
             audience = await counts(conn, key)
         else:
-            telegram, web = await recipients(conn)
+            telegram, web = await recipients(conn, result)
             audience = {'telegram': len(telegram), 'web': len(web)}
         return {**result, 'recipients': audience, 'already_sent': bool(sent)}
 
@@ -139,7 +152,7 @@ async def send(season, round_num, fingerprint, actor_id):
         )).fetchone()
         if sent:
             return {'recipients': await counts(conn, key), 'already_sent': True}
-        telegram, web = await recipients(conn)
+        telegram, web = await recipients(conn, result)
         if not telegram and not web:
             raise ValueError('Нет доступных получателей в Telegram и вебе.')
         # Both channels and audit commit together into the existing durable queues.
@@ -155,16 +168,21 @@ async def send(season, round_num, fingerprint, actor_id):
             [(key, user['telegram_id'], user['timezone'] or 'Europe/Moscow', now) for user in telegram],
         )
         await conn.execute('INSERT INTO web_notification_events VALUES(?,?)', (key, now))
-        for user in web:
+        english_body = html.unescape(re.sub(r'<[^>]*>', '', result['english_text']))
+        for user, push in web:
+            english = user['language'] == 'en'
             notification = await conn.execute(
                 'INSERT INTO web_notifications(user_id,event_key,title,body,url,created_at) VALUES(?,?,?,?,?,?)',
-                (user['user_id'], key, result['title'], result['body'],
+                (user['id'], key, result['english_title'] if english else result['title'],
+                 english_body if english else result['body'],
                  web_url, now),
             )
+            if not push:
+                continue
             await conn.execute(
                 '''INSERT INTO web_push_outbox(notification_id,subscription_id,next_attempt)
                    SELECT ?,id,? FROM web_push_subscriptions WHERE user_id=?''',
-                (notification.lastrowid, now, user['user_id']),
+                (notification.lastrowid, now, user['id']),
             )
         audience = {'telegram': len(telegram), 'web': len(web)}
         await conn.execute(

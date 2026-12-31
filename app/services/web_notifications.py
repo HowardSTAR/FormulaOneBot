@@ -280,7 +280,7 @@ async def classification(season, round_num, title, route, rows, *, english_title
 async def poll_web_notifications(*, not_before: float):
     """Web-only accounts get the same upcoming-session reminder text and preferences."""
     from datetime import datetime, timezone
-    from app.f1_data import get_season_schedule_short_async
+    from app.f1_data import get_season_schedule_short_async, get_testing_schedule_async
     from app.utils.notifications import get_notification_text
     from app.services.schedule_changes import observe, reminder_key
     from app.services.reminder_status import session_phase
@@ -291,6 +291,7 @@ async def poll_web_notifications(*, not_before: float):
     season = datetime.now(timezone.utc).year
     try:
         schedule = await get_season_schedule_short_async(season) or []
+        schedule = schedule + await get_testing_schedule_async(season)
         snapshots = await observe(season, schedule, datetime.fromtimestamp(now, timezone.utc))
     finally:
         # Check pending alerts against this poll's revisions. An offline calendar
@@ -331,11 +332,21 @@ async def poll_web_notifications(*, not_before: float):
                     due = start.timestamp() - minutes * 60
                     if due < user["joined_at"]:
                         continue
-                    if display_event is None and kind in {'race', 'sprint'}:
+                    if display_event is None and kind in {'race', 'sprint'} and not event.get("is_testing"):
                         from app.services.championship import enrich_event
                         display_event = await enrich_event(event, season, phase='race' if kind == 'race' else 'weekend', schedule=schedule)
                     language = user["language"] or "ru"
-                    text = get_notification_text(display_event or event,user["timezone"] or "Europe/Moscow",(start.timestamp()-now)/60,event_kind=kind,language=language)
+                    # The inbox renders the test day in its title and maintains a live countdown.
+                    text = get_notification_text(display_event or event, user["timezone"] or "Europe/Moscow",
+                                                 (start.timestamp()-now)/60, event_kind=kind, language=language,
+                                                 details_only=bool(event.get("testing_day")))
                     key = reminder_key(season, event["round"], kind, minutes, snapshots.get((event["round"], kind)))
-                    await publish_safely(key, "Session starting soon" if language == "en" else "Скоро сессия", text,
-                        f"/race-details?season={season}&round={event['round']}", user_id=user["id"], expires=start.timestamp(), forecast=forecast_kind(event, start, kind, minutes))
+                    title = "Session starting soon" if language == "en" else "Скоро сессия"
+                    url = f"/race-details?season={season}&round={event['round']}"
+                    if event.get("is_testing"):
+                        title = "Pre-season testing" if language == "en" else "Предсезонные тесты"
+                        url = "/notifications"
+                        if day := event.get("testing_day"):
+                            title += f" · Day {day}" if language == "en" else f" · День {day}"
+                    await publish_safely(key, title, text, url, user_id=user["id"], expires=start.timestamp(),
+                                         forecast=forecast_kind(event, start, kind, minutes))

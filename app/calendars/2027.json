@@ -3,6 +3,19 @@
   "version": 1,
   "verified": "2026-12-12",
   "calendar": "https://www.formula1.com/en/racing/2027",
+  "testing": {
+    "calendar": "https://www.formula1.com/en/racing/2027/pre-season-testing",
+    "timing_source": "https://api.openf1.org/v1/sessions?meeting_key=1309",
+    "meeting_key": 1309,
+    "location": "Sakhir",
+    "timezone": "Asia/Bahrain",
+    "days": [
+      {"day": 1, "session_key": 92713091, "date_start": "2027-02-24T04:00:00+00:00", "date_end": "2027-02-24T12:00:00+00:00"},
+      {"day": 2, "session_key": 92713092, "date_start": "2027-02-25T04:00:00+00:00", "date_end": "2027-02-25T12:00:00+00:00"},
+      {"day": 3, "session_key": 92713093, "date_start": "2027-02-26T04:00:00+00:00", "date_end": "2027-02-26T12:00:00+00:00"},
+      {"day": 4, "session_key": 92713094, "date_start": "2027-02-27T04:00:00+00:00", "date_end": "2027-02-27T12:00:00+00:00"}
+    ]
+  },
   "timetable": "https://www.fia.com/events/fia-formula-one-world-championship/season-2027/2027-fia-formula-1-start-times",
   "timetable_sha256": "695a5281978d8a3e5f567549f029ad875abeddafe1d0327717f28fa8fe3171e4",
   "events": [

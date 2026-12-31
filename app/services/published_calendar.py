@@ -6,6 +6,7 @@ import os
 from datetime import datetime, timezone
 from functools import lru_cache
 from pathlib import Path
+from zoneinfo import ZoneInfo
 from tempfile import NamedTemporaryFile
 
 import aiohttp
@@ -43,6 +44,9 @@ def calendar(year):
     try:
         stored = json.loads(snapshot_path(year).read_text(encoding="utf-8"))
         if stored["version"] == seed["version"] and stored["season"] == year:
+            # Keep GP revisions when upgrading a snapshot written before testing support.
+            if "testing" in seed:
+                stored.setdefault("testing", seed["testing"])
             return stored
     except FileNotFoundError:
         pass
@@ -54,6 +58,53 @@ def calendar(year):
 def sessions(event):
     return [{"name": name, "utc_iso": start} for name, start in event["sessions"].items()
             if name not in event.get("cancelled", ())]
+
+
+def testing_days(data):
+    """Notification-only dates. Negative IDs never enter the GP calendar or its watermarks."""
+    testing = data.get("testing")
+    if not testing:
+        return []
+    return [
+        dict(round=-day["day"], testing_day=day["day"], is_testing=True,
+             event_name=f"Day {day['day']}", location=testing["location"],
+             meeting_key=testing["meeting_key"], session_key=day["session_key"],
+             race_start_utc=day["date_start"], race_end_utc=day["date_end"],
+             is_cancelled=day.get("is_cancelled", False))
+        for day in testing["days"]
+    ]
+
+
+def _update_testing(testing, rows, year):
+    # OpenF1 can replace the provisional session keys. Match by meeting and day.
+    zone = ZoneInfo(testing["timezone"])
+    days = []
+    for old in testing["days"]:
+        matches = [r for r in rows if r.get("meeting_key") == testing["meeting_key"]
+                   and r.get("session_name") == f"Day {old['day']}" and r.get("year") == year]
+        days.append(old)
+        if len(matches) != 1:
+            continue
+        row = matches[0]
+        if row.get("is_cancelled") is True:
+            days[-1] = {**old, "is_cancelled": True}
+            continue
+        try:
+            start = datetime.fromisoformat(row["date_start"])
+            end = datetime.fromisoformat(row["date_end"])
+            key = row["session_key"]
+            if (row.get("is_cancelled") is not False or type(key) is not int or key <= 0
+                    or not start.tzinfo or not end.tzinfo or end <= start
+                    or start.astimezone(zone).date() != datetime.fromisoformat(old["date_start"]).astimezone(zone).date()
+                    or end.astimezone(zone).date() != start.astimezone(zone).date()):
+                continue
+        except (KeyError, TypeError, ValueError):
+            continue
+        days[-1] = dict(day=old["day"], session_key=key, date_start=start.astimezone(timezone.utc).isoformat(),
+                        date_end=end.astimezone(timezone.utc).isoformat())
+    if len({day["session_key"] for day in days}) != len(days):
+        return testing
+    return {**testing, "days": days}
 
 
 def races(data):
@@ -91,7 +142,7 @@ def reconcile(previous, rows, now):
         raise ValueError("Empty calendar")
     for row in rows:
         if row["session_name"] not in KINDS:
-            continue  # OpenF1 also returns testing days.
+            continue  # Testing has its own schedule and no championship round.
         key = (row["meeting_key"], row["session_name"])
         if key in source or row["year"] != year or type(row["is_cancelled"]) is not bool:
             raise ValueError("Duplicate or invalid session")
@@ -127,7 +178,10 @@ def reconcile(previous, rows, now):
         events.append({**base, "sessions": times, "cancelled": cancelled})
     if source:
         raise ValueError("Unexpected sessions")
-    return {**previous, "events": events, "synced_at": now.isoformat()}
+    updated = {**previous, "events": events, "synced_at": now.isoformat()}
+    if previous.get("testing"):
+        updated["testing"] = _update_testing(previous["testing"], rows, year)
+    return updated
 
 
 def publish(data):
@@ -158,9 +212,9 @@ async def sync_year(http, year, now):
 
     from app.services.schedule_changes import announce, observe
     # Establish the old revision even on the first worker run.
-    await observe(year, races(previous), now)
+    await observe(year, races(previous) + testing_days(previous), now)
     await asyncio.to_thread(publish, updated)
-    schedule = races(updated)
+    schedule = races(updated) + testing_days(updated)
     snapshots = await observe(year, schedule, now)
     if year > now.year:
         await announce(year, schedule, snapshots, now)
