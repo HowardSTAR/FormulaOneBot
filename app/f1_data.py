@@ -945,11 +945,8 @@ async def _openf1_get(path: str, *, status_sink: dict | None = None, **params) -
         # На локальных Python-сборках системная цепочка CA часто не видит
         # сертификат OpenF1. Используем общий клиент с certifi, как для
         # остальных внешних источников проекта.
-        access_token = (
-            os.getenv("OPENF1_ACCESS_TOKEN")
-            or os.getenv("OPENF1_API_KEY")
-            or ""
-        ).strip()
+        from app.services import openf1_auth
+        access_token = await openf1_auth.access_token()
         headers = {"Authorization": f"Bearer {access_token}"} if access_token else None
         async with _profile_http_session() as session:
             async with budgeted_get(
@@ -962,6 +959,7 @@ async def _openf1_get(path: str, *, status_sink: dict | None = None, **params) -
                     if status_sink is not None:
                         status_sink["http_status"] = resp.status
                     if resp.status == 401:
+                        openf1_auth.invalidate(access_token)
                         logger.info(
                             "OpenF1 %s requires authentication while a live session is active",
                             path,

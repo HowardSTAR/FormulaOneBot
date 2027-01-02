@@ -222,7 +222,9 @@ async def require_current(conn):
     row = await (await conn.execute("""
         SELECT max(version),to_regclass('delivery_payloads'),to_regclass('tt_ledger'),
                to_regclass('admin_error_incidents'),to_regclass('tt_bets'),to_regclass('tt_bet_config'),
-               to_regclass('tt_odds'),to_regclass('prediction_drafts') FROM schema_migrations
+               to_regclass('tt_odds'),to_regclass('prediction_drafts'),
+               to_regclass('live_timing_cache'),
+               to_regclass('live_telemetry_cache') FROM schema_migrations
     """)).fetchone()
     if row[0] not in SUPPORTED_VERSIONS or not all(row[1:]):
         raise RuntimeError('PostgreSQL schema migration required')

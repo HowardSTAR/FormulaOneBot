@@ -28,6 +28,11 @@ struct AppShell: View {
                 NavigationStack {
                     List {
                         Section("Гонки") {
+                            NavigationLink {
+                                TimingRoot(baseURL: baseURL)
+                            } label: {
+                                Label("Лайв-тайминг", systemImage: "stopwatch")
+                            }
                             Button("Уик-энд", systemImage: "flag.checkered") { tab = 1 }.frame(minHeight: 44)
                         }
                         Section("Оформление") {

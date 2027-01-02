@@ -51,7 +51,9 @@ async def upcoming_for_settings():
     now = datetime.now(timezone.utc)
     schedule = await get_season_schedule_short_async(now.year) or []
     if now.month == 12 and not any(upcoming_sessions(schedule, now)):
-        schedule = await get_season_schedule_short_async(now.year + 1) or []
+        # A season finale is still on track after the last scheduled start.
+        if not any(session_phase(event, kind, now)[0] == "live" for event in schedule for kind in SESSION_LABELS):
+            schedule = await get_season_schedule_short_async(now.year + 1) or schedule
     return now, schedule
 
 
@@ -121,3 +123,42 @@ async def telegram_deadline_guard(conn, row, user, now):
     if now < wait_until:
         return "retry", "waiting_for_session_reminder", None, wait_until
     return None
+
+
+async def session_timeline():
+    from app.f1_data import get_testing_schedule_async
+    from app.services.reminder_status import STATUS_KEYS, parse_utc, session_phase
+    from app.session_duration import SESSION_MINUTES
+
+    now, schedule = await upcoming_for_settings()
+    events = list(schedule)
+    for year in {now.year, *(int(e["season"]) for e in events if e.get("season"))}:
+        events.extend(await get_testing_schedule_async(year))
+    sessions = {}
+    for event in events:
+        if not event.get("round"):
+            continue
+        testing = bool(event.get("is_testing"))
+        for kind in (("race",) if testing else SESSION_LABELS):
+            phase, _ = session_phase(event, kind, now)
+            if phase not in {"before", "live"}:
+                continue
+            start = parse_utc(event.get(f"{kind}_start_utc"))
+            if start is None:
+                continue
+            end = parse_utc(event.get(f"{kind}_end_utc"))
+            if not end or end <= start:
+                end = start + timedelta(minutes=SESSION_MINUTES[kind])
+            if end <= now:
+                end = now + timedelta(minutes=15)  # Explicitly still in progress.
+            season = int(event.get("season") or start.year)
+            number = int(event["round"])
+            status = str(event.get(STATUS_KEYS.get(kind, f"{kind}_status")) or "").lower().strip()
+            sessions[season, number, kind] = {
+                "season": season, "round": number,
+                "event": "Предсезонные тесты" if testing else event.get("event_name") or f"Этап {number}",
+                "kind": kind, "label": f"Тесты · День {abs(number)}" if testing else SESSION_LABELS[kind][0],
+                "start": int(start.timestamp()), "end": int(end.timestamp()),
+                "confirmed_live": phase == "live" and status in {"live", "running", "in_progress"},
+            }
+    return {"sessions": sorted(sessions.values(), key=lambda s: s["start"]), "available": bool(events)}

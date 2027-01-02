@@ -63,6 +63,37 @@ def dialog(db_session, monkeypatch):
     return SimpleNamespace(send=send, methods=methods, state=state)
 
 
+async def test_telemetry_opens_selected_car_in_private_mini_app(dialog, monkeypatch):
+    frame = {"status": "live", "session": {"season": 2027, "round": 3}, "server_time": 1800000000000,
+             "drivers": [{"number": 4, "position": 2, "code": "NOR", "name": "Lando Norris",
+                          "data": [[1799999994000, 287, 7, 11100, 99, 0, 10],
+                                   [1799999999000, 305, 8, 11130, 95, 0, 10]]}]}
+    monkeypatch.setattr(races, "current_telemetry", AsyncMock(return_value=frame))
+    result = await dialog.send("/telemetry nor")
+    assert "287 км/ч" in result.text and "P2" in result.text and "DRS открыта" in result.text
+    link = result.reply_markup.inline_keyboard[0][0].web_app.url
+    assert "/next-race?" in link and "view=telemetry" in link and "driver=4" in link
+    assert (await dialog.send("/telemetry 4", group=True)).reply_markup is None
+    assert "укажите код" in (await dialog.send("/telemetry VER")).text
+
+
+async def test_live_command_refreshes_shared_snapshot(dialog, monkeypatch):
+    session = {"event": "Сузука", "kind": "race"}
+    fetch = AsyncMock(side_effect=[
+        {"session": session, "status": "waiting", "drivers": []},
+        {"session": session, "status": "live", "lap": 18,
+         "drivers": [{"position": 1, "code": "NOR", "best": 75.1, "gap": None}]},
+    ])
+    monkeypatch.setattr(races, "current_timing", fetch)
+    message = await dialog.send("/live")
+    assert "Сузука" in message.text
+    button, = message.reply_markup.inline_keyboard[0]
+    await dialog.send(button.callback_data, click=True)
+    edit, = [method for method in dialog.methods if isinstance(method, EditMessageText)]
+    assert "Круг 18" in edit.text and "NOR" in edit.text
+    assert fetch.await_count == 2
+
+
 @pytest.mark.parametrize("section,old_button,heading", [
     ("settings", "settings_race_2026", "Настройки"), ("favorites", "fav_drivers", "Избранное"),
 ])

@@ -15,6 +15,7 @@ import type { NextRaceResponse, SessionItem } from '../../context/HeroDataContex
 import { sessionStart, sortedWeekend, stageSelection, matchesWeekendStage, weekendSession, weekendSessionLink, type StageSelection } from './weekend-model';
 import { WeekendCircuitInfo, WeekendCircuitStats } from './WeekendCircuitInfo';
 import { WeekendSessionResults } from './WeekendSessionResults';
+import { LiveTiming } from './LiveTiming';
 import { useCircuitProfile } from './useCircuitProfile';
 import './weekend.css';
 
@@ -130,6 +131,8 @@ function WeekendContent({ selection }: { selection: Exclude<StageSelection, { ki
       </div>
     </section>
 
+    {!race.is_cancelled && race.season && race.round && <LiveTiming
+      key={`${race.season}:${race.round}`} season={race.season} round={race.round} />}
     <section className="weekend-schedule weekend-panel" aria-labelledby="weekend-schedule-title">
       <header className="weekend-section-head"><div><h2 id="weekend-schedule-title">{translatePage("Расписание сессий")}</h2><p>{formatTimezoneLabel(timezone, interfaceLocale)}{translatePage(" · все даты в вашем часовом поясе")}</p></div>
         {!race.is_cancelled && <CalendarDownload title={race.event_name || translatePage("Этап")} season={race.season ?? 0} round={race.round ?? 0} sessions={sessions} />}

@@ -82,8 +82,8 @@ def weekend_summary(season, event, settings, now):
                     lines.append(f"⏰ {reminder} · {session} · {escape(format_race_time(when.isoformat(), tz))}")
                     action = _label("Изменить", "Edit")
                 top.append(_button(action, f"reminders:{key}"))
-            if phase == "live":
-                other.append(_button(_label("Позиции", "Positions"), f"race_{key}"))
+            if any(session_phase(event, kind, now)[0] == "live" for kind in SESSION_LABELS):
+                other.append(_button(_label("Лайв-тайминг", "Live timing"), "timing_open"))
         if done or session_phase(event, "quali", now)[0] in ("live", "finished"):
             other.insert(0, _button(_label("Квалификация", "Qualifying"), f"quali_{key}"))
     last = [_button(bot_text("❌ Закрыть"), "close_menu")]

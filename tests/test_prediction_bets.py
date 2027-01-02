@@ -174,7 +174,7 @@ async def test_prices_use_exact_positions_and_history(db_session, monkeypatch):
 async def test_upgrade_v12_is_idempotent(monkeypatch):
     import psycopg
 
-    from app.migrations import ADDITIONS, BETS, DDL
+    from app.migrations import ADDITIONS, BETS, DDL, LIVE_TIMING, LIVE_TELEMETRY
     from app.migrate import main
     from app.db import Database
     from app.postgres import dsn
@@ -182,7 +182,7 @@ async def test_upgrade_v12_is_idempotent(monkeypatch):
     def restore_v12(url):
         with psycopg.connect(url) as conn:
             assert conn.execute("SELECT current_schema()").fetchone()[0].startswith("test_")
-            conn.execute(DDL.removesuffix(ADDITIONS + BETS))
+            conn.execute(DDL.removesuffix(ADDITIONS + BETS + LIVE_TIMING + LIVE_TELEMETRY))
             conn.execute("INSERT INTO schema_migrations VALUES(12,1)")
             conn.execute("INSERT INTO tt_policy(rules) VALUES('preserved')")
 
@@ -198,7 +198,7 @@ async def test_upgrade_v12_is_idempotent(monkeypatch):
     await main()
     with psycopg.connect(dsn()) as conn:
         assert conn.execute("SELECT max(version) FROM schema_migrations").fetchone() == (12,)
-        assert conn.execute("SELECT version FROM schema_additions").fetchall() == [(13,)]
+        assert conn.execute("SELECT version FROM schema_additions ORDER BY version").fetchall() == [(13,), (15,), (16,)]
         assert conn.execute("SELECT rules FROM tt_policy").fetchone() == ("preserved",)
         assert conn.execute("SELECT version FROM tt_bet_config").fetchall() == [(1,)]
 

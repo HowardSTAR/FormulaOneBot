@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from aiogram import Router, F
 from aiogram.enums import ChatType
+from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import StatesGroup, State
@@ -39,6 +40,10 @@ from app.services.published_calendar import latest_year
 from app.services.race_report import favorites_text
 from app.services.race_schedule import build_next_race_payload, last_completed_race
 from app.services.reminder_status import parse_utc, session_phase
+from app.services.live_timing import current_timing
+from app.services.live_telemetry import current_reading, current_telemetry, FRESH_MS
+from app.utils.mini_app_links import mini_app_button
+from app.services.session_alerts import SESSION_LABELS
 
 router = Router()
 
@@ -84,6 +89,116 @@ async def _send_next_race_message(message: Message, user_id: int | None, season:
         await message.edit_text(text, reply_markup=kb, parse_mode="HTML")
     else:
         await message.answer(text, reply_markup=kb, parse_mode="HTML")
+
+
+def timing_text(board, favorites=()):
+    en = BOT_LANGUAGE.get() == "en"
+    clock = board.get("session")
+    statuses = {
+        "live": ("В эфире", "Live"), "stale": ("Данные устарели", "Delayed"),
+        "waiting": ("Ждём данные", "Awaiting timing"), "scheduled": ("Следующая сессия", "Up next"),
+        "finished": ("Финиш · предварительно", "Finished · provisional"),
+        "unavailable": ("Тайминг недоступен", "Timing unavailable"),
+        "idle": ("Сейчас нет сессии", "No current session"),
+    }
+    lines = [f"🏁 <b>{statuses[board['status']][en]}</b>"]
+    if clock:
+        lines.append(escape(clock["event"]) + " · " + SESSION_LABELS[clock["kind"]][en])
+        if board["status"] == "scheduled":
+            lines.append(telegram_time(datetime.fromtimestamp(clock["start"], timezone.utc)))
+    if board.get("lap"):
+        lines.append(("Lap " if en else "Круг ") + str(board["lap"]))
+    if board.get("flag"):
+        lines.append(escape(board["flag"]))
+    if board["drivers"]:
+        rows = []
+        for driver in board["drivers"]:
+            code, best = driver["code"], driver["best"]
+            detail = driver["gap"] or "—"
+            if clock["kind"] not in ("race", "sprint") and best:
+                detail = f"{int(best//60)}:{best%60:06.3f}"
+            mark = " ★" if code in favorites else ""
+            rows.append(f"{driver['position']:>2}  {code:<4} {detail:>10}{mark}")
+        lines.append("<pre>" + escape("\n".join(rows)) + "</pre>")
+    if board.get("updated"):
+        lines.append(datetime.fromtimestamp(board["updated"], timezone.utc).strftime("%H:%M:%S UTC · OpenF1"))
+    return "\n".join(lines)
+
+
+async def _map_button(message, session, driver=None):
+    if message.chat.type != ChatType.PRIVATE or not session or not session.get("round"):
+        return None
+    title = "Track map and telemetry" if BOT_LANGUAGE.get() == "en" else "Карта и телеметрия"
+    return await mini_app_button(message.bot, title, "/next-race", season=session["season"],
+                                 round=session["round"], view="telemetry", driver=driver)
+
+
+@router.message(Command("telemetry"))
+async def cmd_telemetry(message: Message):
+    en = BOT_LANGUAGE.get() == "en"
+    args = message.text.split()
+    query = args[1].upper().lstrip("#") if len(args) > 1 else ""
+    frame = await current_telemetry()
+    drivers = frame["drivers"]
+    driver = next((d for d in drivers if not query or query in (d["code"], str(d["number"]))), None)
+    sample = current_reading(frame, driver) if driver else None
+    if driver is None and drivers:
+        text = ("Use /telemetry with a code" if en else "После /telemetry укажите код пилота") + "\n"
+        text += " · ".join(d["code"] for d in drivers)
+    elif not sample:
+        text = "No telemetry available" if en else "Пока нет данных телеметрии"
+    else:
+        at, speed, gear, rpm, throttle, brake, drs = sample
+
+        def display(value):
+            return "—" if value is None else str(value)
+
+        lines = [f'P{driver["position"]} · {driver["code"]} · {driver["name"]}']
+        if frame["status"] != "live" or frame["server_time"] - at > FRESH_MS:
+            lines.append("Delayed data" if en else "Данные устарели")
+        lines.extend([
+            f'{display(speed)} {"km/h" if en else "км/ч"} · {"Gear" if en else "Передача"} {"N" if gear == 0 else display(gear)}',
+            f'{display(rpm)} {"rpm" if en else "об/мин"} · {"Throttle" if en else "Газ"} {display(throttle)}{"%" if throttle is not None else ""}',
+            ("Brake" if en else "Тормоз") + " " + ("—" if brake is None else
+                (("on" if en else "нажат") if brake else ("off" if en else "отпущен"))),
+            datetime.fromtimestamp(at/1000, timezone.utc).strftime("%H:%M:%S UTC · OpenF1"),
+        ])
+        if drs in (0, 1, 8, 10, 12, 14):
+            lines.insert(-1, "DRS " + (("open" if en else "открыта") if drs >= 10 else ("closed" if en else "закрыта")))
+        text = "\n".join(lines)
+    keyboard = await _map_button(message, frame.get("session"), driver["number"] if driver else None)
+    await message.answer(escape(text), reply_markup=keyboard, parse_mode="HTML")
+
+
+async def _send_timing(message, user_id, *, replace=False):
+    favorites = await get_favorite_drivers(user_id) if message.chat.type == ChatType.PRIVATE and user_id else []
+    board = await current_timing()
+    text = timing_text(board, favorites)
+    kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(
+        text="Refresh" if BOT_LANGUAGE.get() == "en" else "Обновить", callback_data="timing_refresh")]])
+    if board["drivers"] and board["status"] != "finished":
+        if extra := await _map_button(message, board.get("session")):
+            kb.inline_keyboard.extend(extra.inline_keyboard)
+    if replace:
+        try:
+            await message.edit_text(text, reply_markup=kb, parse_mode="HTML")
+        except TelegramBadRequest as exc:
+            if "message is not modified" not in str(exc):
+                raise
+    else:
+        await message.answer(text, reply_markup=kb, parse_mode="HTML")
+
+
+@router.message(Command("live"))
+async def cmd_live(message: Message):
+    await _send_timing(message, message.from_user.id if message.from_user else None)
+
+
+@router.callback_query(F.data.in_({"timing_open", "timing_refresh"}))
+async def refresh_live(callback: CallbackQuery):
+    await safe_answer_callback(callback)
+    if isinstance(callback.message, Message):
+        await _send_timing(callback.message, callback.from_user.id, replace=callback.data == "timing_refresh")
 
 
 @router.message(Command("next_race"))

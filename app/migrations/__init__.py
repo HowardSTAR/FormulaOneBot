@@ -19,7 +19,9 @@ ADDITIONS = """
 CREATE TABLE schema_additions (version BIGINT PRIMARY KEY, applied_at DOUBLE PRECISION NOT NULL);
 INSERT INTO schema_additions VALUES (13, extract(epoch FROM now()));
 """
-DDL += ADDITIONS + BETS
+LIVE_TIMING = Path(__file__).with_name("015_live_timing.sql").read_text(encoding="utf-8")
+LIVE_TELEMETRY = Path(__file__).with_name("016_live_telemetry.sql").read_text(encoding="utf-8")
+DDL += ADDITIONS + BETS + LIVE_TIMING + LIVE_TELEMETRY
 TABLES = tuple(re.findall(r"^CREATE TABLE (\w+)", DDL, re.M))
 
 
@@ -55,10 +57,12 @@ def upgrade(url: str):
         version = conn.execute("SELECT max(version) FROM schema_migrations").fetchone()[0]
         if version not in SUPPORTED_VERSIONS:
             raise RuntimeError("Expected PostgreSQL schema version 12 or 13")
-        if version == 13:
-            return
         if conn.execute("SELECT to_regclass('schema_additions')").fetchone()[0]:
             if not conn.execute("SELECT 1 FROM schema_additions WHERE version=13").fetchone():
                 raise RuntimeError("Missing betting migration record")
-            return
-        conn.execute(ADDITIONS + BETS)
+        else:
+            conn.execute(ADDITIONS if version == 13 else ADDITIONS + BETS)
+        if not conn.execute("SELECT 1 FROM schema_additions WHERE version=15").fetchone():
+            conn.execute(LIVE_TIMING)
+        if not conn.execute("SELECT 1 FROM schema_additions WHERE version=16").fetchone():
+            conn.execute(LIVE_TELEMETRY)

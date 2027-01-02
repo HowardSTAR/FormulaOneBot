@@ -370,6 +370,27 @@ async def api_save_settings(
     return await api_save_account_settings(settings, account_id)
 
 
+@web_app.get("/api/v1/session-timeline")
+async def session_timeline():
+    """Public race clock shared with WidgetKit. Contains no account state."""
+    from app.services.session_alerts import session_timeline as timeline
+    return await timeline()
+
+
+@web_app.get("/api/v1/live-timing")
+async def api_live_timing(response: Response):
+    from app.services.live_timing import current_timing
+    response.headers["Cache-Control"] = "no-store"
+    return await current_timing()
+
+
+@web_app.get("/api/v1/live-telemetry")
+async def api_live_telemetry(response: Response):
+    from app.services.live_telemetry import current_telemetry
+    response.headers["Cache-Control"] = "no-store"
+    return await current_telemetry()
+
+
 @web_app.get("/api/account/reminder-schedule")
 async def api_reminder_schedule(user_id: int = Depends(get_prediction_user_id)):
     from app.services.session_alerts import SESSION_LABELS, upcoming_for_settings, upcoming_sessions
