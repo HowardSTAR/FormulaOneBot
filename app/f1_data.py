@@ -2103,42 +2103,6 @@ async def get_driver_full_name_async(season: int, round_num: int, driver_code: s
     return code_upper
 
 
-# --- ПРОГРЕВ КЭША --- #
-
-async def warmup_cache(season: int | None = None):
-    if season is None:
-        season = datetime.now().year
-
-    logger.info(f"🔥 Starting cache warmup for season {season}...")
-
-    schedule = await get_season_schedule_short_async(season)
-    if not schedule:
-        logger.warning("Warmup failed: Empty schedule.")
-        return
-
-    await get_driver_standings_async(season)
-    await get_constructor_standings_async(season)
-
-    now = datetime.now().date()
-    last_round = None
-    for r in schedule:
-        try:
-            d = _date.fromisoformat(r["date"])
-            if d <= now:
-                last_round = r["round"]
-        except:
-            pass
-
-    if last_round:
-        logger.info(f"🔥 Warming up results for round {last_round}...")
-        await asyncio.gather(
-            get_race_results_async(season, last_round),
-            _get_latest_quali_async(season, limit=100)
-        )
-
-    logger.info("✅ Cache warmup finished.")
-
-
 # --- КАРТОЧКА ПИЛОТА --- #
 async def _resolve_driver_id(code_or_id: str, season: int) -> str | None:
     """Преобразует code (ALO) в driverId (alonso) через список пилотов сезона или общий список."""
@@ -3211,7 +3175,7 @@ async def get_constructor_details_async(constructor_id: str, season: int):
             _fetch_constructor_drivers(session, cid, season, constructor_info),
             _fetch_entrant_biography(session, wiki_url),
             _fetch_team_principal(session, wiki_url, constructor_info.get("name", "")),
-            get_constructor_standings_async(season),
+            get_constructor_standings_async(season, None),
         )
 
         # Если season_results пусто — извлечём из career_results

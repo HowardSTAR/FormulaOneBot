@@ -11,7 +11,7 @@ load_dotenv()
 # In seconds after worker startup. Keep the 24h and 6h phases distinct on
 # subsequent days too, and run retention even on workers restarted daily.
 START_OFFSETS = {
-    'backup': 7, 'champions': 83, 'warmup_sessions': 137,
+    'backup': 7, 'champions': 83, 'warmup_sessions': 29,
     'auth_retention': 191, 'delivery_retention': 251, 'pirelli_motorsport': 367,
 }
 
@@ -27,8 +27,8 @@ async def run(*, broadcast_only: bool = False):
 
     from app.config import get_settings
     from app.db import db
-    from app.f1_data import init_redis_cache, close_redis_cache, warmup_cache
-    from app.services import operations
+    from app.f1_data import init_redis_cache, close_redis_cache
+    from app.services import operations, public_stats
     from app.services.published_calendar import sync_calendars
     from app.services.standings_history import refresh_titles
     from app.services.boosty_service import BoostyService
@@ -116,7 +116,7 @@ async def run(*, broadcast_only: bool = False):
                     ('delivery_retention', 86400, prune_payloads, (), {}, False),
                     ('notifications_job', 30, check_and_send_notifications, (bot,), {}, True),
                     ('champions', 3600, refresh_titles, (), {}, True),
-                    ('warmup_sessions', 3600, warmup_cache, (), {}, True),
+                    ('warmup_sessions', public_stats.INTERVAL, public_stats.refresh, (), {}, True),
                     ('web_notifications_job', 30, poll_web_notifications, (), {'not_before': started.timestamp()}, True),
                     ('results_job', 30, results, (), {}, False),
                     ('voting_results_job', 300, check_and_notify_voting_results, (bot,), {'not_before': started}, True),

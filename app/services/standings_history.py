@@ -65,11 +65,14 @@ async def load_history_year(kind: str, season: int) -> list[dict]:
 
 
 async def get_standings_history(kind: str, ids: list[str], start: int, end: int) -> dict:
+    from app.services import public_stats
     series = {identifier: {"id": identifier, "name": identifier, "seasons": []} for identifier in ids}
     years = []
     for season in range(start, end + 1):
         try:
-            rows = await load_history_year(kind, season)
+            rows = await public_stats.read(season, f"history-{kind}")
+            if rows is None:
+                rows = await load_history_year(kind, season)
             status = "available" if rows else "missing"
         except Exception:
             rows, status = [], "unavailable"

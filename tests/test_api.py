@@ -30,6 +30,14 @@ def comparison_sources(monkeypatch):
     return drivers,teams
 
 
+@pytest.fixture
+def unpublished_schedule(monkeypatch):
+    """Exercise the fixture's schedule provider without real calendar or worker files."""
+    from app.api import miniapp_api as api
+    monkeypatch.setattr(api.calendars, "PUBLISHED", ())
+    monkeypatch.setattr(api.public_stats, "read", AsyncMock(return_value=None))
+
+
 @pytest.mark.asyncio
 async def test_api_season_schedule(api_client: AsyncClient):
     """GET /api/season — расписание сезона."""
@@ -58,6 +66,7 @@ async def test_api_season_default_year(api_client: AsyncClient):
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("unpublished_schedule")
 async def test_api_season_completed_only_race_filters_future_rounds(api_client: AsyncClient):
     """GET /api/season?completed_only=1&session_type=race — возвращает только прошедшие этапы гонок."""
     now = datetime.now(timezone.utc)
@@ -78,6 +87,7 @@ async def test_api_season_completed_only_race_filters_future_rounds(api_client: 
             },
         ]
         r = await api_client.get("/api/season", params={"season": now.year, "completed_only": True, "session_type": "race"})
+    m.assert_awaited_once_with(now.year)
     assert r.status_code == 200
     data = r.json()
     assert len(data["races"]) == 1
@@ -85,6 +95,7 @@ async def test_api_season_completed_only_race_filters_future_rounds(api_client: 
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("unpublished_schedule")
 async def test_api_season_completed_only_quali_filters_by_quali_time(api_client: AsyncClient):
     """GET /api/season?completed_only=1&session_type=quali — фильтрует по времени квалификации."""
     now = datetime.now(timezone.utc)
@@ -105,6 +116,7 @@ async def test_api_season_completed_only_quali_filters_by_quali_time(api_client:
             },
         ]
         r = await api_client.get("/api/season", params={"season": now.year, "completed_only": True, "session_type": "quali"})
+    m.assert_awaited_once_with(now.year)
     assert r.status_code == 200
     data = r.json()
     assert len(data["races"]) == 1
@@ -112,6 +124,7 @@ async def test_api_season_completed_only_quali_filters_by_quali_time(api_client:
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("unpublished_schedule")
 @pytest.mark.parametrize("session_type", ["sprint", "sprint_quali"])
 async def test_api_season_sprint_archives_exclude_standard_weekends(
     api_client: AsyncClient,
@@ -147,6 +160,7 @@ async def test_api_season_sprint_archives_exclude_standard_weekends(
         )
 
     assert response.status_code == 200
+    schedule.assert_awaited_once_with(now.year)
     assert [race["round"] for race in response.json()["races"]] == [2]
 
 
@@ -1066,13 +1080,14 @@ async def test_api_latest_practice_falls_back_to_previous_available_round(api_cl
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("unpublished_schedule")
 async def test_api_sprint_results(api_client: AsyncClient):
     """GET /api/sprint-results — результаты последнего спринта."""
     with patch("app.api.miniapp_api.get_season_schedule_short_async", new_callable=AsyncMock) as m:
         m.return_value = [{
             "round": 1,
             "event_name": "Bahrain GP",
-            "date": "2024-03-02",
+            "date": (datetime.now(timezone.utc) - timedelta(days=7)).date().isoformat(),
             "is_sprint_weekend": True,
         }]
         with patch("app.api.miniapp_api.get_sprint_results_async", new_callable=AsyncMock) as m2:
@@ -1084,16 +1099,20 @@ async def test_api_sprint_results(api_client: AsyncClient):
     data = r.json()
     assert "results" in data
     assert data.get("round") == 1
+    m.assert_awaited_once_with(data["season"])
+    m2.assert_awaited_once_with(data["season"], 1)
+    assert data["results"][0]["code"] == "VER"
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("unpublished_schedule")
 async def test_api_sprint_quali_results(api_client: AsyncClient):
     """GET /api/sprint-quali-results — результаты последней спринт-квалификации."""
     with patch("app.api.miniapp_api.get_season_schedule_short_async", new_callable=AsyncMock) as m:
         m.return_value = [{
             "round": 1,
             "event_name": "Bahrain GP",
-            "date": "2024-03-02",
+            "date": (datetime.now(timezone.utc) - timedelta(days=7)).date().isoformat(),
             "is_sprint_weekend": True,
         }]
         with patch("app.api.miniapp_api.get_sprint_quali_results_async", new_callable=AsyncMock) as m2:
@@ -1105,6 +1124,9 @@ async def test_api_sprint_quali_results(api_client: AsyncClient):
     data = r.json()
     assert "results" in data
     assert data.get("round") == 1
+    m.assert_awaited_once_with(data["season"])
+    m2.assert_awaited_once_with(data["season"], 1, limit=100)
+    assert data["results"][0]["driver"] == "VER"
 
 
 @pytest.mark.asyncio

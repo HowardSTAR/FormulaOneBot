@@ -73,7 +73,7 @@ from app.f1_data import (
     set_cached_quali_results,
     get_season_schedule_short,
 )
-from app.services import published_calendar as calendars
+from app.services import public_stats, published_calendar as calendars
 from app.services.classification import confirmed_positions, finite_number, points_confirmed
 from app.services.race_schedule import (
     build_next_race_payload, last_completed_race, latest_started_weekend_round, parse_utc_iso,
@@ -792,7 +792,7 @@ async def api_season(
     if season is None:
         season = datetime.now().year
     snapshot = await asyncio.to_thread(calendars.calendar, season) if season in calendars.PUBLISHED else None
-    races = calendars.races(snapshot) if snapshot else await get_season_schedule_short_async(season)
+    races = calendars.races(snapshot) if snapshot else await public_stats.schedule_for_display(season, get_season_schedule_short_async)
     # Защита от "застывшего" async-кеша расписания (иногда обрезается до первых этапов).
     # Для текущего/будущего сезона при слишком коротком списке пробуем свежий sync-source.
     now_year = datetime.now().year
@@ -1006,6 +1006,15 @@ async def api_weekend_schedule(
     return {"sessions": raw_sessions}
 
 
+async def _public_standings(kind, season, round_number=None):
+    if round_number is None:
+        frame = await public_stats.read(season, kind)
+        if frame is not None:
+            return frame
+    loader = get_driver_standings_async if kind == "drivers" else get_constructor_standings_async
+    return await loader(season, round_number)
+
+
 @web_app.get("/api/drivers")
 async def api_drivers(
         season: Optional[int] = Query(None),
@@ -1016,7 +1025,7 @@ async def api_drivers(
     if season is None:
         season = datetime.now().year
 
-    df = await get_driver_standings_async(season, round_number)
+    df = await _public_standings("drivers", season, round_number)
 
     if df.empty:
         return {"season": season, "round": round_number, "drivers": [], "preseason": False}
@@ -1080,6 +1089,10 @@ async def api_driver_details(
     if did.isdigit() and code_str:
         did = code_str.lower()
 
+    prepared = await public_stats.driver_profile(season, did, code_str)
+    if prepared is not None:
+        return prepared
+
     # Если driverId выглядит как валидный Ergast ID (>3 символов, не число) — используем его напрямую
     # Если driverId короткий (3 символа = code) — resolve через get_driver_details_async
     details = await get_driver_details_async(did or code_str.lower(), season, code_str or None)
@@ -1106,7 +1119,9 @@ async def api_constructor_details(
     cid = (constructorId or "").strip().lower().replace(" ", "_")
     if not cid:
         raise HTTPException(status_code=400, detail="Укажите constructorId")
-    details = await get_constructor_details_async(cid, season)
+    details = await public_stats.read(season, "constructor", cid)
+    if details is None:
+        details = await get_constructor_details_async(cid, season)
     if not details:
         raise HTTPException(status_code=404, detail="Команда не найдена")
     return details
@@ -1122,7 +1137,7 @@ async def api_constructors(
     if season is None:
         season = datetime.now().year
 
-    df = await get_constructor_standings_async(season, round_number)
+    df = await _public_standings("constructors", season, round_number)
 
     if df.empty:
         return {"season": season, "round": round_number, "constructors": [], "preseason": False}
@@ -1510,23 +1525,32 @@ def _unstarted_session(season, event, kind, now):
     return not start or start > now
 
 
-async def _published_top(season: int, round_num: int, session: str, practice: int | None):
-    if session in {"race", "sprint"}:
-        loader = get_sprint_results_async if session == "sprint" else get_race_results_async
-        frame = await loader(season, round_num)
-        if not points_confirmed(frame) or not {"Abbreviation", "Position"}.issubset(frame):
+async def _public_session(season, number, kind, *, prepared_only=False):
+    prepared = await public_stats.read(season, kind, number)
+    if prepared_only or prepared is not None:
+        return prepared
+    if kind == "race":
+        return await get_race_results_async(season, number)
+    if kind == "sprint":
+        return await get_sprint_results_async(season, number)
+    if kind == "quali":
+        return await get_quali_for_round_async(season, number, limit=100)
+    if kind == "sprint_quali":
+        return await get_sprint_quali_results_async(season, number, limit=100)
+    return await get_practice_results_async(season, number, int(kind[-1]), limit=100)
+
+
+def _classification_top(kind, round_num, value):
+    if kind in {"race", "sprint"}:
+        if not points_confirmed(value) or not {"Abbreviation", "Position"}.issubset(value):
             return []
-        positions = confirmed_positions(zip(frame["Position"], frame["Abbreviation"]))
+        positions = confirmed_positions(zip(value["Position"], value["Abbreviation"]))
     else:
-        if session == "quali":
-            matched, rows = await get_quali_for_round_async(season, round_num, limit=100)
+        if kind == "quali":
+            matched, value = value
             if matched != round_num:
                 return []
-        elif session == "sprint-quali":
-            rows = await get_sprint_quali_results_async(season, round_num, limit=100)
-        else:
-            rows = await get_practice_results_async(season, round_num, practice, limit=100)
-        positions = confirmed_positions((row.get("position"), row.get("driver")) for row in rows or [])
+        positions = confirmed_positions((row.get("position"), row.get("driver")) for row in value or [])
     top = []
     for place in (1, 2, 3):
         if place not in positions:
@@ -1541,7 +1565,7 @@ async def _latest_result(season: int):
     remaining = 3
     for year in (season, season - 1):
         candidates = []
-        for event in await get_season_schedule_short_async(year) or []:
+        for event in await public_stats.schedule_for_display(year, get_season_schedule_short_async) or []:
             if not event.get("round") or event.get("is_testing") or event.get("is_cancelled"):
                 continue
             for kind in ("race", "quali", "sprint", "sprint_quali", "practice1", "practice2", "practice3"):
@@ -1554,17 +1578,21 @@ async def _latest_result(season: int):
                 if start and start <= now - timedelta(minutes=60 if practice else 0):
                     slug = "practice" if practice else kind.replace("_", "-")
                     candidates.append((start, event, slug, practice))
-        for _, event, session, practice in sorted(candidates, key=lambda item: item[0], reverse=True):
-            remaining -= 1
-            try:
-                top = await _published_top(year, event["round"], session, practice)
-            except Exception:
-                top = []
-            if top:
-                return {"season": year, "round": event["round"], "session": session, "practice": practice,
-                        "race_name": event.get("event_name"), "top": top}
-            if remaining == 0:
-                break
+        recent = sorted(candidates, key=lambda item: item[0], reverse=True)[:remaining]
+        # While the new session is live, display the last confirmed top three
+        # immediately. Fall back to the providers only on a completely cold cache.
+        for prepared_only in (True, False):
+            for _, event, session, practice in recent:
+                kind = f"practice{practice}" if practice else session.replace("-", "_")
+                try:
+                    value = await _public_session(year, event["round"], kind, prepared_only=prepared_only)
+                    top = _classification_top(kind, event["round"], value) if value is not None else []
+                except Exception:
+                    top = []
+                if top:
+                    return {"season": year, "round": event["round"], "session": session, "practice": practice,
+                            "race_name": event.get("event_name"), "top": top}
+        remaining -= len(recent)
         if remaining == 0:
             break
     return {"season": season, "round": None, "session": None, "practice": None, "race_name": None, "top": []}
@@ -1584,7 +1612,7 @@ async def api_race_results(
     if season is None:
         season = datetime.now().year
 
-    schedule = await get_season_schedule_short_async(season)
+    schedule = await public_stats.schedule_for_display(season, get_season_schedule_short_async)
     if not schedule:
         return {"results": [], "race_info": None, "season": season, "round": round_number}
     try:
@@ -1599,7 +1627,7 @@ async def api_race_results(
         race_info = next((r for r in schedule if r.get("round") == round_num), None)
         if _unstarted_session(season, race_info, "race", now):
             return {"results": [], "race_info": race_info, "season": season, "round": round_num}
-        df = await get_race_results_async(season, round_num)
+        df = await _public_session(season, round_num, "race")
     else:
         for r in schedule:
             if r.get("is_cancelled") or not r.get("race_start_utc"):
@@ -1623,12 +1651,12 @@ async def api_race_results(
         # "Latest" means the newest available classification, even during a new weekend.
         round_num = latest_completed_round
         race_info = next((r for r in schedule if r.get("round") == round_num), None)
-        df = await get_race_results_async(season, round_num)
+        df = await _public_session(season, round_num, "race")
 
         if df is None or df.empty:
             # UX fallback: если у последнего завершенного этапа пусто, ищем ближайший предыдущий с данными.
             for rn in reversed(completed_rounds[:-1]):
-                candidate_df = await get_race_results_async(season, rn)
+                candidate_df = await _public_session(season, rn, "race")
                 if candidate_df is not None and not candidate_df.empty:
                     round_num = rn
                     race_info = next((r for r in schedule if r.get("round") == rn), None)
@@ -1651,7 +1679,7 @@ async def api_race_results(
                 current_round = None
             prev_rounds = [rn for rn in completed_rounds if current_round is None or rn < current_round]
             for rn in reversed(prev_rounds):
-                candidate_df = await get_race_results_async(season, rn)
+                candidate_df = await _public_session(season, rn, "race")
                 if candidate_df is None or candidate_df.empty:
                     continue
                 candidate_results, candidate_incomplete = _build_race_results(candidate_df, fav_drivers, fav_teams)
@@ -1688,7 +1716,7 @@ async def api_sprint_results(
 ):
     if season is None:
         season = datetime.now().year
-    schedule = await get_season_schedule_short_async(season)
+    schedule = await public_stats.schedule_for_display(season, get_season_schedule_short_async)
     if not schedule:
         return {"results": [], "race_info": None, "season": season, "round": None}
 
@@ -1698,7 +1726,7 @@ async def api_sprint_results(
         race_info = next((r for r in schedule if r.get("round") == round_num), None)
         if not _is_sprint_weekend_event(race_info) or _unstarted_session(season, race_info, "sprint", now_utc):
             return {"results": [], "race_info": race_info, "season": season, "round": round_num}
-        df = await get_sprint_results_async(season, round_num)
+        df = await _public_session(season, round_num, "sprint")
         if df is None or df.empty:
             return {"results": [], "race_info": race_info, "season": season, "round": round_num}
     else:
@@ -1728,7 +1756,7 @@ async def api_sprint_results(
         round_num = None
         df = pd.DataFrame()
         for rn in reversed(passed_rounds):
-            sprint_df = await get_sprint_results_async(season, rn)
+            sprint_df = await _public_session(season, rn, "sprint")
             if sprint_df is not None and not sprint_df.empty:
                 round_num = rn
                 df = sprint_df
@@ -1833,7 +1861,7 @@ async def api_practice_results(
 ):
     if season is None:
         season = datetime.now().year
-    schedule = await get_season_schedule_short_async(season)
+    schedule = await public_stats.schedule_for_display(season, get_season_schedule_short_async)
     now_utc = datetime.now(timezone.utc)
 
     event = None
@@ -1875,12 +1903,7 @@ async def api_practice_results(
     ):
         results = []
     else:
-        results = await get_practice_results_async(
-            season,
-            round_number,
-            session_number,
-            limit=100,
-        )
+        results = await _public_session(season, round_number, f"practice{session_number}")
     if is_latest_request and not results:
         previous_events = sorted(
             latest_candidates,
@@ -1897,12 +1920,7 @@ async def api_practice_results(
                 or not _session_has_started(fallback_event, session_number, now_utc)
             ):
                 continue
-            fallback_results = await get_practice_results_async(
-                season,
-                fallback_round,
-                session_number,
-                limit=100,
-            )
+            fallback_results = await _public_session(season, fallback_round, f"practice{session_number}")
             if fallback_results:
                 event = fallback_event
                 round_number = fallback_round
@@ -1957,14 +1975,14 @@ async def api_quali_results(
     if season is None:
         season = datetime.now().year
     now_utc = datetime.now(timezone.utc)
-    schedule = await get_season_schedule_short_async(season)
+    schedule = await public_stats.schedule_for_display(season, get_season_schedule_short_async)
     if round_number is not None:
         round_num = round_number
         event = next((r for r in schedule or [] if r.get("round") == round_num), None)
         if _unstarted_session(season, event, "quali", now_utc):
             return {"results": [], "race_info": event, "season": season, "round": round_num}
         try:
-            round_num, q_results = await get_quali_for_round_async(season, round_number, limit=100)
+            round_num, q_results = await _public_session(season, round_number, "quali")
         except Exception:
             q_results = []
         base_payload = _build_quali_payload(season, round_num, schedule or [], q_results)
@@ -1974,11 +1992,7 @@ async def api_quali_results(
         exact_results: list[dict] = []
         if scheduled_round is not None:
             try:
-                _, exact_results = await get_quali_for_round_async(
-                    season,
-                    scheduled_round,
-                    limit=100,
-                )
+                _, exact_results = await _public_session(season, scheduled_round, "quali")
             except Exception:
                 exact_results = []
 
@@ -2065,7 +2079,7 @@ async def api_sprint_quali_results(
 ):
     if season is None:
         season = datetime.now().year
-    schedule = await get_season_schedule_short_async(season)
+    schedule = await public_stats.schedule_for_display(season, get_season_schedule_short_async)
     if not schedule:
         return {"results": [], "race_info": None, "season": season, "round": None}
 
@@ -2075,7 +2089,7 @@ async def api_sprint_quali_results(
         race_info = next((r for r in schedule if r.get("round") == round_num), None)
         if not _is_sprint_weekend_event(race_info) or _unstarted_session(season, race_info, "sprint_quali", now_utc):
             return {"results": [], "race_info": race_info, "season": season, "round": round_num}
-        sq_results = await get_sprint_quali_results_async(season, round_num, limit=100)
+        sq_results = await _public_session(season, round_num, "sprint_quali")
         if not sq_results:
             return {"results": [], "race_info": race_info, "season": season, "round": round_num}
     else:
@@ -2109,7 +2123,7 @@ async def api_sprint_quali_results(
         round_num = None
         sq_results = []
         for rn in reversed(passed_rounds):
-            data = await get_sprint_quali_results_async(season, rn, limit=100)
+            data = await _public_session(season, rn, "sprint_quali")
             if data:
                 round_num = rn
                 sq_results = data
@@ -2153,7 +2167,7 @@ async def api_race_details(
 
     if not data:
         # Fallback: если FastF1 не отдал event details, пробуем собрать минимум из сезонного расписания.
-        schedule = await get_season_schedule_short_async(season)
+        schedule = await public_stats.schedule_for_display(season, get_season_schedule_short_async)
         race = next((r for r in (schedule or []) if int(r.get("round", 0)) == int(round_number)), None)
         if not race:
             raise HTTPException(status_code=404, detail="Race not found")
@@ -2236,7 +2250,7 @@ async def _comparison_rounds(season: int, *, include_qualifying: bool):
 
 async def _load_comparison_rounds(season: int, *, include_qualifying: bool):
     """Check race availability first. Schedule only the qualifying rounds we can use."""
-    schedule = await get_season_schedule_short_async(season) or []
+    schedule = await public_stats.schedule_for_display(season, get_season_schedule_short_async) or []
     if not schedule:
         return {"error": f"Нет расписания на {season} год"}
     schedule = [r for r in schedule if not r.get("is_cancelled") and not r.get("is_testing") and r.get("round")]
@@ -2256,14 +2270,18 @@ async def _load_comparison_rounds(season: int, *, include_qualifying: bool):
     if not passed:
         return {"error": f"В {season} году ещё не было прошедших гонок для сравнения."}
 
+    published = await public_stats.read_rounds(season, [r["round"] for r in passed], include_qualifying)
     slots = asyncio.Semaphore(3)
 
     async def load(round_num, *, qualifying=False):
+        if not qualifying and round_num in preloaded:
+            return preloaded[round_num]
+        cached = published.get((round_num, "quali" if qualifying else "race"))
+        if cached is not None:
+            return cached
         async with slots:
             if qualifying:
                 return await get_quali_for_round_async(season, round_num, limit=100)
-            if round_num in preloaded:
-                return preloaded[round_num]
             return await get_race_results_async(season, round_num)
 
     races = await asyncio.gather(*(load(r["round"]) for r in passed), return_exceptions=True)
@@ -2327,7 +2345,7 @@ async def _build_driver_comparison(driver_codes: list[str], season: int):
     if "error" in data:
         return data
     # Official totals include sprints and retrospective championship adjustments.
-    standings = await get_driver_standings_async(season, None)
+    standings = await _public_standings("drivers", season)
     if standings is None or standings.empty or standings.attrs.get("preseason"):
         return {"error": "Официальный зачёт недоступен. Попробуйте обновить сравнение позже."}
     totals = {
@@ -2450,7 +2468,7 @@ async def _build_team_comparison(team_names: list[str], season: int):
     data = await _comparison_rounds(season, include_qualifying=False)
     if "error" in data:
         return data
-    standings = await get_constructor_standings_async(season, None)
+    standings = await _public_standings("constructors", season)
     if standings is None or standings.empty or standings.attrs.get("preseason"):
         return {"error": "Официальный зачёт команд недоступен. Попробуйте позже."}
     totals, histories = {}, {}

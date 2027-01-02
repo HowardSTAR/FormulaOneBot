@@ -504,11 +504,12 @@ async def _refresh_profiles(season: int | None = None) -> None:
 
 async def get_profile(season: int, round_num: int) -> dict:
     from app.f1_data import get_season_schedule_short_async
-    schedule = await get_season_schedule_short_async(season)
+    from app.services.public_stats import schedule_for_display
+    schedule = await schedule_for_display(season, get_season_schedule_short_async)
     if not schedule:
         raise RuntimeError('Circuit calendar is temporarily unavailable')
     event = next((e for e in schedule if e['round'] == round_num), None)
-    data = read_snapshot()
+    data = await asyncio.to_thread(read_snapshot)
     profile = data['stages'].get(f'{season}:{round_num}')
     if not event or not profile or profile.get('eventName') != event['event_name'] or _state(profile) == 'empty':
         return {'status': 'unavailable', 'dataStatus': 'empty', 'season': season, 'round': round_num, 'profile': None}
