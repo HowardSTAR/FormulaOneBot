@@ -73,11 +73,12 @@ async def build_next_race_payload(season: int | None = None, user_id: int | None
     Возвращает инфу о ближайшей гонке.
     Добавляет поле fmt_date для сайта.
     """
+    from app.services.public_stats import schedule_for_display
     now_utc = datetime.now(timezone.utc)
     automatic = season is None
     if automatic:
         season = now_utc.year
-    schedule = await get_season_schedule_short_async(season) or []
+    schedule = await schedule_for_display(season, get_season_schedule_short_async) or []
 
     def _race_anchor_utc(race: dict) -> datetime | None:
         race_start = parse_utc_iso(race.get("race_start_utc"))
@@ -107,7 +108,7 @@ async def build_next_race_payload(season: int | None = None, user_id: int | None
 
     if automatic and not future_races and latest_year(season) > season:
         season += 1
-        schedule = await get_season_schedule_short_async(season) or []
+        schedule = await schedule_for_display(season, get_season_schedule_short_async) or []
         future_races = _select_future_races(schedule)
     if not schedule:
         return {"status": "no_schedule", "season": season}

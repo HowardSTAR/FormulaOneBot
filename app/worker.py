@@ -11,7 +11,7 @@ load_dotenv()
 # In seconds after worker startup. Keep the 24h and 6h phases distinct on
 # subsequent days too, and run retention even on workers restarted daily.
 START_OFFSETS = {
-    'backup': 7, 'champions': 83, 'warmup_sessions': 29,
+    'backup': 7, 'champions': 83, 'warmup_sessions': 1, 'warmup_archive': 41,
     'auth_retention': 191, 'delivery_retention': 251, 'pirelli_motorsport': 367,
 }
 
@@ -117,6 +117,7 @@ async def run(*, broadcast_only: bool = False):
                     ('notifications_job', 30, check_and_send_notifications, (bot,), {}, True),
                     ('champions', 3600, refresh_titles, (), {}, True),
                     ('warmup_sessions', public_stats.INTERVAL, public_stats.refresh, (), {}, True),
+                    ('warmup_archive', public_stats.ARCHIVE_INTERVAL, public_stats.refresh_archive, (), {}, True),
                     ('web_notifications_job', 30, poll_web_notifications, (), {'not_before': started.timestamp()}, True),
                     ('results_job', 30, results, (), {}, False),
                     ('voting_results_job', 300, check_and_notify_voting_results, (bot,), {'not_before': started}, True),

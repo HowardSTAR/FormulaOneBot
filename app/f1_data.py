@@ -444,6 +444,8 @@ def get_season_schedule_short(season: int) -> list[dict]:
             races.append({
                 "round": round_num,
                 "event_name": event_name,
+                "official_name": str(row["OfficialEventName"]) if pd.notna(row.get("OfficialEventName")) else "",
+                "event_format": str(row["EventFormat"]) if pd.notna(row.get("EventFormat")) else "",
                 "country": country,
                 "location": location,
                 "date": date_iso,

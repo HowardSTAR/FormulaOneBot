@@ -7,6 +7,7 @@ from fastapi import APIRouter, HTTPException, Query
 from pydantic import AwareDatetime, BaseModel, Field
 
 from app.f1_data import get_season_schedule_short_async, get_weekend_schedule
+from app.services import public_stats, published_calendar
 from app.services.race_schedule import build_next_race_payload, parse_utc_iso
 
 router = APIRouter(prefix="/api/v1", tags=["weekend v1"])
@@ -63,13 +64,14 @@ async def get_weekend(
     Empty sessions mean unavailable data, never proof that a session was cancelled.
     Dates are UTC instants; clients format and localize them themselves.
     """
+    archive = None if season in published_calendar.PUBLISHED else await public_stats.read(season, "schedule")
     if round_number is None:
         race = await build_next_race_payload(season)
         if race["status"] != "ok":
             return WeekendResponse(status=race["status"], season=season, event=None,
                                    sessions=[], schedule_status="not_applicable")
     else:
-        schedule = await get_season_schedule_short_async(season)
+        schedule = archive or await public_stats.schedule_for_display(season, get_season_schedule_short_async)
         if not schedule:
             return WeekendResponse(status="no_schedule", season=season, event=None,
                                    sessions=[], schedule_status="not_applicable")
@@ -78,7 +80,12 @@ async def get_weekend(
             raise HTTPException(404, detail={"code": "weekend_not_found", "message": "Этап не найден"})
 
     cancelled = bool(race.get("is_cancelled", False))
-    raw_sessions = [] if cancelled else await asyncio.to_thread(get_weekend_schedule, season, race["round"])
+    archived = next((item for item in archive or [] if item.get("round") == race["round"]), None)
+    raw_sessions = public_stats.archived_sessions(archived) if archived else None
+    if cancelled:
+        raw_sessions = []
+    elif raw_sessions is None:
+        raw_sessions = await asyncio.to_thread(get_weekend_schedule, season, race["round"])
     sessions = [WeekendSession(
         code=SESSION_CODES.get(item.get("name"), "unknown"),
         source_name=item.get("name") or "Session",
