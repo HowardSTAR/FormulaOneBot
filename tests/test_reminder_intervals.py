@@ -153,4 +153,6 @@ async def test_multi_intervals_keep_qualifying_separate_from_prediction_closing(
     sent = AsyncMock(return_value=True)
     monkeypatch.setattr(n, "safe_send_message", sent)
     await n.check_and_send_notifications(None)
-    assert {call.kwargs['delivery_key'] for call in sent.await_args_list} == {'reminder:2026:16:race:120', 'reminder:2026:16:practice2:60', 'reminder:2026:16:quali:120'}
+    year = datetime.now(timezone.utc).year
+    assert {call.kwargs['delivery_key'] for call in sent.await_args_list} == {
+        f'reminder:{year}:16:race:120', f'reminder:{year}:16:practice2:60', f'reminder:{year}:16:quali:120'}

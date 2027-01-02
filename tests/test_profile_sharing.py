@@ -23,7 +23,8 @@ async def test_share_profile_curates_server_data_and_opens_for_guest(api_client,
             first_retirement_driver,safety_car,points,max_points) VALUES (?,2026,?,?,?,'NOR','PIA','LEC','HAM','VER','SAI',1,?,40)''',
             (user_id, round_num, driver, driver, points))
     await db.conn.execute("INSERT INTO reaction_leaderboard_profiles(telegram_id,display_name,leaderboard_opt_in,prompt_seen) VALUES (999888,'Turbo Racer',1,1)")
-    await db.conn.execute("INSERT INTO race_game_scores(telegram_id,time_ms,track_id) VALUES (999888,98432,'emerald-loop-v2')")
+    await db.conn.execute("INSERT INTO race_game_scores(telegram_id,time_ms,track_id,created_at) "
+                          "VALUES (999888,98432,'emerald-loop-v2','2026-06-01 12:00:00')")
     await db.conn.commit()
     from app.services.user_profiles import save_avatar
     await save_avatar(user_id, dict(helmet='mint', suit='cobalt', background='gold'))
